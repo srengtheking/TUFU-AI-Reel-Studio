@@ -55,33 +55,38 @@ export default function RealVideo() {
       <ErrorBox error={error} />
       <section className="card">
         <h2>{t("rv_engine")}</h2>
-        <p>
-          <b>{t("rv_mode")}:</b> {st.default_mode} — {strict ? t("rv_strict_on") : t("rv_strict_off")}
-        </p>
-        <p>
-          <b>{t("rv_profile")}:</b> {st.profile}{" "}
-          <span className="muted">({st.profile_reason})</span>
-        </p>
-        {st.gpu.present ? (
-          <p>
-            <b>{t("rv_gpu")}:</b> {st.gpu.name} · {st.gpu.vram_gb} GB
-            {st.gpu.where === "comfyui" && <span className="muted"> ({t("rv_gpu_comfy")})</span>}
-          </p>
-        ) : st.gpu.host_gpu ? (
-          <p className="warn">{fill(t("rv_gpu_host"), { g: st.gpu.host_gpu })}</p>
-        ) : (
-          <p className="warn">{t("rv_gpu_none")}</p>
-        )}
-        <p>
-          <b>{t("rv_usable_local")}:</b> {(st.usable_local || []).length ? st.usable_local.join(", ") : t("rv_none")}
-        </p>
-        <p>
-          <b>{t("rv_usable_remote")}:</b> {(st.usable_remote || []).length ? st.usable_remote.join(", ") : t("rv_none")}
-          <span className="muted small"> — {t("rv_remote_note")}</span>
-        </p>
-        <p>
-          <b>{t("rv_lipsync")}:</b> <span className="muted">{st.lip_sync}</span>
-        </p>
+        <dl className="facts">
+          <dt>{t("rv_mode")}</dt>
+          <dd>
+            {st.default_mode} <span className={`chip ${strict ? "done" : ""}`}>{strict ? t("rv_strict_on") : t("rv_strict_off")}</span>
+          </dd>
+          <dt>{t("rv_profile")}</dt>
+          <dd>
+            {st.profile} <span className="muted small">({st.profile_reason})</span>
+          </dd>
+          <dt>{t("rv_gpu")}</dt>
+          <dd>
+            {st.gpu.present ? (
+              <>
+                {st.gpu.name} · {st.gpu.vram_gb} GB
+                {st.gpu.where === "comfyui" && <span className="muted small"> ({t("rv_gpu_comfy")})</span>}
+              </>
+            ) : (
+              <p className="warn">{st.gpu.host_gpu ? fill(t("rv_gpu_host"), { g: st.gpu.host_gpu }) : t("rv_gpu_none")}</p>
+            )}
+          </dd>
+          <dt>{t("rv_usable_local")}</dt>
+          <dd>
+            <ModelChips names={st.usable_local} empty={t("rv_none_now")} />
+          </dd>
+          <dt>{t("rv_usable_remote")}</dt>
+          <dd>
+            <ModelChips names={st.usable_remote} empty={t("rv_none_now")} />
+            <div className="muted small">{t("rv_remote_note")}</div>
+          </dd>
+          <dt>{t("rv_lipsync")}</dt>
+          <dd className="muted">{st.lip_sync}</dd>
+        </dl>
       </section>
       <NewProduction
         onCreated={(p) => {
@@ -92,25 +97,50 @@ export default function RealVideo() {
       <section className="card">
         <h2>{t("rv_productions")}</h2>
         {!list.length && <Empty>{t("rv_none")}</Empty>}
-        {list.map((p) => (
-          <div key={p.id} className="rv-prod">
-            <button
-              className="btn"
-              aria-expanded={open === p.id}
-              onClick={() => setOpen(open === p.id ? "" : p.id)}
-            >
-              {p.title} · {p.mode} · {t(`st_${p.status}`)} · {p.shots.length} {t("rv_shot").toLowerCase()}
-              {Object.entries(p.counts)
-                .map(([k, v]) => ` · ${v} ${t(`st_${k}`)}`)
-                .join("")}
-            </button>
-            {open === p.id && <Production id={p.id} onChange={load} />}
-          </div>
-        ))}
+        <div className="rv-list">
+          {list.map((p) => (
+            <div key={p.id} className={`rv-prod ${open === p.id ? "open" : ""}`}>
+              <button
+                className="rv-prod-head"
+                aria-expanded={open === p.id}
+                onClick={() => setOpen(open === p.id ? "" : p.id)}
+              >
+                <span className="rv-prod-title">
+                  <strong>{p.title}</strong>
+                  <small className="muted">
+                    {p.mode} · {p.shots.length} {t("rv_shot").toLowerCase()}
+                  </small>
+                </span>
+                <span className="rv-prod-chips">
+                  {Object.entries(p.counts).map(([k, v]) => (
+                    <span key={k} className={`chip ${k}`}>
+                      {v} {t(`st_${k}`)}
+                    </span>
+                  ))}
+                  <span className={`chip ${p.status}`}>{t(`st_${p.status}`)}</span>
+                </span>
+              </button>
+              {open === p.id && <Production id={p.id} onChange={load} />}
+            </div>
+          ))}
+        </div>
       </section>
       <Models />
       <Inspector />
     </div>
+  );
+}
+
+function ModelChips({ names, empty }) {
+  if (!names || !names.length) return <span className="muted">{empty}</span>;
+  return (
+    <span className="row wrap gap-s">
+      {names.map((n) => (
+        <span key={n} className="chip done">
+          {n}
+        </span>
+      ))}
+    </span>
   );
 }
 

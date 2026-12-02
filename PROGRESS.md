@@ -1497,3 +1497,21 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
   move independently); frames inspected: bird flying, palms moving. Images unaffected (ComfyUI has no SD checkpoint).
 - Tests: `test_local_video_uses_comfyuis_gpu_when_the_container_has_none`, `test_comfyui_url_auto`.
 
+
+## 2026-12-02 UI style polish (branch feat/ui-style-polish, based on feat/local-video-via-comfyui)
+- Root cause of the "everything is purple" look: 53 buttons/links use `className="btn"` (Realistic Video, Movie Studio,
+  Director, Hardware, Sound Director) but no `.btn` rule existed, so they fell back to the primary accent; `a.button.ghost`
+  links ("Prepare for publishing") also stayed purple because ghost/danger rules matched only `<button>`. Now `.btn` is
+  neutral, `.btn.primary` is the accent, and ghost/danger apply to link-buttons too: one primary action per group.
+- Realistic Video: engine card is a key/value list (`.facts`) with model chips; productions are compact rows with status and
+  count chips instead of full-width buttons. Fixed i18n key collision (`rv_none` used for both "No productions yet." and
+  "none right now"; the latter is now `rv_none_now`).
+- Dashboard: quick-start tiles auto-fit (4 in a row, no orphan); project rows give the title full width with smaller actions
+  underneath; on phones tiles become compact rows and stats are 2 columns (page ~30 % shorter).
+- Phones: card action rows wrap, wide tables scroll inside their card, long chips wrap.
+- Evidence: DevTools device emulation (scratchpad `mshot.mjs`) at 390 px over all 36 routes in light and dark:
+  `scrollWidth == 390`, no overflowing element (before: realvideo 446, telegram 518, voices 473). Screenshots checked at
+  1400 px light/dark and 390 px, English and Khmer (Khmer shaping and wrapping OK). Note: headless `--window-size=390`
+  renders ~500 px wide; it is not a valid phone check.
+- Tests: `npm.cmd run build` OK; `pytest tests/test_languages.py tests/test_realvideo.py` 43 passed; ruff clean.
+  Running container received the new assets via `docker cp`; a rebuild (`start-studio.ps1`) makes it permanent.

@@ -1664,3 +1664,262 @@ button.small,
 .ma-steps { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0 0 12px; }
 .ma-steps button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .ma-checks li { margin-bottom: 6px; }
+
+/* ---- UI polish: one primary action per group, compact facts, row lists ---- */
+/* `.btn` is a neutral (secondary) button; only `.btn.primary` uses the accent. */
+.btn:not(.primary),
+.button.secondary {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.btn:not(.primary):hover:not(:disabled) {
+  border-color: var(--muted);
+}
+a.btn {
+  font-weight: 600;
+  padding: 9px 16px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+/* the ghost/danger/small variants also apply to link-buttons (<a class="button ghost">) */
+.button.ghost {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  font-weight: 500;
+}
+.button.ghost:hover {
+  background: var(--panel-2);
+}
+.button.danger {
+  background: var(--panel-2);
+  color: var(--danger);
+  border-color: var(--line);
+}
+.card > p,
+.card .stack > p {
+  margin: 0;
+}
+.chip.running,
+.chip.queued,
+.chip.rendering,
+.chip.generating {
+  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 75%, transparent);
+}
+.chip.paused,
+.chip.held,
+.chip.needs_review,
+.chip.waiting {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+
+/* key/value list (status cards) */
+.facts {
+  display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr);
+  gap: 10px 20px;
+  margin: 0;
+  align-items: baseline;
+}
+.facts dt {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.facts dd .warn {
+  display: block;
+}
+
+/* Realistic Video: productions as scannable rows */
+.rv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rv-prod {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.rv-prod.open {
+  border-color: var(--accent);
+}
+.rv-prod > .card {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+button.rv-prod-head {
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  border-radius: 0;
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  text-align: left;
+  font-weight: 400;
+}
+button.rv-prod-head:hover:not(:disabled) {
+  background: var(--panel-2);
+  border-color: transparent;
+}
+.rv-prod-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.rv-prod-title strong {
+  overflow-wrap: anywhere;
+}
+.rv-prod-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* dashboard quick-start tiles: fill the row instead of leaving one orphan */
+.mode-cards {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+
+/* project rows: title gets the width, actions sit underneath it */
+.project-row,
+.project-row:not(:has(input[type="checkbox"])) {
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+}
+.project-row:has(> input[type="checkbox"]) {
+  grid-template-columns: auto 64px minmax(0, 1fr) auto;
+}
+.project-row > .project-thumb {
+  grid-row: span 2;
+}
+.project-row > .row {
+  grid-column: -3 / -1;
+  justify-content: flex-start;
+}
+.project-row > .row:empty {
+  display: none;
+}
+
+/* never let wide content push the page sideways */
+.card table:not(.kv) {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.card pre,
+.card code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 960px) {
+  .project-row,
+  .project-row:not(:has(input[type="checkbox"])),
+  .project-row:has(> input[type="checkbox"]) {
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+  }
+  .project-row > .project-thumb {
+    grid-row: auto;
+  }
+  .project-row > .row {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 520px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .facts dd {
+    margin-bottom: 10px;
+  }
+  .kv th {
+    width: auto;
+  }
+  .card {
+    padding: 14px;
+  }
+}
+/* project list actions: compact so a row stays one or two lines */
+.project-row > .row button,
+.project-row > .row .button {
+  padding: 6px 12px;
+  font-size: 0.875rem;
+}
+@media (max-width: 520px) {
+  /* quick-start tiles become compact rows: icon, title, one-line description */
+  .mode-cards {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .mode-card {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 0;
+    padding: 12px 14px;
+    align-items: center;
+  }
+  .mode-card-top {
+    grid-row: span 2;
+    margin: 0;
+  }
+  .mode-card .mode-arrow {
+    display: none;
+  }
+  .mode-icon {
+    width: 40px;
+    height: 40px;
+    font-size: 19px;
+  }
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .stat {
+    padding: 10px 12px;
+  }
+  .stat strong {
+    font-size: 1.2rem;
+  }
+}
+.facts .chip {
+  white-space: normal;
+  display: inline-block;
+}
+@media (max-width: 520px) {
+  /* on phones, action rows wrap instead of pushing the page sideways */
+  .card .row,
+  li.row {
+    flex-wrap: wrap;
+  }
+  .card .row:not(.gap):not(.gap-s) {
+    gap: 8px;
+  }
+  button,
+  .button {
+    max-width: 100%;
+  }
+}
+@media (max-width: 520px) {
+  .card table:not(.kv) th,
+  .card table:not(.kv) td {
+    min-width: 120px;
+  }
+}
