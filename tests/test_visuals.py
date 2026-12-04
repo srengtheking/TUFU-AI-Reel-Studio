@@ -835,3 +835,135 @@ def test_openverse_download_falls_back_to_proxy_copy(stock_settings, monkeypatch
     a = stock.download(stock_settings, item)
     assert calls == [item.download_url, "https://api.openverse.org/v1/images/abc/thumb/?full_size=true"]
     assert a["origin"] == "openverse:image:abc" and "Eve" in a["attribution"]
+
+
+# ------------------------------------------------------------------ Wikimedia Commons video + selection rules
+def _wiki_page(pid, title, lic, dur, derivs, cats="", idx=1):
+    return {
+        "pageid": pid, "index": idx, "title": f"File:{title}.webm",
+        "imageinfo": [{
+            "duration": dur, "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{pid}", "thumburl": "t.jpg",
+            "extmetadata": {
+                "LicenseShortName": {"value": lic}, "LicenseUrl": {"value": "https://lic"},
+                "Artist": {"value": '<a href="//x">Jane <b>Doe</b></a>'}, "Categories": {"value": cats},
+                "ImageDescription": {"value": "<p>Waves &amp; sand</p>"},
+            },
+        }],
+        "videoinfo": [{"derivatives": [
+            {"type": 'video/webm; codecs="vp9, opus"', "width": w, "height": h, "src": f"https://upload.wikimedia.org/{pid}/{h}p.webm"}
+            for w, h in derivs
+        ] + [{"type": "video/quicktime", "width": 640, "height": 360, "src": "https://upload.wikimedia.org/x.mov"}]}],
+    }
+
+
+WIKI = {"query": {"pages": {
+    "1": _wiki_page(1, "Ocean_waves_at_sunset", "CC BY-SA 4.0", 20.5, [(854, 480), (1280, 720), (1920, 1080)], "Ocean|Waves", 1),
+    "2": _wiki_page(2, "Ocean waves GFDL", "GFDL", 12, [(1920, 1080)], idx=2),  # non-free licence: skipped
+    "3": _wiki_page(3, "Ocean waves short", "CC0", 1.0, [(1920, 1080)], idx=3),  # too short: skipped
+    "4": _wiki_page(4, "Ocean waves tiny", "Public domain", 9, [(426, 240)], idx=4),
+}}}
+
+
+def test_wikimedia_video_search_parsing(settings, monkeypatch):
+    from app.providers import stock
+
+    s = reload_settings(monkeypatch, WIKIMEDIA_ENABLED="true")
+    calls = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        calls.append(params)
+        return FakeResp(WIKI)
+
+    monkeypatch.setattr(stock.httpx, "get", fake_get)
+    assert "wikimedia" in stock.enabled(s, "video") and "wikimedia" not in stock.enabled(s, "image")
+    items = stock.search(s, "wikimedia", "ocean waves", "video", "portrait")
+    assert calls[0]["gsrsearch"] == "filetype:video ocean waves" and "User-Agent" not in str(calls[0])
+    assert [i.id for i in items] == ["1", "4"]
+    it = items[0]
+    assert (it.width, it.height) == (1920, 1080) and it.download_url.endswith("/1080p.webm")
+    assert it.title == "Ocean waves at sunset" and it.author == "Jane Doe" and it.license == "CC BY-SA 4.0"
+    assert it.duration == 20.5 and "Waves & sand" in it.keywords and it.origin == "wikimedia:video:1"
+    assert "CC BY-SA 4.0" in it.attribution and "Jane Doe" in it.attribution
+    with pytest.raises(stock.ProviderError, match="does not provide images"):
+        stock.search(s, "wikimedia", "ocean waves", "image", "portrait")
+    stock.search(s, "wikimedia", "ocean waves", "video", "portrait")
+    assert len(calls) == 1  # cached
+
+
+def test_selection_rules_coverage_title_crop_and_trim():
+    from app import visuals
+    from app.providers import stock
+
+    def item(title, kw="", w=1920, h=1080):
+        return stock.StockItem("wikimedia", title, "video", title, "", "u", w, h, 30, "", "", "", "CC0", "", kw)
+
+    q = "drinking water glass"
+    assert stock.coverage(item("Glass blowing forming the body"), q) == pytest.approx(1 / 3)
+    assert not stock.title_match(item("Alcohol - Do's and don'ts", "drinking glass party"), q)
+    assert stock.title_match(item("Birds drinking water"), q) and stock.title_match(item("", "water"), q)
+    assert stock.coverage(item("", ""), q) == -1
+    assert stock.crop_quality(1920, 1080, (1080, 1920)) == pytest.approx(1080 / 1920)
+    assert stock.crop_quality(854, 480, (1080, 1920)) == pytest.approx(0.25)
+    assert stock.crop_quality(1080, 1920, (1080, 1920)) == 1.0
+    ranked = stock.rank([item("ocean small", w=854, h=480), item("ocean big")], (1080, 1920), 5, set(), "ocean")
+    assert ranked[0].title == "ocean big"
+    assert visuals.query_variants("a b c d") == ["a b c d", "a b c", "a b"]
+    assert visuals.query_variants("ocean") == ["ocean"]
+    assert visuals.clip_start(5, 5) == 0.0 and visuals.clip_start(20, 5) == 4.5 and visuals.clip_start(300, 5) == 8.0
+
+
+def test_auto_visuals_broadens_query_and_skips_unrelated_clips(stock_settings, monkeypatch, media_dir):
+    from app import visuals
+    from app.providers import stock
+    from app.schemas import AutoVisualsOptions, Storyboard
+
+    s = reload_settings(monkeypatch, WIKIMEDIA_ENABLED="true", PEXELS_API_KEY="", PIXABAY_API_KEY="", OPENVERSE_ENABLED="false")
+    seen = []
+
+    def fake_search(st, prov, q, kind, orientation="portrait", per_page=15):
+        seen.append((prov, kind, q))
+        if q == "drinking water glass":
+            return [stock.StockItem(prov, "glass", kind, "Glass blowing forming the body", "", "u", 1920, 1080, 90, "A", "", "p", "CC BY 3.0", "", "glass")]
+        if q == "drinking water":
+            return [stock.StockItem(prov, "drink", kind, "People drinking water outdoors", "", "u", 1920, 1080, 40, "A", "", "p", "CC0", "", "")]
+        return []
+
+    def fake_download(st, it, tags="", check=None):
+        import shutil
+
+        from app.assets import ingest_file
+
+        tmp = st.tmp_dir / "clip.mp4"
+        shutil.copy(media_dir / "long.mp4", tmp)
+        return ingest_file(tmp, st, original_name="c.mp4", source="Wikimedia", license=it.license, origin=it.origin,
+                           attribution=it.attribution, expect={"video"})
+
+    monkeypatch.setattr(stock, "search", fake_search)
+    monkeypatch.setattr(stock, "download", fake_download)
+    sb = Storyboard(title="Water", lang="en", scenes=[{"narration": "Drink water.", "visual_prompt": "drinking water glass", "duration": 4}])
+    sb2, rep = visuals.auto_visuals(s, sb, AutoVisualsOptions(media="video"))
+    assert rep[0]["source"] == "stock:wikimedia", rep
+    assert any("skipped unrelated" in n for n in rep[0]["notes"]) and any("broadened search to 'drinking water'" in n for n in rep[0]["notes"])
+    assert ("wikimedia", "video", "drinking water glass") in seen
+    assert sb2.scenes[0].trim_start == pytest.approx(2.4)  # 12 s clip, 4 s scene -> start 30 % into the spare 8 s
+
+
+def test_wikimedia_user_agent_contact_and_refusals(settings, monkeypatch):
+    from app.providers import stock
+
+    s = reload_settings(monkeypatch, WIKIMEDIA_ENABLED="true", WIKIMEDIA_CONTACT="https://example.org/me")
+    monkeypatch.setattr(stock, "WIKI_MIN_INTERVAL", 0)
+    seen = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        seen.append(headers["User-Agent"])
+        return FakeResp({"error": "x"}, 403)
+
+    monkeypatch.setattr(stock.httpx, "get", fake_get)
+    with pytest.raises(stock.ProviderError, match="robot policy.*try again later"):
+        stock.search(s, "wikimedia", "river", "video")
+    assert seen[0].endswith("; https://example.org/me)") and seen[0].startswith("TUFU-AI-Reel-Studio/")
+    s = reload_settings(monkeypatch, WIKIMEDIA_CONTACT="")
+    monkeypatch.setattr(stock.httpx, "get", lambda *a, **k: FakeResp({}, 429))
+    with pytest.raises(stock.ProviderError, match="rate limit"):
+        stock.search(s, "wikimedia", "river", "video")

@@ -138,7 +138,8 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. (User) Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
+0. (User) Set `WIKIMEDIA_CONTACT` (email or website) and/or a free Pexels key to enable stock video in Docker; then re-run the one-click footage test.
+1. (User) Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
 3. (Approval/optional) ComfyUI + a small CPU model (e.g. SD-Turbo) to test AI images end to end.
@@ -198,6 +199,18 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 
 ### Practical guidance (this PC: 16 GB RAM, ~2 GB free with the user's apps)
 - VoxCPM2 runs in ~4.7 GB; it worked with the user's apps open in these tests, but leave headroom. Expect ~12x real time: a 30 s narration ≈ 6 min. Edge TTS remains the default.
+
+## v0.4.1 — automatic stock footage selection (2026-12-04)
+
+### Implemented
+- **Wikimedia Commons video provider** (`wikimedia`, keyless, `WIKIMEDIA_ENABLED=true`): `filetype:video` search, licence filter (CC0 / public domain / CC BY / CC BY-SA only; GFDL-only and unknown skipped), clips < 2 s skipped, WebM transcode chosen (smallest with short side >= 1080, else largest), author/licence/page/description/categories recorded; ≥1 s between API calls; actionable 403 (robot policy) / 429 messages. Optional `WIKIMEDIA_CONTACT` (your email/website) is added to the User-Agent as Wikimedia's robot policy asks.
+- **Selection rules** (`app/visuals.py`, `stock.py`): a result must match ≥ 50 % of the query words and, if it has a descriptive title, share a word with the title; ranking uses the resolution left after the 9:16 crop (`crop_quality`); clips that would be upscaled > ~3x are skipped; queries broaden step by step (drop trailing keywords, down to 2 words) with a note; long clips start 30 % into the spare time (max 8 s) instead of at 0 s.
+- UI: "Wikimedia Commons videos" source in One-click; EN/KM labels; `.env.example`.
+
+### Test evidence
+- `pytest -q` → **83 passed** before the User-Agent change, then `tests/test_visuals.py` **23 passed** (new: Commons parsing/licence filter/derivative choice/cache, selection rules, query broadening + unrelated-clip skip + trim start, User-Agent contact + 403/429 messages). `ruff check` clean.
+- Live from Windows (native): Commons searches returned HD clips with licences, e.g. "rice field" → "Rice field Japan autumn" 1920x1080 31 s CC BY 4.0; "city traffic night" → "Traffic situation in Mango Avenue Cebu City" CC BY-SA 4.0; "drinking water glass" broadened to "drinking water" (old rules picked "Glass blowing…" and an alcohol video).
+- Live in Docker: Commons answered **403 "Please respect our robot policy"** without contact details in the User-Agent (and 429 after my burst of test queries). The one-click test reel (job `1364464f…`, 20 s, 720x1280 h264/aac, 49 s) therefore fell back to Openverse images + one template: no footage. **Video footage in Docker is unverified until `WIKIMEDIA_CONTACT` is set** (user decision; not set by me for privacy). Pexels/Pixabay (videos) still need free user keys.
 
 ## Frontend styling — 2026-12-04
 

@@ -1,4 +1,5 @@
-"""Optional stock media providers: Pexels, Pixabay (free user API keys) and Openverse (keyless, CC).
+"""Optional stock media providers: Pexels, Pixabay (free user API keys), Openverse (keyless, CC images)
+and Wikimedia Commons (keyless, freely licensed video clips).
 
 Search results are normalised to :class:`StockItem` and cached on disk for 24 h (Pixabay's API terms
 ask for result caching). Selected items are downloaded once, validated like uploads and stored in the
@@ -25,9 +26,9 @@ import httpx
 from ..config import Settings
 from . import ProviderError
 
-UA = "TUFU-AI-Reel-Studio/0.3 (local desktop app)"
+UA = "TUFU-AI-Reel-Studio/0.4 (local desktop app)"
 CACHE_TTL = 24 * 3600
-PROVIDERS = ("pexels", "pixabay", "openverse")
+PROVIDERS = ("pexels", "pixabay", "openverse", "wikimedia")
 LICENSES = {
     "pexels": ("Pexels License", "https://www.pexels.com/license/"),
     "pixabay": (
@@ -99,6 +100,14 @@ def status(settings: Settings) -> list[dict]:
             "license": "Creative Commons (per item; attribution required for BY licences)",
             "reason": "" if settings.openverse_enabled else "OPENVERSE_ENABLED=false",
         },
+        {
+            "name": "wikimedia",
+            "enabled": settings.wikimedia_enabled,
+            "kinds": ["video"],
+            "needs_key": False,
+            "license": "Free licences per file (CC0, public domain, CC BY, CC BY-SA); attribution kept",
+            "reason": "" if settings.wikimedia_enabled else "WIKIMEDIA_ENABLED=false",
+        },
     ]
 
 
@@ -160,7 +169,7 @@ def search(
             return [StockItem(**x) for x in json.loads(cp.read_text(encoding="utf-8"))]
         except (ValueError, TypeError):
             pass
-    fn = {"pexels": _pexels, "pixabay": _pixabay, "openverse": _openverse}[provider]
+    fn = {"pexels": _pexels, "pixabay": _pixabay, "openverse": _openverse, "wikimedia": _wikimedia}[provider]
     items = fn(settings, query, kind, orientation, per_page)
     cp.write_text(
         json.dumps([asdict(i) for i in items], ensure_ascii=False), encoding="utf-8"
@@ -341,6 +350,92 @@ def _openverse(
     return out
 
 
+WIKI_API = "https://commons.wikimedia.org/w/api.php"
+# Licences accepted from Commons (all allow commercial use + modification; BY/BY-SA need attribution,
+# BY-SA also requires sharing adaptations under the same licence: recorded with the asset).
+_WIKI_OK = re.compile(r"^(cc0|public domain|pd\b|pd-|cc by(-sa)? \d)", re.I)
+_TAG = re.compile(r"<[^>]+>")
+
+
+def _plain(html: str) -> str:
+    return " ".join(_TAG.sub(" ", html or "").replace("&amp;", "&").replace("&quot;", '"').split())
+
+
+_wiki_last = [0.0]
+WIKI_MIN_INTERVAL = 1.0  # seconds between Commons API calls (anonymous API rate limits)
+
+
+def _wiki_get(settings: Settings, params: dict) -> dict:
+    """Commons API call with a policy-compliant User-Agent, pacing and actionable refusals."""
+    wait = _wiki_last[0] + WIKI_MIN_INTERVAL - time.time()
+    if wait > 0:
+        time.sleep(wait)
+    contact = settings.wikimedia_contact
+    ua = f"{UA[:-1]}; {contact})" if contact else UA
+    try:
+        r = httpx.get(WIKI_API, params=params, headers={"User-Agent": ua}, timeout=20)
+    except httpx.HTTPError as e:
+        raise ProviderError(f"Wikimedia search failed (network): {e.__class__.__name__}") from e
+    finally:
+        _wiki_last[0] = time.time()
+    if r.status_code == 403:
+        raise ProviderError(
+            "Wikimedia refused the request (robot policy). Add your email or website as WIKIMEDIA_CONTACT "
+            "in .env: Wikimedia asks API clients for contact details"
+            + ("" if not contact else "; if it is set, try again later")
+        )
+    if r.status_code == 429:
+        raise ProviderError("Wikimedia rate limit reached; try again in a few minutes")
+    if r.status_code >= 400:
+        raise ProviderError(f"Wikimedia search failed: HTTP {r.status_code}")
+    try:
+        return r.json()
+    except ValueError as e:
+        raise ProviderError("Wikimedia returned invalid JSON") from e
+
+
+def _wikimedia(settings: Settings, q: str, kind: str, orientation: str, n: int) -> list[StockItem]:
+    if kind != "video":
+        return []
+    params = {
+        "action": "query", "format": "json", "generator": "search", "gsrnamespace": 6,
+        "gsrsearch": f"filetype:video {q}", "gsrlimit": min(max(n, 1), 20),
+        "prop": "imageinfo|videoinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 320, "viprop": "derivatives",
+        "iiextmetadatafilter": "LicenseShortName|LicenseUrl|Artist|ImageDescription|Categories|ObjectName",
+    }
+    data = _wiki_get(settings, params)
+    pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
+    out: list[StockItem] = []
+    for pg in pages:
+        ii = (pg.get("imageinfo") or [{}])[0]
+        meta = ii.get("extmetadata") or {}
+        lic = _plain((meta.get("LicenseShortName") or {}).get("value", ""))
+        if not _WIKI_OK.match(lic):
+            continue  # unknown / GFDL-only / non-free: skip
+        dur = float(ii.get("duration") or 0)
+        if dur < 2:
+            continue
+        derivs = [d for d in (pg.get("videoinfo") or [{}])[0].get("derivatives", [])
+                  if "webm" in str(d.get("type", "")) and d.get("width") and d.get("height")]
+        f = _pick_video_file(derivs, lambda d: (int(d["width"]), int(d["height"])))
+        if not f:
+            continue
+        name = re.sub(r"^File:|\.[A-Za-z0-9]+$", "", pg.get("title", "")).replace("_", " ")
+        cats = _plain((meta.get("Categories") or {}).get("value", "")).replace("|", " ")
+        desc = _plain((meta.get("ImageDescription") or {}).get("value", ""))
+        out.append(
+            StockItem(
+                "wikimedia", str(pg.get("pageid")), "video", name[:200],
+                ii.get("thumburl") or "", f["src"], int(f["width"]), int(f["height"]), dur,
+                _plain((meta.get("Artist") or {}).get("value", ""))[:120], "",
+                ii.get("descriptionurl") or "", lic,
+                _plain((meta.get("LicenseUrl") or {}).get("value", "")),
+                f"{cats} {desc}"[:400],
+            )
+        )
+    return out
+
+
 def _pick_video_file(
     files: list[dict], dims: Callable[[dict], tuple[int, int]]
 ) -> dict | None:
@@ -378,6 +473,34 @@ def relevance(item: StockItem, query: str) -> float:
     return 2.0 * len(words & title) + 1.0 * len(words & (tags - title))
 
 
+def coverage(item: StockItem, query: str) -> float:
+    """Share of the query's words found in the item's title/tags (0..1); -1 = item has no metadata."""
+    words = {_stem(w) for w in query.split() if len(w) >= 3}
+    if not words:
+        return 0.0
+    have = {_stem(w) for w in re.findall(r"[A-Za-z]{3,}", f"{item.title} {item.keywords}")}
+    if not have:
+        return -1.0
+    return len(words & have) / len(words)
+
+
+def title_match(item: StockItem, query: str) -> bool:
+    """True when a descriptive title shares a query word (tags alone can be far off); untitled -> True."""
+    title = {_stem(w) for w in re.findall(r"[A-Za-z]{3,}", item.title)}
+    if len(title) < 2:
+        return True
+    return bool(title & {_stem(w) for w in query.split() if len(w) >= 3})
+
+
+def crop_quality(width: int, height: int, target: tuple[int, int]) -> float:
+    """0..1: how much of the output resolution survives a centre crop ("cover") to the target frame.
+    A 1920x1080 clip in a 1080x1920 reel keeps 1080/1920 of the needed height (0.56); 854x480 keeps 0.25."""
+    if not width or not height:
+        return 0.5
+    tw, th = target
+    return min(1.0, 1.0 / max(tw / width, th / height))
+
+
 def rank(
     items: list[StockItem],
     target: tuple[int, int],
@@ -397,7 +520,7 @@ def rank(
             s += 2.0 * max(0.0, relevance(it, query))
         if it.width and it.height:
             s += 3 if (it.height > it.width) == portrait else 0
-            s += min(1.0, min(it.width, it.height) / min(tw, th)) * 2
+            s += crop_quality(it.width, it.height, target) * 3
         if it.kind == "video" and seconds:
             s += 1.5 if it.duration >= seconds else it.duration / seconds
         if it.origin in used:

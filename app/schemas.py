@@ -37,7 +37,7 @@ Transition = Literal[
     "zoomin",
 ]
 VisualSource = Literal[
-    "auto", "stock", "pexels", "pixabay", "openverse", "library", "ai", "template"
+    "auto", "stock", "pexels", "pixabay", "openverse", "wikimedia", "library", "ai", "template"
 ]
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -268,7 +268,7 @@ class AutoVisualsRequest(BaseModel):
 
 
 class StockSearchRequest(BaseModel):
-    provider: Literal["pexels", "pixabay", "openverse"] = "openverse"
+    provider: Literal["pexels", "pixabay", "openverse", "wikimedia"] = "openverse"
     query: str = Field(min_length=1, max_length=100)
     kind: Literal["image", "video"] = "image"
     orientation: Literal["portrait", "landscape", "square"] = "portrait"

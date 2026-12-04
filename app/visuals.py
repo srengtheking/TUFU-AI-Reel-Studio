@@ -22,13 +22,15 @@ from .schemas import RESOLUTIONS, AutoVisualsOptions, Scene, Storyboard
 log = logging.getLogger("tufu.visuals")
 
 AI_STYLE = "vertical composition, natural light, high detail, photographic"
+MIN_COVERAGE = 0.5  # a stock result must match at least half of the query words
+MIN_VIDEO_QUALITY = 0.3  # skip clips that would be upscaled more than ~3x after cropping
 
 
 def _stock_order(settings: Settings, source: str, kind: str) -> list[str]:
     avail = stock.enabled(settings, kind)
     if source in stock.PROVIDERS:
         return [source] if source in avail else []
-    return avail  # pexels, pixabay, openverse (in that order) when enabled
+    return avail  # pexels, pixabay, openverse / wikimedia (in that order) when enabled
 
 
 def _kinds(opts: AutoVisualsOptions, index: int) -> list[str]:
@@ -57,31 +59,52 @@ def _try_stock(
         if size[1] > size[0]
         else "landscape" if size[0] > size[1] else "square"
     )
-    for prov in providers:
-        if kind not in next(
-            p["kinds"] for p in stock.status(settings) if p["name"] == prov
-        ):
-            continue
-        try:
-            items = stock.search(settings, prov, query, kind, orientation, per_page=12)
-        except ProviderError as e:
-            notes.append(f"{prov}: {e}")
-            continue
-        for item in stock.rank(items, size, seconds, used, query)[:4]:
-            if item.origin in used:
-                continue
-            if stock.relevance(item, query) == 0:
-                # Described, but nothing matches the query (e.g. a cactus for "fruit plate"): a template or
-                # library fallback is better than an unrelated photo.
-                notes.append(f"{prov}: skipped unrelated result '{item.title[:40]}'")
+    for q in query_variants(query):
+        for prov in providers:
+            if kind not in next(
+                p["kinds"] for p in stock.status(settings) if p["name"] == prov
+            ):
                 continue
             try:
-                asset = stock.download(settings, item, tags=tags, check=check)
+                items = stock.search(settings, prov, q, kind, orientation, per_page=12)
             except ProviderError as e:
-                notes.append(f"{prov} {item.id}: {e}")
+                notes.append(f"{prov}: {e}")
                 continue
-            return asset, item
+            for item in stock.rank(items, size, seconds, used, q)[:4]:
+                if item.origin in used:
+                    continue
+                if 0 <= stock.coverage(item, q) < MIN_COVERAGE or not stock.title_match(item, q):
+                    # Described, but too little matches the query (e.g. glass blowing for "drinking water
+                    # glass"): a broader query, the library or a template beats an unrelated clip.
+                    notes.append(f"{prov}: skipped unrelated result '{item.title[:40]}' for '{q}'")
+                    continue
+                if kind == "video" and stock.crop_quality(item.width, item.height, size) < MIN_VIDEO_QUALITY:
+                    notes.append(f"{prov}: skipped low-resolution clip '{item.title[:40]}' ({item.width}x{item.height})")
+                    continue
+                try:
+                    asset = stock.download(settings, item, tags=tags, check=check)
+                except ProviderError as e:
+                    notes.append(f"{prov} {item.id}: {e}")
+                    continue
+                if q != query:
+                    notes.append(f"broadened search to '{q}'")
+                return asset, item
     return None
+
+
+def query_variants(query: str) -> list[str]:
+    """The full query, then shorter ones (dropping trailing keywords) down to two words."""
+    words = query.split()
+    out = [" ".join(words[:k]) for k in range(len(words), 1, -1)] or [query]
+    return list(dict.fromkeys(out))
+
+
+def clip_start(clip_seconds: float, scene_seconds: float) -> float:
+    """Start a long stock clip a little way in (openings are often static or shaky), never past the end."""
+    spare = clip_seconds - scene_seconds
+    if spare <= 0.5:
+        return 0.0
+    return round(min(spare * 0.3, 8.0), 2)
 
 
 def _try_ai(
@@ -242,7 +265,9 @@ def auto_visuals(
             a, src = chosen
             sc.asset_id = a["id"]
             sc.visual_source = src
-            sc.trim_start = 0.0
+            sc.trim_start = (
+                clip_start(float(a.get("duration") or 0), sc.duration) if a.get("kind") == "video" else 0.0
+            )
             if a.get("origin"):
                 used.add(a["origin"])
             entry.update(source=src, asset_id=a["id"], kind=a["kind"])

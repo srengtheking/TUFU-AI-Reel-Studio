@@ -56,6 +56,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for k in ("PEXELS_API_KEY", "PIXABAY_API_KEY", "COMFYUI_URL", "COMFYUI_WORKFLOW", "COMFYUI_CHECKPOINT"):
         monkeypatch.setenv(k, "")  # no online providers unless a test mocks them
     monkeypatch.setenv("OPENVERSE_ENABLED", "false")
+    monkeypatch.setenv("WIKIMEDIA_ENABLED", "false")
     monkeypatch.setenv("FFMPEG_THREADS", "4")
     monkeypatch.setenv("CAPTION_FONT", os.getenv("TEST_CAPTION_FONT", "Noto Sans Khmer"))
     from app import config

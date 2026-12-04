@@ -19,7 +19,7 @@ import {
 import { openInEditor } from "./Projects.jsx";
 
 const KEY = "tufu.draft.auto";
-const SOURCES = ["auto", "openverse", "pexels", "pixabay", "library", "ai", "template"];
+const SOURCES = ["auto", "openverse", "wikimedia", "pexels", "pixabay", "library", "ai", "template"];
 
 /** One-click reel: topic -> script -> storyboard -> visuals -> voice -> captions -> music -> MP4. */
 export default function CreateAuto() {
@@ -57,7 +57,7 @@ export default function CreateAuto() {
   const sourceOk = (s) =>
     s === "ai"
       ? !!caps?.comfyui?.ready
-      : ["pexels", "pixabay", "openverse"].includes(s)
+      : ["pexels", "pixabay", "openverse", "wikimedia"].includes(s)
         ? !!stock[s]?.enabled
         : true;
   const ollamaReady = caps?.ollama?.reachable && caps?.ollama?.model_available;

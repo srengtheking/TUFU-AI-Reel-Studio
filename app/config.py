@@ -85,6 +85,8 @@ class Settings:
     pexels_api_key: str = ""
     pixabay_api_key: str = ""
     openverse_enabled: bool = True  # keyless Creative Commons image search (online)
+    wikimedia_enabled: bool = True  # keyless Wikimedia Commons video search (free licences, online)
+    wikimedia_contact: str = ""  # your email or website for the User-Agent (Wikimedia robot policy)
     stock_max_download_mb: int = 80
     extra: dict = field(default_factory=dict)
 
@@ -167,6 +169,8 @@ def get_settings() -> Settings:
         pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
         pixabay_api_key=os.getenv("PIXABAY_API_KEY", "").strip(),
         openverse_enabled=_bool("OPENVERSE_ENABLED", True),
+        wikimedia_enabled=_bool("WIKIMEDIA_ENABLED", True),
+        wikimedia_contact=os.getenv("WIKIMEDIA_CONTACT", "").strip()[:120],
         stock_max_download_mb=_int("STOCK_MAX_DOWNLOAD_MB", 80),
     )
     s.ensure_dirs()
