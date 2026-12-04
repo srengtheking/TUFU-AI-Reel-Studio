@@ -126,8 +126,8 @@ def transcribe(
     if detected == "km" and out and khmer_ratio(" ".join(x["text"] for x in out)) < 0.5:
         notes.append(
             f"Whisper '{settings.whisper_model}' returned Khmer speech mostly without Khmer script "
-            "(romanized). Edit the transcript before using it as captions, or try a larger model "
-            "(WHISPER_MODEL=small/medium; larger download)."
+            "(romanized or unrelated text). Edit the transcript before using it as captions. "
+            "(Whisper base and small were tested on Khmer and neither produced Khmer script.)"
         )
     return {"language": detected, "segments": out, "notes": notes}
 

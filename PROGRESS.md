@@ -44,7 +44,7 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **44 passed** (was 43; +K
 - **faster-whisper 1.2.1 + Whisper `base`** (INSTALL_ML=true image, model 142 MB downloaded with approval into `data/models`):
   - First run failed: `TypeError: open() got an unexpected keyword argument 'metadata_errors'` (faster-whisper 1.2.1 vs PyAV 15+). Fix: FFmpeg extracts 16 kHz mono WAV, the app decodes it with `wave` and passes a numpy array. (Pinning `av==14.4.0` was tried and dropped — no wheel, needs a compiler.)
   - EN test video (32 s, known Edge-TTS script): language `en`, 10 segments, **text identical to the source script**, analysis 18 s; top candidate 6.16–21.68 s (score 81.8, hook words, clean boundaries).
-  - KM test video (23 s): language detected `km`, but text returned as **Latin romanization** ("Somswa kum mokkan…"). A Khmer-script `initial_prompt` was tried and produced garbage, so it was removed. Mitigation: `khmer_ratio()` check adds an analysis note telling the user to edit the transcript or try a larger model. Larger models (`small`/`medium`) untested.
+  - KM test video (23 s): language detected `km`, but text returned as **Latin romanization** ("Somswa kum mokkan…"). A Khmer-script `initial_prompt` was tried and produced garbage, so it was removed. Mitigation: `khmer_ratio()` check adds an analysis note telling the user to edit the transcript or try a larger model. Whisper `small` (≈480 MB, downloaded with approval): KM auto → detected `km` but output was hallucinated English/Chinese ("KENN Y其实, it has been 7 years…", 180 s incl. download); KM forced `lang=km` → repeated English fillers ("Okay. Thank you…", 71 s); EN → accurate, longer segments (14 s). Conclusion: neither base nor small gives Khmer script; default stays `base`, the note tells the user to edit the transcript. `medium`/`large-v3` untested (1.5–3 GB, slow on CPU).
   - Long renders with transcript captions (Docker, `crop=fit`): EN 15.53 s (expected 15.533) and KM 15.0 s, 1080×1920 h264/aac. Frames inspected: EN cue matches speech timing; KM (user-edited Khmer transcript) shaped correctly with Noto Sans Khmer (ខ្ទឹម, ការ៉ុត), inside safe margins.
   - Test hermeticity fix: the container's `WHISPER_*` env leaked into pytest (one test downloaded a model into a temp dir); the fixture now disables Whisper. Docker suite 44 passed (23.6 s), native 44 passed.
 
@@ -80,10 +80,10 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **44 passed** (was 43; +K
 
 ## Approvals needed (not done without permission)
 - Done with approval (2026-12-04): `qwen2.5:3b` pulled; Whisper `base` downloaded.
-- Would need approval: a larger Whisper model (`small` ≈ 480 MB / `medium` ≈ 1.5 GB) to test Khmer-script transcription; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
+- Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-1. (Approval) Try Whisper `small` for Khmer-script transcription; keep the romanization note if it still fails.
+1. (Approval, optional) Whisper `medium`/`large-v3` for Khmer script — or a dedicated Khmer ASR model if a suitably licensed one is found.
 2. Test face tracking with a real talking-head clip (user-supplied; no face fixture exists).
 3. Optional providers not yet implemented: ComfyUI/Stable Diffusion image generation, licensed stock search (user API key), offline English TTS (e.g. Piper — needs model download approval).
 4. Run the CI workflow once a remote exists (never pushed from here).
