@@ -230,13 +230,13 @@ export function BrandKit() {
             )}
           </div>
         </Field>
-        <div
-          className="brand-swatch"
-          style={{
-            background: `linear-gradient(135deg, ${brand.primary}, ${brand.accent})`,
-          }}
-        >
-          {brand.watermark_text || "TUFU"}
+        <div className="brand-swatch">
+          <span style={{ backgroundColor: brand.primary }}>
+            <b>{brand.watermark_text || t("primary")}</b>
+          </span>
+          <span style={{ backgroundColor: brand.accent }}>
+            <b>{t("accent")}</b>
+          </span>
         </div>
         <button
           onClick={() => {
@@ -584,8 +584,9 @@ export function SystemStatus() {
               <tr>
                 <th>Visuals</th>
                 <td>
-                  Uploads ✓ · Local templates ✓ · Stock search ✗ · ComfyUI ✗
-                  (not implemented)
+                  Uploads and local templates · Stock search{" "}
+                  {ok(Boolean(caps.stock?.some((provider) => provider.enabled)))}{" "}
+                  · ComfyUI {ok(Boolean(caps.comfyui?.reachable))}
                 </td>
               </tr>
             </tbody>

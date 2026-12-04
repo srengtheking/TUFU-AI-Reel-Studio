@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import re
 import json
 import socket
 import time
@@ -52,6 +53,7 @@ class StockItem:
     page_url: str
     license: str
     license_url: str
+    keywords: str = ""  # provider tags / alt text, used for relevance ranking
 
     @property
     def origin(self) -> str:
@@ -333,6 +335,7 @@ def _openverse(
                 r.get("foreign_landing_url") or "",
                 lic,
                 r.get("license_url") or "",
+                " ".join(str(t.get("name", "")) for t in (r.get("tags") or []) if isinstance(t, dict))[:400],
             )
         )
     return out
@@ -353,19 +356,45 @@ def _pick_video_file(
     return max(ok, key=lambda f: dims(f)[0] * dims(f)[1])
 
 
+def _stem(w: str) -> str:
+    w = w.lower()
+    for suf in ("ies", "es", "s"):
+        if len(w) > 4 and w.endswith(suf):
+            return w[: -len(suf)] + ("y" if suf == "ies" else "")
+    return w
+
+
+def relevance(item: StockItem, query: str) -> float:
+    """How well the item's own title/tags match the query (title matches count more).
+
+    Returns -1 when the item has no descriptive metadata at all (unknown relevance)."""
+    words = {_stem(w) for w in query.split() if len(w) >= 3}
+    if not words:
+        return 0.0
+    title = {_stem(w) for w in re.findall(r"[A-Za-z]{3,}", item.title)}
+    tags = {_stem(w) for w in re.findall(r"[A-Za-z]{3,}", item.keywords)}
+    if not title and not tags:
+        return -1.0
+    return 2.0 * len(words & title) + 1.0 * len(words & (tags - title))
+
+
 def rank(
     items: list[StockItem],
     target: tuple[int, int],
     seconds: float = 0,
     used: set[str] | None = None,
+    query: str = "",
 ) -> list[StockItem]:
-    """Order candidates: matching orientation, enough resolution, long enough (video), not reused."""
+    """Order candidates: relevant to the query, matching orientation, enough resolution,
+    long enough (video), not reused."""
     tw, th = target
     portrait = th > tw
     used = used or set()
 
     def score(it: StockItem) -> float:
         s = 0.0
+        if query:
+            s += 2.0 * max(0.0, relevance(it, query))
         if it.width and it.height:
             s += 3 if (it.height > it.width) == portrait else 0
             s += min(1.0, min(it.width, it.height) / min(tw, th)) * 2
@@ -399,6 +428,32 @@ def _check_public_url(url: str) -> None:
             raise ProviderError("Refusing to download from a private network address")
 
 
+def _fetch(url: str, dest: Path, limit: int, check: Callable[[], None] | None) -> None:
+    """Stream ``url`` to ``dest``; every redirect hop is checked against private addresses."""
+    size = 0
+    for _ in range(5):
+        _check_public_url(url)
+        try:
+            with httpx.stream("GET", url, headers={"User-Agent": UA}, timeout=60, follow_redirects=False) as r:
+                if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                    url = str(httpx.URL(url).join(r.headers["location"]))
+                    continue
+                if r.status_code >= 400:
+                    raise ProviderError(f"Download failed: HTTP {r.status_code}")
+                with dest.open("wb") as f:
+                    for chunk in r.iter_bytes(1 << 16):
+                        size += len(chunk)
+                        if size > limit:
+                            raise ProviderError(f"Stock file is larger than {limit // (1024 * 1024)} MB")
+                        f.write(chunk)
+                        if check:
+                            check()
+                return
+        except httpx.HTTPError as e:
+            raise ProviderError(f"Download failed (network): {e.__class__.__name__}") from e
+    raise ProviderError("Too many redirects")
+
+
 def download(
     settings: Settings,
     item: StockItem,
@@ -412,39 +467,27 @@ def download(
     existing = AssetRepo(settings).find_by_origin(item.origin)
     if existing:
         return existing
-    _check_public_url(item.download_url)
     limit = settings.stock_max_download_mb * 1024 * 1024
     check_quota(settings, 0)
     settings.tmp_dir.mkdir(parents=True, exist_ok=True)
     tmp = settings.tmp_dir / f"stock-{uuid.uuid4().hex}"
-    size = 0
-    try:
-        with httpx.stream(
-            "GET",
-            item.download_url,
-            headers={"User-Agent": UA},
-            timeout=60,
-            follow_redirects=True,
-        ) as r:
-            if r.status_code >= 400:
-                raise ProviderError(f"Download failed: HTTP {r.status_code}")
-            _check_public_url(str(r.url))
-            with tmp.open("wb") as f:
-                for chunk in r.iter_bytes(1 << 16):
-                    size += len(chunk)
-                    if size > limit:
-                        raise ProviderError(
-                            f"Stock file is larger than {settings.stock_max_download_mb} MB"
-                        )
-                    f.write(chunk)
-                    if check:
-                        check()
-    except httpx.HTTPError as e:
-        tmp.unlink(missing_ok=True)
-        raise ProviderError(f"Download failed (network): {e.__class__.__name__}") from e
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    urls = [item.download_url]
+    if item.provider == "openverse" and item.preview_url.startswith("https://api.openverse.org/"):
+        # Openverse proxies a cached copy (about 1024 px tall) when the original host is down or gone
+        urls.append(item.preview_url + ("&" if "?" in item.preview_url else "?") + "full_size=true")
+    errors: list[str] = []
+    for url in urls:
+        try:
+            _fetch(url, tmp, limit, check)
+            break
+        except ProviderError as e:
+            tmp.unlink(missing_ok=True)
+            errors.append(str(e))
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    else:
+        raise ProviderError("; ".join(errors))
     ext = Path(urlparse(item.download_url).path).suffix.lower()[:5] or (
         ".mp4" if item.kind == "video" else ".jpg"
     )

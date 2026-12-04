@@ -1,4 +1,4 @@
-import { FiActivity, FiCalendar, FiCheckCircle, FiCpu, FiFilm, FiHardDrive, FiSearch } from "react-icons/fi";
+import { FiActivity, FiArrowLeft, FiCalendar, FiCheckCircle, FiCpu, FiFilm, FiHardDrive, FiSearch } from "react-icons/fi";
 import ModeCards from "../components/ModeCards.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate, isActive } from "../api.js";
@@ -144,7 +144,7 @@ export function Projects({ id }) {
   if (id)
     return (
       <div className="page">
-        <a href="#/projects">← {t("nav_projects")}</a>
+        <a href="#/projects"><FiArrowLeft className="inline-icon" aria-hidden="true" /> {t("nav_projects")}</a>
         <JobPanel id={id} onOpenEditor={openInEditor} />
       </div>
     );

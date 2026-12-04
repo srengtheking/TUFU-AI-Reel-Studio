@@ -805,3 +805,30 @@ def test_generate_validation(client):
         and caps["presets"]
         and caps["stock"][2]["name"] == "openverse"
     )
+
+
+def test_openverse_download_falls_back_to_proxy_copy(stock_settings, monkeypatch, media_dir):
+    from app.providers import stock
+
+    calls = []
+
+    @contextlib.contextmanager
+    def stream(method, url, **k):
+        calls.append(url)
+        if "staticflickr" in url:
+            class Dead:
+                status_code = 502
+                headers: dict = {}
+            yield Dead()
+        else:
+            with _fake_stream_factory(media_dir / "portrait.png") as r:
+                yield r
+
+    monkeypatch.setattr(stock, "_check_public_url", lambda url: None)
+    monkeypatch.setattr(stock.httpx, "stream", stream)
+    item = stock.StockItem("openverse", "abc", "image", "Soup", "https://api.openverse.org/v1/images/abc/thumb/",
+                           "https://live.staticflickr.com/x_b.jpg", 700, 1000, 0, "Eve", "", "https://flickr.com/x",
+                           "CC BY 2.0", "https://creativecommons.org/licenses/by/2.0/")
+    a = stock.download(stock_settings, item)
+    assert calls == [item.download_url, "https://api.openverse.org/v1/images/abc/thumb/?full_size=true"]
+    assert a["origin"] == "openverse:image:abc" and "Eve" in a["attribution"]

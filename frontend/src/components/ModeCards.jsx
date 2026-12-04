@@ -12,7 +12,7 @@ export default function ModeCards() {
   return (
     <div className="mode-cards">
       {MODES.map(([mode, Icon]) => (
-        <a key={mode} href={`#/create/${mode}`} className={`mode-card mode-${mode}`}>
+        <a key={mode} href={`#/create/${mode}`} className="mode-card">
           <span className="mode-card-top" aria-hidden="true">
             <span className="mode-icon"><Icon /></span>
             <FiArrowUpRight className="mode-arrow" />

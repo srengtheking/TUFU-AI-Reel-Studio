@@ -88,3 +88,15 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **45 passed** (was 43; +K
 2. Test face tracking with a real talking-head clip (user-supplied; no face fixture exists).
 3. Optional providers not yet implemented: ComfyUI/Stable Diffusion image generation, licensed stock search (user API key), offline English TTS (e.g. Piper — needs model download approval).
 4. Run the CI workflow once a remote exists (never pushed from here).
+
+## Frontend styling — 2026-12-04
+
+- Refreshed the studio sidebar, dashboard, creation cards, and upload controls. Shared creation cards across Dashboard and Create, and replaced navigation and editor glyphs with React Icons 5.5.0. Added English and Khmer labels for the updated shell controls.
+- `cd frontend; npm.cmd run build` passed. `git diff --check` passed.
+- Local headless Edge and Chrome both exited before rendering because their GPU process could not start in this environment. Next frontend check is to verify desktop, 375 px mobile, and Khmer navigation in an interactive browser.
+
+### Flat styling pass
+
+- Applied a zinc palette with one indigo accent, 1 px borders, system typography with Khmer fallbacks, and Feather SVG icons. Removed frontend gradients and shadows. Brand colors appear as solid samples in the brand and caption previews.
+- `cd frontend; npm.cmd run build` and `git diff --check` passed. A source scan of `frontend/src` and `frontend/public` found no gradient functions, shadow declarations, or emoji glyphs.
+- Next check is a visual review of light and dark mode on desktop and at 375 px, including Khmer labels and the updated previews.

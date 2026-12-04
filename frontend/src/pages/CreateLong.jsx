@@ -1,4 +1,4 @@
-import { FiPlay, FiX } from "react-icons/fi";
+import { FiArrowLeft, FiArrowRight, FiPlay, FiPlus, FiRefreshCw, FiX } from "react-icons/fi";
 import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, loadLocal, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -164,7 +164,7 @@ export default function CreateLong({ initial }) {
       <section className="card">
         <div className="row gap wrap">
           <button className="ghost" onClick={() => setPicker(true)}>
-            {video ? "↺ " : "+ "}
+            {video ? <FiRefreshCw aria-hidden="true" /> : <FiPlus aria-hidden="true" />}
             {t("choose_media")} ({t("video")})
           </button>
           {video && (
@@ -365,8 +365,9 @@ export default function CreateLong({ initial }) {
                 className="ghost small"
                 onClick={() => setClip(i, "start", now())}
                 title={t("set_from_player")}
+                aria-label={t("set_from_player")}
               >
-                ⇤
+                <FiArrowLeft aria-hidden="true" />
               </button>
               <label>
                 {t("end_t")}{" "}
@@ -380,8 +381,9 @@ export default function CreateLong({ initial }) {
                 className="ghost small"
                 onClick={() => setClip(i, "end", now())}
                 title={t("set_from_player")}
+                aria-label={t("set_from_player")}
               >
-                ⇥
+                <FiArrowRight aria-hidden="true" />
               </button>
               <span
                 className={`muted small ${c.end - c.start < 1 || c.end - c.start > 180 ? "danger-text" : ""}`}

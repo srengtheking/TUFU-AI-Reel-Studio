@@ -96,10 +96,14 @@ function Shell() {
   }
   return (
     <div className={`shell lang-${lang}`}>
-      <a className="skip" href="#main" onClick={(event) => {
-        event.preventDefault();
-        document.getElementById("main")?.focus();
-      }}>
+      <a
+        className="skip"
+        href="#main"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
         {t("skip_content")}
       </a>
       <aside className={`sidebar ${menu ? "open" : ""}`}>

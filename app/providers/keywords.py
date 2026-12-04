@@ -24,6 +24,8 @@ STOP = set(
     second third last next new now today tomorrow day days time times way ways thing things people
     person someone something everyone everything nothing tip tips step steps reason reasons fact facts
     follow like share subscribe comment watch video reel short shorts channel welcome hello hi
+    variety various different kind kinds type types lot lots side next near looking look looks
+    holding sitting standing showing simple healthy good great best important full
     """.split()
 )
 # Words that describe framing/style, not content: useless (or harmful) as stock search terms.

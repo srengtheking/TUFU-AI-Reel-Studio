@@ -67,8 +67,13 @@ def _try_stock(
         except ProviderError as e:
             notes.append(f"{prov}: {e}")
             continue
-        for item in stock.rank(items, size, seconds, used)[:3]:
+        for item in stock.rank(items, size, seconds, used, query)[:4]:
             if item.origin in used:
+                continue
+            if stock.relevance(item, query) == 0:
+                # Described, but nothing matches the query (e.g. a cactus for "fruit plate"): a template or
+                # library fallback is better than an unrelated photo.
+                notes.append(f"{prov}: skipped unrelated result '{item.title[:40]}'")
                 continue
             try:
                 asset = stock.download(settings, item, tags=tags, check=check)

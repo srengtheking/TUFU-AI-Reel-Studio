@@ -103,9 +103,8 @@ export function CaptionPreview({ options, sample, aspect }) {
     color: c.style === "highlight" ? c.highlight_color : c.color,
     fontWeight: c.style === "clean" ? 500 : 800,
     background: boxed ? `${c.outline_color}99` : "transparent",
-    textShadow: boxed
-      ? "none"
-      : `0 0 3px ${c.outline_color}, 0 0 3px ${c.outline_color}, 2px 2px 2px ${c.outline_color}`,
+    WebkitTextStroke: boxed ? undefined : `1px ${c.outline_color}`,
+    paintOrder: "stroke fill",
     ...pos,
   };
   return (
@@ -113,7 +112,7 @@ export function CaptionPreview({ options, sample, aspect }) {
       className="phone"
       style={{
         aspectRatio: ratio,
-        background: `linear-gradient(160deg, ${options.brand.primary}, ${options.brand.accent})`,
+        backgroundColor: options.brand.primary,
       }}
       aria-hidden="true"
     >

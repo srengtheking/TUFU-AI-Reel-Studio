@@ -1,3 +1,4 @@
+import { FiCheck } from "react-icons/fi";
 import { useEffect, useState } from "react";
 import { api, fmtDate, isActive } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -183,7 +184,7 @@ export function JobPanel({ id, onOpenEditor }) {
       )}
       {verify && (
         <p className="muted small">
-          ✔ {verify.width}×{verify.height} · {verify.duration}s ·{" "}
+          <FiCheck className="inline-icon" aria-hidden="true" /> {verify.width}×{verify.height} · {verify.duration}s ·{" "}
           {verify.vcodec}
           {verify.acodec ? `/${verify.acodec}` : " (no audio)"}
         </p>

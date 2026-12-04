@@ -16,16 +16,6 @@ const TRANSITIONS = [
   "cut",
 ];
 const TEMPLATES = ["aurora", "sunset", "ocean", "midnight", "forest", "brand"];
-const COLORS = [
-  "#6366f1",
-  "#f59e0b",
-  "#10b981",
-  "#ec4899",
-  "#06b6d4",
-  "#a855f7",
-  "#ef4444",
-  "#84cc16",
-];
 
 export function newScene(i) {
   return {
@@ -55,7 +45,6 @@ export function Timeline({ scenes, onSelect, active }) {
           className={`tl-block ${active === i ? "active" : ""}`}
           style={{
             flexGrow: Number(s.duration) / total,
-            background: COLORS[i % COLORS.length],
           }}
           onClick={() => onSelect(i)}
           title={`${i + 1}: ${s.narration.slice(0, 60)}`}
@@ -229,7 +218,7 @@ function SceneCard({
             <img src={`/api/assets/${asset.id}/thumbnail`} alt="" />
           )
         ) : (
-          <div className={`tpl tpl-${scene.template || "midnight"}`}>
+          <div className="tpl">
             <span>{scene.template}</span>
           </div>
         )}

@@ -1,3 +1,4 @@
+import { FiAlertTriangle } from "react-icons/fi";
 import { useEffect, useState } from "react";
 import { api, loadLocal, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -285,7 +286,7 @@ export default function CreateStory({ mode, initial }) {
         <section className="card">
           {(storyboard.warnings || []).map((w) => (
             <p key={w} className="warn" role="status">
-              ⚠ {w}
+              <FiAlertTriangle className="inline-icon" aria-hidden="true" /> {w}
             </p>
           ))}
           <StoryboardEditor
