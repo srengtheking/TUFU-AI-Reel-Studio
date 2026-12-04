@@ -117,9 +117,11 @@ function LicenseEditor({ asset, onSaved }) {
   const toast = useToast();
   const [license, setLicense] = useState(asset.license);
   const [source, setSource] = useState(asset.source);
+  const [tags, setTags] = useState(asset.tags || "");
   useEffect(() => {
     setLicense(asset.license);
     setSource(asset.source);
+    setTags(asset.tags || "");
   }, [asset.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <form
@@ -129,7 +131,7 @@ function LicenseEditor({ asset, onSaved }) {
         try {
           await api(`/api/assets/${asset.id}`, {
             method: "PATCH",
-            json: { license, source },
+            json: { license, source, tags },
           });
           toast(t("saved"));
           onSaved();
@@ -152,6 +154,15 @@ function LicenseEditor({ asset, onSaved }) {
           onChange={(e) => setSource(e.target.value)}
         />
       </Field>
+      <Field label={t("tags")}>
+        <input value={tags} maxLength={300} onChange={(e) => setTags(e.target.value)} />
+      </Field>
+      {asset.attribution && (
+        <p className="muted small">
+          {t("attribution")}: {asset.attribution}
+        </p>
+      )}
+      {asset.origin && <p className="muted small">origin: {asset.origin}</p>}
       <button type="submit" className="small">
         {t("save")}
       </button>

@@ -16,7 +16,7 @@
   color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     --bg: #f4f4f5;
     --panel: #ffffff;
     --panel-2: #ececef;
@@ -27,6 +27,17 @@
     --warn: #854d0e;
     color-scheme: light;
   }
+}
+:root[data-theme="light"] {
+    --bg: #f4f4f5;
+    --panel: #ffffff;
+    --panel-2: #ececef;
+    --line: #d4d4d8;
+    --text: #18181b;
+    --muted: #52525b;
+    --danger: #991b1b;
+    --warn: #854d0e;
+    color-scheme: light;
 }
 * {
   box-sizing: border-box;
@@ -1201,4 +1212,171 @@ details summary {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* ---- v0.3: templates, music chips, caption animation preview ---- */
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+}
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 8px 10px;
+}
+.preset-card:hover,
+.preset-card:focus-visible {
+  border-color: var(--accent);
+}
+.preset-card small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.track-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip-btn {
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.85rem;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.chip-btn.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.phone .cap.anim-fade {
+  animation: cap-fade 1.6s ease-in-out infinite alternate;
+}
+.phone .cap.anim-pop {
+  animation: cap-pop 1.4s ease-out infinite;
+}
+.phone .cap.anim-slide_up {
+  animation: cap-slide 1.6s ease-out infinite;
+}
+.phone .cap.anim-karaoke {
+  background-image: linear-gradient(90deg, #facc15 50%, currentColor 50%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: cap-karaoke 2.4s linear infinite;
+}
+@keyframes cap-fade {
+  from { opacity: 0.15; }
+  to { opacity: 1; }
+}
+@keyframes cap-pop {
+  0% { transform: scale(0.6); }
+  25% { transform: scale(1.08); }
+  40%, 100% { transform: scale(1); }
+}
+@keyframes cap-slide {
+  0% { transform: translateY(14px); opacity: 0; }
+  35%, 100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes cap-karaoke {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .phone .cap[class*="anim-"] {
+    animation: none;
+  }
+}
+
+/* ---- v0.3: visual tools in the storyboard ---- */
+.vis-badge {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.vis-badge.stock { color: #38bdf8; border-color: #0369a1; }
+.vis-badge.ai { color: #c084fc; border-color: #7e22ce; }
+.vis-badge.upload { color: #4ade80; border-color: #15803d; }
+.scene-visual.drop-on {
+  outline: 2px dashed var(--accent);
+  outline-offset: 2px;
+}
+.scene-visual .credit {
+  font-size: 0.7rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.stock-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  max-height: 55vh;
+  overflow: auto;
+  padding: 2px;
+}
+.stock-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px;
+  font-size: 0.75rem;
+  color: var(--text);
+  text-align: left;
+}
+.stock-item img {
+  width: 100%;
+  aspect-ratio: 9 / 14;
+  object-fit: cover;
+  border-radius: 6px;
+  background: #000;
+}
+.stock-item .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.tabs button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.report-list {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.85rem;
+}
+.theme-toggle {
+  margin-top: 4px;
+}
+.storyboard-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }

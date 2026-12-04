@@ -1,6 +1,6 @@
 # TUFU AI Reel Studio — Progress
 
-Last updated: 2026-12-04 (session 1). Resume from **Next action** at the bottom.
+Last updated: 2026-12-04 (session 2, v0.3.0). Resume from **Next action** at the bottom.
 
 ## Environment (inspected 2026-12-04)
 - Windows 11 Pro, 16 logical CPUs, 15.5 GB RAM, **no NVIDIA GPU** (`nvidia-smi` absent). Free disk: C 249 GB, D 89 GB.
@@ -19,10 +19,10 @@ Last updated: 2026-12-04 (session 1). Resume from **Next action** at the bottom.
 | Phase | Status | Notes |
 |---|---|---|
 | 1 Stabilize MVP | **Done (native verified; Docker see below)** | Modular backend, validation, durable queue, cancellation, retries, recovery, output verification, tests |
-| 2 Text/Image → Reel | **Mostly done** | Storyboard JSON + editor, Ollama/template/manual scripts, Edge TTS with sentence timing, transitions, overlays, ASS captions (Khmer-safe), music ducking, brand/watermark/logo. Not done: generative image/video providers (ComfyUI/SD), stock search, offline TTS |
+| 2 Text/Image → Reel | **Done (v0.3)** | + automatic visuals (keywords → Openverse/Pexels/Pixabay → library → template), stock search/import with licence + attribution, ComfyUI adapter (external server), cinematic motions/transitions/effects, word-timed captions + caption animations, one-click `/api/generate`. Not done: offline TTS, image-to-video |
 | 3 Long → Reels | **Mostly done** | Scene + audio-energy analysis, heuristic highlight scoring, optional Ollama re-rank, optional faster-whisper transcript, clip editing, center/fit/face-track crop, captions from editable transcript, music. Transcription tested with Whisper `base`: EN exact; KM detected but romanized (note shown, edit transcript) |
 | 4 React studio | **Done (browser-tested core flows)** | Dashboard, wizard for 3 modes, storyboard editor (reorder/drag, timeline, cue editor, SRT import), media library with license fields + upload progress, voice preview, music/caption/brand controls with live caption preview, projects/history with cancel/retry/delete/duplicate/batch ZIP, batch generation, calendar + CSV, system status, EN/KM UI toggle |
-| 5 Release | **In progress** | Compose (studio + worker + ollama, healthchecks, localhost binding, resource limits), GPU override file, `.env.example`, backup/restore/package/dev scripts, CI workflow (not run on GitHub) |
+| 5 Release | **In progress** (v0.3 Docker-verified) | Compose (studio + worker + ollama, healthchecks, localhost binding, resource limits), GPU override file, `.env.example`, backup/restore/package/dev scripts, CI workflow (not run on GitHub) |
 
 ## Architecture (implemented)
 `app/main.py` (app factory, SPA serving) → `app/api.py` (routes) → `app/schemas.py` (pydantic validation) → `app/repository.py` (SQLite jobs/assets, atomic `BEGIN IMMEDIATE` claims) → `app/worker.py` (embedded thread or `python -m app.worker`, heartbeats, stale-job recovery) → `app/context.py` (progress/cancel/timeout) → `app/media/{render,long,captions,ffmpeg}.py` → providers `app/providers/{ollama,script,tts,visual,transcribe}.py`. Migrations via `PRAGMA user_version` (`app/db.py`); original `data/jobs.db` rows are imported read-only as `legacy` jobs and their outputs remain downloadable.
@@ -71,23 +71,49 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **45 passed** (was 43; +K
 - UI served by the container at http://localhost:8090 (System page shows FFmpeg 5.1, worker external OK, Ollama reachable but model not installed, Edge TTS OK, face tracking OK). Mobile width 375 px: no horizontal overflow (scrollWidth = 375).
 
 ## Known limitations / blockers
-- No generative visuals (ComfyUI/SD/image-to-video) or stock search implemented — templates are labelled "not AI-generated".
+- AI images need an external ComfyUI server (adapter tested only against a fake ComfyUI HTTP server in tests; no real ComfyUI/SD model on this machine). No image-to-video. Templates and stock are labelled as such, never as AI.
+- Pexels/Pixabay need free user API keys (not tested live: no keys). Openverse (keyless) tested live; some Flickr-hosted originals fail (HTTP 403/424) and are skipped with a note.
+- Khmer AI scripts with `qwen2.5:3b` are poor (see v0.3 benchmark); Khmer ASR with Whisper base/small is unusable.
 - No offline TTS; Khmer narration needs internet (Edge TTS, unofficial) or user audio.
-- Caption timing within a sentence is proportional (no word-level alignment); uploaded narration timing is approximate.
+- Caption timing: Edge TTS word boundaries (EN word-level, KM phrase-level). Uploaded narration timing is still approximate per scene.
 - Face tracking uses OpenCV Haar cascades (frontal faces only); falls back to center crop.
 - GPU compose override untested (no NVIDIA GPU on this machine); CUDA libs for faster-whisper are not in the image.
 - CI workflow written but never executed on GitHub (no remote).
 - Single user, no auth; bind to localhost only.
+
+## v0.3.0 — automatic visuals, ComfyUI, one-click, studio UI (session 2, 2026-12-04)
+
+### Implemented
+- **P1 Automatic visuals** (`app/providers/keywords.py`, `app/providers/stock.py`, `app/visuals.py`): per-scene keywords (stop/style words removed; Khmer → English via Ollama, optional), Pexels / Pixabay (free user keys) and Openverse (keyless, commercial+modification CC filter); results cached 24 h; relevance ranking (title/tags overlap, unrelated results skipped with a note); downloads with SSRF guard (https only, public IPs, redirects re-checked), size cap, dedupe by origin; licence, author, attribution, tags stored on the asset (DB migration v3); `CREDITS.txt` in every render. Fallback order: AI (if ready) → stock → library match → template. Motion auto-assigned (zoom/pan/ken_burns). Users can replace any visual (Find visual dialog, drag-and-drop, media picker).
+- **P2 ComfyUI** (`app/providers/comfyui.py`): external server via `COMFYUI_URL`; status/checkpoints, API-format workflow (default SD txt2img or custom file), progress from history polling, timeout, cancellation (queue delete / interrupt only our prompt), result cache by workflow hash. Images are labelled "AI-generated with ComfyUI (checkpoint, seed)". No GPU/ComfyUI required at startup. CPU generation not tested here (no model downloaded — needs approval).
+- **P3 Khmer**: Edge TTS kept (retry ×3 with backoff for transient errors); word/phrase boundaries realigned to the original text so captions keep Khmer punctuation and shaping; `WHISPER_MODEL_KM` routes detected Khmer audio to a fine-tuned CTranslate2 model (none installed); `POST /api/transcript/realign` + "Paste the correct script" box in Long mode spreads corrected text over speech segments; `khmer_strategy=translate` option (EN script → KM translation) added but **not default** (benchmark below).
+- **P4 One-click** (`app/autoreel.py`, `POST /api/generate`, page `#/create/auto`): topic + language + duration → script (Ollama / template / own script) → storyboard → visuals → template preset → voice → word-timed captions → built-in music → MP4, one job with staged progress; report of every visual choice; "Open in editor" turns the result into an editable storyboard.
+- **P5 Studio UI**: one-click page and nav item; storyboard "Auto-select visuals" / "Replace all visuals" with report; per-scene Find visual (stock search + import, AI image tab when ComfyUI is ready); drag-and-drop file upload onto a scene; source badges (Stock / AI-generated / Your upload / Template (not AI)) and credit line; video templates (clean, cinematic, energetic, karaoke, news, vintage); caption animations (fade, pop, slide up, karaoke) with live preview; colour grade / vignette / grain / letterbox; export quality (high/standard/small CRF); built-in music library (4 locally synthesised CC0 loops); light/dark/auto theme toggle; media library shows origin/attribution and editable tags.
+
+### Test evidence (v0.3)
+- Native: `.\.venv\Scripts\python.exe -m pytest -q` → **69 passed** (64 s); `ruff check app tests` → clean. New tests: `tests/test_visuals.py` (19: keywords, stock parsing/cache/ranking, SSRF/errors, download + dedupe, tamper-proof import, auto visuals, fake ComfyUI server status/generate/cache/cancel/unavailable/job, Khmer karaoke ASS, presets, music, effects render, one-click offline and with stock credits, Openverse proxy fallback) plus TTS retry, word-timed cues, Khmer Whisper routing, realign.
+- Docker (rebuilt image): same suite in the worker container → **69 passed** (50 s). `/api/health` ok, version 0.3.0.
+- Live one-click EN (API, Ollama + Openverse + Edge + cinematic): 1080×1920, 27.57 s, h264/aac, 96 s wall time; frames checked (grade, letterbox, vignette visible; all 5 visuals on-topic).
+- Live one-click KM karaoke (API): 1080×1920, 24.0 s, 182 s; karaoke highlight checked at 20/50/81 % of a cue, Khmer subscripts intact across highlight boundaries. Script content poor (qwen misread the topic).
+- **Live one-click from the browser UI** (Docker, "3 quick tips for drinking more water", 15 s target, cinematic, auto visuals): done in 120 s, 1080×1920, **20.7 s** (narration from Ollama ran longer than the target), h264/aac; 3 Openverse images + 2 templates (unrelated results skipped; two downloads failed 403/424 and were skipped). Result panel, visual report, "Open in editor", Find visual (search + import with Stock badge and credit), Auto-select visuals (manual choice kept), light theme and Khmer UI checked in the in-app browser.
+- Khmer script benchmark (qwen2.5:3b, 3 topics): `direct` = valid Khmer script but incoherent (repetition 0.18–0.34, off-topic visual prompts); `translate` = failed every time (EN topic mistranslated, EN→KM gibberish). Default stays `direct` + warning; recommendation: own script for Khmer.
+- Realign on the real 23 s Khmer clip split text exactly at Whisper segment boundaries.
+- Not tested: Pexels/Pixabay live (no keys), real ComfyUI, drag-and-drop from the OS (browser tool cannot drop files; upload path covered by API tests), batch page with one-click jobs.
+
+### Research: Khmer models (not downloaded; need approval)
+- ASR: `seanghay/whisper-small-khmer-v2` (Apache-2.0), `Thareah/Tha-ASR` (MIT) — need CTranslate2 conversion for faster-whisper; then set `WHISPER_MODEL_KM`.
+- LLM: `gemma3:4b` (~3.3 GB) or a Khmer fine-tune such as `VANNVISAL/gemma-3-4b-khmer` — untested; benchmark before changing the default.
 
 ## Approvals needed (not done without permission)
 - Done with approval (2026-12-04): `qwen2.5:3b` pulled; Whisper `base` downloaded.
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-1. (Approval, optional) Whisper `medium`/`large-v3` for Khmer script — or a dedicated Khmer ASR model if a suitably licensed one is found.
-2. Test face tracking with a real talking-head clip (user-supplied; no face fixture exists).
-3. Optional providers not yet implemented: ComfyUI/Stable Diffusion image generation, licensed stock search (user API key), offline English TTS (e.g. Piper — needs model download approval).
-4. Run the CI workflow once a remote exists (never pushed from here).
+1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
+2. (Approval) Khmer: download + convert `seanghay/whisper-small-khmer-v2` and benchmark against base; try `gemma3:4b` for Khmer scripts with the 3-topic benchmark.
+3. (Approval/optional) ComfyUI + a small CPU model (e.g. SD-Turbo) to test AI images end to end.
+4. Make one-click respect the target duration more tightly (trim AI narration to the requested seconds).
+5. Test face tracking with a real talking-head clip; run the CI workflow once a remote exists (never pushed from here).
 
 ## Frontend styling — 2026-12-04
 

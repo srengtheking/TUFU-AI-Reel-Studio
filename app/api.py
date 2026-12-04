@@ -12,7 +12,7 @@ from typing import Iterator, get_args
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from . import assets as asset_svc
 from . import music, presets
@@ -39,6 +39,7 @@ from .schemas import (
     Storyboard,
     StoryboardRequest,
     StoryRenderRequest,
+    TranscriptSegment,
     TTSPreviewRequest,
     VoiceOptions,
 )
@@ -448,6 +449,18 @@ def generate_reel(req: AutoReelRequest) -> dict:
     return job_out(job)
 
 
+class RealignRequest(BaseModel):
+    segments: list[TranscriptSegment] = Field(min_length=1, max_length=20000)
+    text: str = Field(min_length=1, max_length=100000)
+
+
+@router.post("/api/transcript/realign")
+def transcript_realign(req: RealignRequest) -> list[dict]:
+    """Replace transcript text with a corrected script while keeping the speech timing."""
+    cues = cap.realign_text([(s.start, s.end) for s in req.segments], req.text)
+    return [{"start": round(c.start, 3), "end": round(c.end, 3), "text": c.text} for c in cues]
+
+
 @router.get("/api/music")
 def music_list() -> list[dict]:
     return music.list_tracks(S())
@@ -606,6 +619,15 @@ def duplicate_job(jid: str) -> dict:
     """Re-render with the same parameters as a new job (used for 'render final from preview')."""
     repo = JobRepo(S())
     job = repo.get(jid)
+    if job and job["kind"] == "auto":
+        # One-click jobs re-render the storyboard/visuals they produced (no new script or stock search)
+        res = job.get("result") or {}
+        if not res.get("storyboard"):
+            raise HTTPException(400, "This one-click job has no finished storyboard to render again")
+        params = {"mode": "text", "title": job["title"], "storyboard": res["storyboard"],
+                  "options": res.get("options") or {}, "scheduled_for": job["scheduled_for"], "notes": job["notes"]}
+        req = StoryRenderRequest.model_validate(params)
+        return _enqueue_story(req)
     if not job or job["kind"] not in ("story", "long"):
         raise HTTPException(404, "Job not found")
     return job_out(

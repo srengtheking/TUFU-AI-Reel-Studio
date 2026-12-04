@@ -62,7 +62,7 @@ export function JobActions({ job, onChange, onOpenEditor }) {
         </a>
       )}
       {job.status === "done" &&
-        (job.kind === "story" || job.kind === "long") && (
+        (job.kind === "story" || job.kind === "long" || job.kind === "auto") && (
           <button
             className="ghost"
             onClick={async () => {
@@ -80,7 +80,10 @@ export function JobActions({ job, onChange, onOpenEditor }) {
             {t("duplicate")}
           </button>
         )}
-      {onOpenEditor && (job.kind === "story" || job.kind === "long") && (
+      {onOpenEditor &&
+        (job.kind === "story" ||
+          job.kind === "long" ||
+          (job.kind === "auto" && job.result?.storyboard)) && (
         <button className="ghost" onClick={() => onOpenEditor(job)}>
           {t("open_editor")}
         </button>
@@ -201,11 +204,48 @@ export function JobPanel({ id, onOpenEditor }) {
           ))}
         </ul>
       )}
+      {job.result?.auto && <AutoReport auto={job.result.auto} />}
       <JobActions
         job={job}
         onChange={(j) => (j ? setJob(j) : (location.hash = "#/projects"))}
         onOpenEditor={onOpenEditor}
       />
     </section>
+  );
+}
+
+/** What the one-click pipeline decided: script source, and where each scene's visual came from. */
+export function AutoReport({ auto }) {
+  const { t } = useI18n();
+  const vis = auto.visuals || [];
+  return (
+    <details className="auto-report">
+      <summary>
+        {t("visual_report")} · {t("script_source")}: {auto.script_source}
+        {auto.template ? ` · ${t("video_template")}: ${auto.template}` : ""}
+      </summary>
+      {auto.notes?.length > 0 && (
+        <ul className="notes">
+          {auto.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+      <ol className="report-list">
+        {vis.map((v) => (
+          <li key={v.scene}>
+            <strong>{v.source}</strong>
+            {v.template ? ` (${v.template})` : ""}
+            {v.query ? ` · “${v.query}”` : ""}
+            {v.attribution ? ` · ${v.attribution}` : ""}
+            {(v.notes || []).map((n) => (
+              <div key={n} className="muted small">
+                {n}
+              </div>
+            ))}
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }

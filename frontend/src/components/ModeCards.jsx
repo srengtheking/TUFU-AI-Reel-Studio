@@ -1,7 +1,8 @@
-﻿import { FiArrowUpRight, FiEdit3, FiFilm, FiImage } from "react-icons/fi";
+﻿import { FiArrowUpRight, FiEdit3, FiFilm, FiImage, FiZap } from "react-icons/fi";
 import { useI18n } from "../i18n.jsx";
 
 const MODES = [
+  ["auto", FiZap],
   ["text", FiEdit3],
   ["image", FiImage],
   ["long", FiFilm],

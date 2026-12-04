@@ -219,13 +219,92 @@ def from_ollama(
             warnings.append(
                 "Some narration is not in Khmer script; edit it or switch to a manual script."
             )
+    if repetition(s.narration for s in scenes) > 0.35:
+        warnings.append("The AI script repeats itself a lot; regenerate or edit the repeated scenes.")
     return Storyboard(title=title, lang=lang, scenes=scenes, source="ollama", warnings=warnings)  # type: ignore[arg-type]
+
+
+def repetition(texts) -> float:  # type: ignore[no-untyped-def]
+    """Share of repeated content: duplicated scene lines plus repeated 4-grams (grapheme clusters for
+    Khmer, words otherwise). 0 = no repetition, 1 = everything repeated."""
+    from ..media.captions import clusters, is_khmer
+
+    lines = [t.strip() for t in texts if t and t.strip()]
+    if not lines:
+        return 0.0
+    dup_lines = 1 - len(set(lines)) / len(lines)
+    grams: list[tuple[str, ...]] = []
+    for t in lines:
+        units = [c for c in clusters(t) if c.strip()] if is_khmer(t) else t.lower().split()
+        grams += [tuple(units[i : i + 4]) for i in range(max(0, len(units) - 3))]
+    dup_grams = 1 - len(set(grams)) / len(grams) if grams else 0.0
+    return round(max(dup_lines, dup_grams), 3)
+
+
+TRANSLATE_SCHEMA = {
+    "type": "object",
+    "properties": {"lines": {"type": "array", "items": {"type": "string"}}},
+    "required": ["lines"],
+}
+
+
+def translate_lines(settings: Settings, lines: list[str], target: str) -> list[str]:
+    """Translate a numbered list of short lines with the local LLM, keeping count and order."""
+    lang = "natural spoken Khmer (Khmer script only, no English words)" if target == "km" else "natural English"
+    numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(lines))
+    data = ollama.generate_json(
+        settings,
+        f"Translate each numbered line into {lang}. Return exactly {len(lines)} lines in the same order, "
+        f"without the numbers.\n{numbered}",
+        TRANSLATE_SCHEMA,
+        system="You are a careful professional translator. Reply with JSON only.",
+    )
+    out = data.get("lines") if isinstance(data, dict) else None
+    if not isinstance(out, list) or len(out) != len(lines):
+        raise ProviderError("The translation did not return the expected number of lines; retry or edit manually.")
+    return [str(x).strip()[:3000] for x in out]
+
+
+def from_ollama_translated(
+    settings: Settings, topic: str, lang: str, seconds: float, asset_ids: list[str], scene_count: int = 0
+) -> Storyboard:
+    """Write the storyboard in English (where small models are strongest), then translate to ``lang``."""
+    from .keywords import has_khmer
+
+    topic_en = translate_lines(settings, [topic], "en")[0] if has_khmer(topic) else topic
+    en = from_ollama(settings, topic_en, "en", seconds, asset_ids, scene_count)
+    if lang == "en":
+        return en
+    texts = [en.title] + [sc.narration for sc in en.scenes] + [sc.overlay_text or "-" for sc in en.scenes]
+    tr = translate_lines(settings, texts, lang)
+    n = len(en.scenes)
+    scenes = []
+    for i, sc in enumerate(en.scenes):
+        overlay = tr[1 + n + i] if sc.overlay_text else ""
+        scenes.append(sc.model_copy(update={"narration": tr[1 + i], "overlay_text": overlay[:200]}))
+    _fit_durations(scenes, seconds, lang)
+    sb = Storyboard(title=(tr[0] or topic)[:80], lang=lang, scenes=scenes, source="ollama")  # type: ignore[arg-type]
+    from .transcribe import khmer_ratio
+
+    warnings = [
+        f"Khmer translated by '{settings.ollama_model}' from an English draft (English: \"{en.title}\"). "
+        "Machine translation can be awkward; read and edit every scene before rendering."
+    ]
+    if khmer_ratio(" ".join(s.narration for s in scenes)) < 0.8:
+        warnings.append("Some narration is not in Khmer script; edit it or switch to a manual script.")
+    if repetition(s.narration for s in scenes) > 0.35:
+        warnings.append("The translated script repeats itself a lot; edit the repeated scenes.")
+    return sb.model_copy(update={"warnings": warnings})
 
 
 def generate(settings: Settings, req: StoryboardRequest) -> Storyboard:
     if req.provider == "ollama":
         if not req.topic.strip():
             raise ProviderError("Enter a topic for Ollama to write about.")
+        if req.lang == "km" and req.khmer_strategy == "translate":
+            return from_ollama_translated(
+                settings, req.topic, req.lang, req.seconds, req.asset_ids, req.scenes
+            )
         return from_ollama(
             settings, req.topic, req.lang, req.seconds, req.asset_ids, req.scenes
         )

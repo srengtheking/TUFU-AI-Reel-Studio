@@ -53,6 +53,7 @@ class Settings:
     caption_font: str = "Noto Sans Khmer"
     fonts_dir: str = ""
     whisper_model: str = ""  # e.g. "base" / "small"; empty disables transcription
+    whisper_model_km: str = ""  # optional Khmer fine-tuned CTranslate2 model (folder or HF repo id)
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     whisper_allow_download: bool = False
@@ -124,6 +125,7 @@ def get_settings() -> Settings:
         caption_font=os.getenv("CAPTION_FONT", "Noto Sans Khmer"),
         fonts_dir=os.getenv("FONTS_DIR", ""),
         whisper_model=os.getenv("WHISPER_MODEL", ""),
+        whisper_model_km=os.getenv("WHISPER_MODEL_KM", "").strip(),
         whisper_device=os.getenv("WHISPER_DEVICE", "cpu"),
         whisper_compute_type=os.getenv("WHISPER_COMPUTE_TYPE", "int8"),
         whisper_allow_download=_bool("WHISPER_ALLOW_DOWNLOAD", False),

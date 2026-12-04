@@ -1,10 +1,12 @@
-import { FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiPlay, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
+import { FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { I18nProvider, useI18n } from "./i18n.jsx";
 import { ToastProvider } from "./components/ui.jsx";
+import { loadLocal, saveLocal } from "./api.js";
+import CreateAuto from "./pages/CreateAuto.jsx";
 import CreateStory from "./pages/CreateStory.jsx";
 import CreateLong from "./pages/CreateLong.jsx";
 import { Dashboard, Projects } from "./pages/Projects.jsx";
@@ -43,8 +45,26 @@ function CreateChooser() {
   );
 }
 
+const THEMES = [
+  ["auto", FiMonitor],
+  ["light", FiSun],
+  ["dark", FiMoon],
+];
+
+function useTheme() {
+  const [theme, setTheme] = useState(() => loadLocal("tufu-theme", "auto"));
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "auto") root.removeAttribute("data-theme");
+    else root.setAttribute("data-theme", theme);
+    saveLocal("tufu-theme", theme);
+  }, [theme]);
+  return [theme, setTheme];
+}
+
 const NAV = [
   ["dashboard", "nav_dashboard", FiGrid],
+  ["create/auto", "nav_quick", FiZap],
   ["create", "nav_create", FiPlusSquare],
   ["projects", "nav_projects", FiFolder],
   ["media", "nav_media", FiImage],
@@ -58,6 +78,7 @@ function Shell() {
   const { t, lang, setLang } = useI18n();
   const [section, sub] = useHashRoute();
   const [menu, setMenu] = useState(false);
+  const [theme, setTheme] = useTheme();
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -65,7 +86,9 @@ function Shell() {
   switch (section) {
     case "create":
       page =
-        sub === "text" || sub === "image" ? (
+        sub === "auto" ? (
+          <CreateAuto />
+        ) : sub === "text" || sub === "image" ? (
           <CreateStory key={sub} mode={sub} />
         ) : sub === "long" ? (
           <CreateLong />
@@ -128,12 +151,18 @@ function Shell() {
               key={key}
               href={`#/${key}`}
               className={
-                section === key ||
+                (key === "create/auto"
+                  ? section === "create" && sub === "auto"
+                  : section === key && !(key === "create" && sub === "auto")) ||
                 (key === "dashboard" && !NAV.some(([k]) => k === section))
                   ? "active"
                   : ""
               }
-              aria-current={section === key ? "page" : undefined}
+              aria-current={
+                (key === "create/auto" ? section === "create" && sub === "auto" : section === key)
+                  ? "page"
+                  : undefined
+              }
             >
               <Icon aria-hidden="true" /> <span>{t(label)}</span>
             </a>
@@ -146,6 +175,21 @@ function Shell() {
         >
           <FiGlobe aria-hidden="true" /> {t("ui_lang")}
         </button>
+        <div className="row gap-s theme-toggle" role="group" aria-label={t("theme")}>
+          {THEMES.map(([id, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              className={`ghost icon ${theme === id ? "active" : ""}`}
+              aria-pressed={theme === id}
+              title={t(`theme_${id}`)}
+              aria-label={t(`theme_${id}`)}
+              onClick={() => setTheme(id)}
+            >
+              <Icon aria-hidden="true" />
+            </button>
+          ))}
+        </div>
       </aside>
       <main id="main" tabIndex={-1}>
         {page}

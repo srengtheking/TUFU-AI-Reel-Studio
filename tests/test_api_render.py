@@ -330,3 +330,28 @@ def test_graceful_shutdown_requeues_running_job(client, settings):
     t.join(timeout=60)
     job = client.get(f"/api/jobs/{jid}").json()
     assert job["status"] == "queued" and job["attempts"] == 0 and "worker stopped" in job["message"]
+
+
+def test_word_timed_captions_from_tts(client, settings, run_jobs, monkeypatch):
+    from conftest import ff
+
+    from app.providers import tts
+
+    def synth(settings, text, lang, voice, rate, path):
+        ff("-f", "lavfi", "-i", "sine=f=400:d=3", "-c:a", "libmp3lame", str(path))
+        toks = text.replace(".", "").split()
+        step = 2.8 / len(toks)
+        words = [(round(0.1 + i * step, 2), round(0.1 + (i + 1) * step - 0.05, 2), w) for i, w in enumerate(toks)]
+        from app.media.captions import align_words
+
+        return tts.TTSResult(path, 3.0, [(0.1, 2.9, text)], align_words(text, words) or [])
+
+    monkeypatch.setattr(tts, "synthesize", synth)
+    sb = {"lang": "en", "scenes": [{"narration": "One two three four five six seven eight nine ten.", "duration": 3}]}
+    jid = client.post("/api/render/story", json={"storyboard": sb, "options": {
+        "quality": "preview", "voice": {"provider": "edge"}, "captions": {"animation": "karaoke"}}}).json()["id"]
+    run_jobs()
+    j = client.get(f"/api/jobs/{jid}").json()
+    assert j["status"] == "done", j
+    assert j["result"]["metadata"]["caption_timing"].startswith("Edge TTS word/phrase")
+    assert abs(j["result"]["cues"][0]["start"] - 0.1) < 0.01  # first cue starts with the first spoken word

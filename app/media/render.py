@@ -105,6 +105,7 @@ def caption_font_size(opts: RenderOptions) -> int:
 def build_cues(
     scenes: list[Scene], starts: list[float], durs: list[float], sentences: list[list[tuple[float, float, str]]],
     voice_durs: list[float | None], opts: RenderOptions,
+    words: list[list[tuple[float, float, str]]] | None = None,
 ) -> tuple[list[cap.Cue], list[cap.Cue]]:
     w, _ = opts.size
     fs = caption_font_size(opts)
@@ -123,6 +124,10 @@ def build_cues(
         if not text:
             continue
         width = opts.captions.max_chars or cap.default_width(text, w, fs)
+        scene_words = [(st + a, st + min(b, d), t) for a, b, t in (words[i] if words else []) if a < d]
+        if scene_words:  # word/phrase-timed cues from the TTS service
+            cues += cap.cues_from_words(scene_words, width, st + d - 0.05)
+            continue
         usable = [x for x in sentences[i] if x[2].strip() and x[0] < d]
         if usable:
             for a, b, t in usable:
@@ -148,6 +153,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     voice_files: list[Path | None] = [None] * n
     voice_durs: list[float | None] = [None] * n
     sentences: list[list[tuple[float, float, str]]] = [[] for _ in range(n)]
+    words: list[list[tuple[float, float, str]]] = [[] for _ in range(n)]
     upload_voice: Path | None = None
     providers_used: dict[str, str] = {"script": sb.source, "voice": opts.voice.provider}
 
@@ -160,6 +166,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             ctx.progress(3 + 30 * k / max(1, len(narrated)), f"Generating narration {k + 1}/{len(narrated)}")
             res = tts.synthesize(s, scenes[i].narration, sb.lang, voice, opts.voice.rate, ctx.work / f"voice{i}.mp3")
             voice_files[i], voice_durs[i], sentences[i] = res.path, res.duration, res.sentences
+            words[i] = list(getattr(res, "words", []) or [])
             durs[i] = max(durs[i], res.duration + 0.35)
     elif opts.voice.provider == "upload":
         if not opts.voice.audio_asset_id:
@@ -202,7 +209,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
 
     # 3. captions
     ctx.progress(72, "Preparing captions")
-    cues, overlays = build_cues(scenes, starts, durs, sentences, voice_durs, opts)
+    cues, overlays = build_cues(scenes, starts, durs, sentences, voice_durs, opts, words)
     if upload_voice is not None:
         pass  # narration timing is approximate for uploaded audio (proportional by scene)
     fs = caption_font_size(opts)
@@ -331,7 +338,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     meta = {
         "title": req.title or sb.title, "lang": sb.lang, "mode": req.mode, "aspect": opts.aspect, "quality": opts.quality,
         "duration": verify["duration"], "providers": providers_used, "visuals": _visual_labels(scenes, ctx),
-        "assets": licenses, "caption_timing": _timing_label(opts, sentences, scenes),
+        "assets": licenses, "caption_timing": _timing_label(opts, sentences, scenes, words),
         "scheduled_for": req.scheduled_for, "notes": req.notes,
     }
     (ctx.out / "metadata.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -341,7 +348,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
         lines = ["Media credits for this video (include where the platform allows):", "", *credits, ""]
         (ctx.out / "CREDITS.txt").write_text("\n".join(lines), encoding="utf-8")
         outputs.append("CREDITS.txt")
-    return outputs, {"verify": verify, "timeline": timeline, "metadata": meta, "cues": [c.__dict__ for c in cues]}
+    return outputs, {"verify": verify, "timeline": timeline, "metadata": meta, "cues": [{"start": c.start, "end": c.end, "text": c.text} for c in cues]}
 
 
 def visual_label(asset: dict | None, motion: str, template: str | None = None) -> str:
@@ -367,9 +374,11 @@ def _visual_labels(scenes: list[Scene], ctx: JobContext) -> list[str]:
     ]
 
 
-def _timing_label(opts: RenderOptions, sentences: list[list], scenes: list[Scene]) -> str:
+def _timing_label(opts: RenderOptions, sentences: list[list], scenes: list[Scene], words: list[list] | None = None) -> str:
     if any(sc.caption_cues for sc in scenes):
         return "manual cues"
+    if opts.voice.provider == "edge" and words and any(words):
+        return "Edge TTS word/phrase boundaries (cues and karaoke follow the voice)"
     if opts.voice.provider == "edge" and any(sentences):
         return "Edge TTS sentence boundaries (chunks within a sentence are proportional)"
     if opts.voice.provider == "edge":

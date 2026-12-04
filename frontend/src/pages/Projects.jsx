@@ -49,8 +49,18 @@ export function useJobs(params = "") {
 }
 
 export function openInEditor(job) {
-  const p = job.params || {};
-  if (job.kind === "story" && p.storyboard) {
+  let p = job.params || {};
+  if (job.kind === "auto" && job.result?.storyboard) {
+    // a one-click reel opens as an editable text-mode storyboard with the settings it used
+    p = {
+      mode: "text",
+      storyboard: job.result.storyboard,
+      options: job.result.options,
+      title: job.title,
+      scheduled_for: p.scheduled_for,
+    };
+  }
+  if ((job.kind === "story" || job.kind === "auto") && p.storyboard) {
     const mode = p.mode === "image" ? "image" : "text";
     localStorage.setItem(
       `tufu.draft.${mode}`,

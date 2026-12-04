@@ -475,6 +475,13 @@ export default function CreateLong({ initial }) {
               >
                 + {t("add_cue")} @ {fmtTime(now())}
               </button>
+              {transcript.length > 0 && (
+                <RealignBox
+                  lang={lang}
+                  segments={transcript}
+                  onApply={setTranscript}
+                />
+              )}
             </div>
           </details>
           <RenderSettings
@@ -494,6 +501,48 @@ export default function CreateLong({ initial }) {
         </section>
       )}
       {jobId && <JobPanel id={jobId} />}
+    </div>
+  );
+}
+
+/** Paste the correct script (e.g. real Khmer text) and spread it over the detected speech timing. */
+function RealignBox({ lang, segments, onApply }) {
+  const { t } = useI18n();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function apply() {
+    setBusy(true);
+    setErr("");
+    try {
+      const cues = await api("/api/transcript/realign", {
+        method: "POST",
+        json: {
+          segments: segments.map((s) => ({ start: s.start, end: s.end, text: s.text || "" })),
+          text,
+        },
+      });
+      onApply(cues);
+      setText("");
+    } catch (e) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="realign">
+      <label>
+        <strong>{t("paste_script")}</strong>
+        <textarea rows={4} value={text} lang={lang} maxLength={100000} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <small className="muted">{t("realign_help")}</small>
+      {err && <p className="warn">{err}</p>}
+      <div className="row end">
+        <button type="button" className="secondary" disabled={!text.trim() || busy} onClick={apply}>
+          {t("realign")}
+        </button>
+      </div>
     </div>
   );
 }

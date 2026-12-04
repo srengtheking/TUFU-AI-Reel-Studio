@@ -292,6 +292,8 @@ export default function CreateStory({ mode, initial }) {
           <StoryboardEditor
             storyboard={storyboard}
             assets={assets}
+            onAssetsChanged={reload}
+            aspect={options.aspect}
             onChange={(sb) => {
               setStoryboard(sb);
               if (sb.title !== undefined) setTitle(sb.title);
@@ -337,6 +339,16 @@ export default function CreateStory({ mode, initial }) {
             lang={lang}
             assets={assets}
             sampleText={storyboard.scenes.find((s) => s.narration)?.narration}
+            onApplyPreset={(p) =>
+              setStoryboard((sb) => ({
+                ...sb,
+                scenes: sb.scenes.map((sc, i) => ({
+                  ...sc,
+                  transition: i > 0 && p.settings.transition ? p.settings.transition : sc.transition,
+                  motion: p.settings.motion || sc.motion,
+                })),
+              }))
+            }
           />
           <div className="grid-2">
             <Field label={t("title")}>

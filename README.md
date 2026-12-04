@@ -5,6 +5,7 @@ Runs on Windows 11 with Docker Desktop (Linux containers), CPU-only by default. 
 
 | Mode | What it does |
 |---|---|
+| **One-click reel** | Type a topic, pick English/Khmer and a duration, click **Generate reel**: script → storyboard → automatic visuals → voice → word-timed captions → music → MP4 in one job. Open the result in the editor to change anything. |
 | **Text → Reel** | Write a script (or draft one with a local Ollama model / offline template), edit the storyboard, add voice, music, captions and branding. Visuals come from your own images/videos or local procedural templates. |
 | **Image → Reel** | Animate your photos (pan / zoom), transitions between scenes, narration, captions, music. |
 | **Long video → Reels** | Analyse a long video (scene changes, audio energy, optional transcript), pick highlight candidates, trim clips, reframe to 9:16 (center crop, blurred fit, or face-follow), add captions and music. Equal-length splitting is available when AI is not. |
@@ -13,10 +14,10 @@ Output: H.264 (yuv420p) MP4, AAC audio when audio exists, `+faststart`, 30 fps, 
 
 ## Honest capability notes
 
-- **Visuals are not generative AI.** Images are animated stills (Ken Burns pan/zoom); templates are designed gradient backgrounds, labelled as such in metadata. There is no text-to-image or image-to-video model integration (no ComfyUI / Stable Diffusion adapter, no stock search) yet.
+- **Visuals.** Automatic visuals search licensed stock media per scene: **Openverse** (Creative Commons, no key; tested), **Pexels** and **Pixabay** (free API keys you add to `.env`; not tested live here). Unrelated results are skipped; downloads store author, licence and attribution, and every render writes `CREDITS.txt`. Without any provider, your media library and designed templates are used. Stills are animated (zoom, pan, Ken Burns) — this is not generative motion. **AI images** need an external **ComfyUI** server (`COMFYUI_URL`); the adapter is tested only against a simulated server here, and CPU-only image generation is slow. Labels are honest: stock, uploads and templates are never called AI-generated. No image-to-video.
 - **Voice:** Edge TTS is an *unofficial online* Microsoft service (internet required, may change or stop). English and Khmer voices were tested on 2026-12-04. Alternatives: upload your own narration audio, or no voice. **No offline Khmer TTS** is included because none has been verified.
-- **Captions:** with Edge TTS, cues follow the voice's sentence timing; long sentences are split proportionally. With uploaded narration, timing is approximate per scene. You can type exact cues or import SRT/VTT per scene. Khmer is wrapped on grapheme-cluster boundaries (subscript consonants/vowels are never split) and rendered with libass + HarfBuzz using Noto Sans Khmer.
-- **Script AI:** needs Ollama with the model pulled (≈2 GB, not downloaded automatically). Without it, use your own script or the offline template draft (a generic outline you should edit). Tested live with `qwen2.5:3b` on CPU: English storyboards were coherent (~40 s); **Khmer output was valid Khmer script but repetitive and often off-topic** (~80–100 s), so the editor shows a warning on AI-written Khmer — treat it as a rough draft or write the Khmer script yourself.
+- **Captions:** with Edge TTS, cues follow the voice's word boundaries (English word-level, Khmer phrase-level), with optional animations (fade, pop, slide up, karaoke). With uploaded narration, timing is approximate per scene. You can type exact cues or import SRT/VTT per scene. Khmer is wrapped on grapheme-cluster boundaries (subscript consonants/vowels are never split) and rendered with libass + HarfBuzz using Noto Sans Khmer.
+- **Script AI:** needs Ollama with the model pulled (≈2 GB, not downloaded automatically). For Khmer, writing your own script is recommended (a `translate` strategy was benchmarked and failed with this model). Without Ollama, use your own script or the offline template draft (a generic outline you should edit). Tested live with `qwen2.5:3b` on CPU: English storyboards were coherent (~40 s); **Khmer output was valid Khmer script but repetitive and often off-topic** (~80–100 s), so the editor shows a warning on AI-written Khmer — treat it as a rough draft or write the Khmer script yourself.
 - **Transcription** (long mode) needs the optional `faster-whisper` build and a model you choose to download. Without it, highlight scoring uses audio energy + scene changes only. Tested with Whisper `base` (CPU int8): English transcript matched the spoken text word for word; Khmer speech was correctly detected as Khmer but **transcribed as Latin romanization, not Khmer script** — the analysis shows a note, and you should edit the transcript (Whisper `small` was also tested and was worse: it invented English/Chinese text; `medium`/`large` are untested) before using it as captions.
 - **Highlight scores** are heuristics, not predictions of views or virality.
 - Single local user, no authentication. Ports are bound to `127.0.0.1`. Do not expose it to the internet.
@@ -43,6 +44,16 @@ Optional local transcription for long videos (build-time package + opt-in model 
 $env:INSTALL_ML="true"; docker compose build
 # then in .env: WHISPER_MODEL=base and WHISPER_ALLOW_DOWNLOAD=true (first use downloads ~150 MB into data\models)
 docker compose up -d
+```
+
+Optional visuals providers (in `.env`, see `.env.example`):
+
+```powershell
+# PEXELS_API_KEY=...       free key from pexels.com/api
+# PIXABAY_API_KEY=...      free key from pixabay.com/api/docs
+# OPENVERSE_ENABLED=true   keyless Creative Commons search (default)
+# COMFYUI_URL=http://host.docker.internal:8188   your own ComfyUI server for AI images
+# WHISPER_MODEL_KM=...     a Khmer fine-tuned Whisper in CTranslate2 format (optional)
 ```
 
 Optional NVIDIA GPU (Ollama; untested on this machine — no NVIDIA GPU present):
@@ -107,12 +118,16 @@ Tests and lint:
 | `GET /api/jobs` · `GET/PATCH/DELETE /api/jobs/{id}` · `/cancel` · `/retry` · `/duplicate` · `/download.zip` | Job history and control |
 | `GET /api/download.zip?ids=a,b` · `GET /api/calendar` · `GET /api/calendar.csv` | Batch download, content calendar |
 | `POST /api/captions/parse` | Parse SRT/VTT into cues |
+| `POST /api/generate` | One-click reel (topic, lang, seconds, template, visuals, music, options) |
+| `POST /api/visuals/auto` · `POST /api/stock/search` · `POST /api/stock/import` · `POST /api/ai/image` | Automatic visuals job · stock search/import · ComfyUI image job |
+| `GET /api/presets` · `GET /api/music` · `POST /api/music/{id}` | Video templates · built-in music library (generated locally, CC0) |
+| `POST /api/transcript/realign` | Replace transcript text with a corrected script, keeping speech timing |
 | `POST /api/jobs` (multipart) | **Original MVP endpoint, still supported** (`mode`, `topic`, `lang`, `seconds`, `generate`, `narrate`, `images`, `video`, `music`) |
 
 Publishing to social platforms is intentionally not included; the calendar is for local planning and CSV export.
 
 ## Media rights
 
-Only use media you own or are licensed to use. Each library item stores its source and license, and `metadata.json` of every render lists the assets and licenses used.
+Only use media you own or are licensed to use. Each library item stores its source, license and (for stock) author attribution; `metadata.json` and `CREDITS.txt` of every render list the assets and licenses used. Check each stock licence before publishing (CC BY requires credit; CC BY-SA requires share-alike).
 
 See `PROGRESS.md` for test evidence, known limitations and next steps.

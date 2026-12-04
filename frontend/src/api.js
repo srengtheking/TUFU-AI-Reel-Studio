@@ -127,3 +127,25 @@ export function saveLocal(key, value) {
     /* storage unavailable */
   }
 }
+
+/** Poll a background job until it ends. Resolves with the finished job, rejects if it failed. */
+export async function waitJob(id, { onProgress, interval = 1200, signal } = {}) {
+  for (;;) {
+    if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+    const j = await api(`/api/jobs/${id}`, { signal });
+    if (onProgress) onProgress(j);
+    if (j.status === "done") return j;
+    if (j.status === "failed" || j.status === "cancelled")
+      throw new ApiError(j.message || j.status, 0);
+    await new Promise((r) => setTimeout(r, interval));
+  }
+}
+
+/** Where a library asset came from, for honest labelling (stock / AI / upload / built-in). */
+export function assetOrigin(asset) {
+  const o = (asset && asset.origin) || "";
+  if (!o) return "upload";
+  if (o.startsWith("comfyui:")) return "ai";
+  if (o.startsWith("builtin:")) return "builtin";
+  return "stock";
+}

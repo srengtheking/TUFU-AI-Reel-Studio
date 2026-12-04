@@ -54,6 +54,8 @@ class TTSResult:
     sentences: list[tuple[float, float, str]] = field(
         default_factory=list
     )  # (start, end, text) seconds
+    # Word (English) / phrase (Khmer) boundaries aligned to the original text, when available
+    words: list[tuple[float, float, str]] = field(default_factory=list)
 
 
 async def _edge(
@@ -62,7 +64,7 @@ async def _edge(
     import edge_tts
 
     comm = edge_tts.Communicate(
-        text, voice, rate=f"{rate:+d}%", boundary="SentenceBoundary"
+        text, voice, rate=f"{rate:+d}%", boundary="WordBoundary"
     )
     sentences: list[tuple[float, float, str]] = []
     with path.open("wb") as f:
@@ -109,7 +111,24 @@ def synthesize(
     from ..media.ffmpeg import media_info
 
     duration = media_info(path).duration
-    return TTSResult(path, duration, sentences)
+    from ..media.captions import align_words, split_sentences
+
+    words = align_words(text, sentences) or []
+    if words:  # derive sentence spans from the aligned words (keeps the existing sentence-based path)
+        sents, cur = [], []
+        for w in words:
+            cur.append(w)
+            if w[2].rstrip("\"')»”").endswith((".", "!", "?", "។", "៕")):
+                sents.append((cur[0][0], cur[-1][1], " ".join(x[2] for x in cur)))
+                cur = []
+        if cur:
+            sents.append((cur[0][0], cur[-1][1], " ".join(x[2] for x in cur)))
+        sentences = sents
+    elif sentences and len(split_sentences(text)) == 1:
+        sentences = [(sentences[0][0], sentences[-1][1], text)]  # unaligned: one span for the whole text
+    else:
+        sentences = []  # proportional fallback
+    return TTSResult(path, duration, sentences, words)
 
 
 def preview(settings: Settings, text: str, lang: str, voice: str, rate: int) -> Path:

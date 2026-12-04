@@ -20,6 +20,8 @@ class Cue:
     start: float
     end: float
     text: str
+    # Optional per-word timing [(start, end, text)] (absolute seconds), used for exact karaoke highlighting
+    words: list[tuple[float, float, str]] | None = None
 
 
 def is_khmer(text: str) -> bool:
@@ -119,6 +121,72 @@ def chunk_cues(
         cues.append(Cue(round(t, 3), round(t + d, 3), g))
         t += d
     cues[-1].end = round(end, 3)
+    return cues
+
+
+SENTENCE_END = (".", "!", "?", "។", "៕", "…")
+
+
+def align_words(text: str, words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]] | None:
+    """Map TTS word boundaries back onto the original text so punctuation is kept.
+
+    Each returned item covers the original text from its word up to the next word (e.g. "week." rather
+    than "week"). Returns None when the words cannot be found in order (e.g. the service normalised
+    numbers), so callers fall back to sentence/proportional timing.
+    """
+    if not words:
+        return None
+    starts: list[int] = []
+    cursor = 0
+    for _, _, w in words:
+        w = w.strip()
+        if not w:
+            return None
+        i = text.find(w, cursor)
+        if i < 0 or (starts and text[cursor:i].strip(" ,;:​\n\"'()-–—") and i - cursor > 3):
+            return None
+        starts.append(i)
+        cursor = i + len(w)
+    out = []
+    for k, (a, b, _) in enumerate(words):
+        seg_end = starts[k + 1] if k + 1 < len(starts) else len(text)
+        seg = text[starts[k] : seg_end].strip()
+        if k == 0 and text[: starts[0]].strip():  # leading text the service skipped (e.g. a quote mark)
+            seg = text[: starts[0]].strip() + seg
+        out.append((a, b, " ".join(seg.split())))
+    return out
+
+
+def cues_from_words(
+    words: list[tuple[float, float, str]], width: int, scene_end: float, lines_per_cue: int = 2,
+    hold: float = 0.35,
+) -> list[Cue]:
+    """Group word-timed text into cues of at most ``lines_per_cue`` wrapped lines.
+
+    Cues start exactly when their first word is spoken, never span a sentence end, and stay on screen
+    until the next cue (short gaps are bridged; the last cue holds ``hold`` seconds).
+    """
+    groups: list[list[tuple[float, float, str]]] = [[]]
+    for w in words:
+        cur = groups[-1]
+        if cur and len(wrap(" ".join(x[2] for x in cur + [w]), width)) > lines_per_cue:
+            groups.append([])
+        groups[-1].append(w)
+        if w[2].rstrip("\"')»”").endswith(SENTENCE_END):
+            groups.append([])
+    groups = [g for g in groups if g]
+    cues: list[Cue] = []
+    for k, g in enumerate(groups):
+        start, spoken_end = g[0][0], g[-1][1]
+        nxt = groups[k + 1][0][0] if k + 1 < len(groups) else None
+        if nxt is None:
+            end = min(scene_end, spoken_end + hold)
+        elif nxt - spoken_end > 1.2:  # long pause: don't keep the caption up through it
+            end = spoken_end + hold
+        else:
+            end = nxt
+        text = "\n".join(wrap(" ".join(x[2] for x in g), width))
+        cues.append(Cue(round(start, 3), round(max(end, start + 0.2), 3), text, words=list(g)))
     return cues
 
 
@@ -298,6 +366,10 @@ def animate(c: Cue, animation: str, anchor: tuple[int, int], font_size: int) -> 
         dy = max(20, font_size // 2)
         return r"{\move(%d,%d,%d,%d,0,180)\fad(120,0)}%s" % (x, y + dy, x, y, text)  # noqa: UP031
     if animation == "karaoke":
+        if c.words:
+            timed = karaoke_from_words(c)
+            if timed is not None:
+                return timed
         toks = karaoke_tokens(c.text)
         units = [t for t in toks if t != NL]
         if not units:
@@ -318,6 +390,39 @@ def animate(c: Cue, animation: str, anchor: tuple[int, int], font_size: int) -> 
     return text
 
 
+def karaoke_from_words(c: Cue) -> str | None:
+    """Karaoke tags from real word timings; line breaks of the wrapped cue text are preserved.
+
+    Each word fills from its own start until the next word starts. Returns None if the words cannot be
+    matched against the cue text (callers then use proportional timing).
+    """
+    words = c.words or []
+    text = c.text
+    pos = 0
+    parts: list[str] = []
+    lead = round((words[0][0] - c.start) * 100) if words else 0
+    if lead > 0:
+        parts.append(r"{\k%d}" % lead)  # noqa: UP031 - silent lead-in before the first word
+    for k, (a, _b, w) in enumerate(words):
+        nxt = words[k + 1][0] if k + 1 < len(words) else c.end
+        piece: list[str] = []
+        # copy separators (spaces / line breaks) before the word
+        while pos < len(text) and text[pos] in " \n":
+            piece.append(r"\N" if text[pos] == "\n" else " ")
+            pos += 1
+        for ch in w.replace(" ", ""):
+            while pos < len(text) and text[pos] in " \n" and ch not in " \n":
+                piece.append(r"\N" if text[pos] == "\n" else " ")
+                pos += 1
+            if pos >= len(text) or text[pos] != ch:
+                return None
+            piece.append(_ass_escape(ch))
+            pos += 1
+        cs = max(1, round((nxt - a) * 100))
+        parts.append(r"{\kf%d}%s" % (cs, "".join(piece)))  # noqa: UP031
+    return "".join(parts)
+
+
 def write_caption_files(
     cues: list[Cue], out_dir: Path, stem: str = "captions"
 ) -> list[Path]:
@@ -326,3 +431,33 @@ def write_caption_files(
     srt.write_text(to_srt(cues), encoding="utf-8")
     vtt.write_text(to_vtt(cues), encoding="utf-8")
     return [srt, vtt]
+
+
+def realign_text(segments: list[tuple[float, float]], text: str) -> list[Cue]:
+    """Spread a corrected script over existing speech segments (e.g. Whisper timing).
+
+    Words/phrases (space-separated; unspaced Khmer runs stay whole) are assigned to segments in order,
+    proportionally to each segment's duration, so the corrected text keeps the original speech timing.
+    Grapheme clusters are never split. Segments that receive no text are dropped.
+    """
+    segs = [(a, b) for a, b in segments if b > a]
+    toks = _tokens(" ".join(text.split()))
+    if not segs or not toks:
+        return []
+    total_d = sum(b - a for a, b in segs)
+    weights = [max(1, display_len(t.strip())) for t in toks]
+    total_w = sum(weights)
+    bounds, acc = [], 0.0
+    for a, b in segs:
+        acc += (b - a) / total_d
+        bounds.append(acc)
+    buckets: list[list[str]] = [[] for _ in segs]
+    cum = 0.0
+    j = 0
+    for t, w in zip(toks, weights):
+        mid = (cum + w / 2) / total_w
+        cum += w
+        while j < len(bounds) - 1 and mid > bounds[j]:
+            j += 1
+        buckets[j].append(t)
+    return [Cue(a, b, "".join(bk).strip()) for (a, b), bk in zip(segs, buckets) if "".join(bk).strip()]

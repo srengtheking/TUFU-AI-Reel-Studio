@@ -19,6 +19,7 @@ _model_cache: dict[str, object] = {}
 def status(settings: Settings) -> dict:
     info: dict = {
         "model": settings.whisper_model or None,
+        "khmer_model": settings.whisper_model_km or None,
         "installed": False,
         "enabled": bool(settings.whisper_model),
     }
@@ -67,6 +68,34 @@ def _local_model_dir(settings: Settings) -> Path | None:
     return None
 
 
+def _load(settings: Settings, name: str):  # type: ignore[no-untyped-def]
+    """Load (and cache) a faster-whisper model by size name, local folder, or Hugging Face repo id."""
+    from faster_whisper import WhisperModel
+
+    key = f"{name}|{settings.whisper_device}|{settings.whisper_compute_type}"
+    model = _model_cache.get(key)
+    if model is None:
+        if Path(name).is_dir():
+            src = name
+        elif "/" in name:  # Hugging Face repo id with a CTranslate2 model
+            src = name
+        else:
+            local = _local_model_dir(settings) if name == settings.whisper_model else None
+            src = str(local) if local else name
+        try:
+            model = WhisperModel(
+                src,
+                device=settings.whisper_device,
+                compute_type=settings.whisper_compute_type,
+                download_root=str(settings.models_dir),
+                local_files_only=not settings.whisper_allow_download,
+            )
+        except Exception as e:  # noqa: BLE001 - missing files / bad format
+            raise ProviderError(f"Cannot load Whisper model '{name}': {e.__class__.__name__}: {str(e)[:160]}") from e
+        _model_cache[key] = model
+    return model
+
+
 def _read_wav16k(path: Path):  # type: ignore[no-untyped-def]
     import wave
 
@@ -91,24 +120,18 @@ def transcribe(
         raise ProviderError(
             f"Transcription unavailable: {st.get('reason', 'not configured')}"
         )
-    from faster_whisper import WhisperModel
-
-    key = f"{settings.whisper_model}|{settings.whisper_device}|{settings.whisper_compute_type}"
-    model = _model_cache.get(key)
-    if model is None:
-        local = _local_model_dir(settings)
-        model = WhisperModel(
-            str(local) if local else settings.whisper_model,
-            device=settings.whisper_device,
-            compute_type=settings.whisper_compute_type,
-            download_root=str(settings.models_dir),
-            local_files_only=not settings.whisper_allow_download,
-        )
-        _model_cache[key] = model
+    model = _load(settings, settings.whisper_model)
     # Decode the 16 kHz mono WAV ourselves: avoids PyAV version incompatibilities inside faster-whisper.
     samples = _read_wav16k(audio)
     segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=False)  # type: ignore[attr-defined]
     detected = getattr(info, "language", lang)
+    used_model = settings.whisper_model
+    if detected == "km" and settings.whisper_model_km:
+        # A Khmer fine-tuned Whisper (CTranslate2 format) writes Khmer script; the general model often
+        # romanises. ``segments`` from the first call is lazy, so detection cost nothing extra.
+        km_model = _load(settings, settings.whisper_model_km)
+        segments, info = km_model.transcribe(samples, language="km", vad_filter=True, word_timestamps=False)  # type: ignore[attr-defined]
+        used_model = settings.whisper_model_km
     out = []
     total = max(1.0, float(getattr(info, "duration", 0) or 1))
     for seg in segments:
@@ -126,11 +149,11 @@ def transcribe(
     notes: list[str] = []
     if detected == "km" and out and khmer_ratio(" ".join(x["text"] for x in out)) < 0.5:
         notes.append(
-            f"Whisper '{settings.whisper_model}' returned Khmer speech mostly without Khmer script "
+            f"Whisper '{used_model}' returned Khmer speech mostly without Khmer script "
             "(romanized or unrelated text). Edit the transcript before using it as captions. "
             "(Whisper base and small were tested on Khmer and neither produced Khmer script.)"
         )
-    return {"language": detected, "segments": out, "notes": notes}
+    return {"language": detected, "segments": out, "notes": notes, "model": used_model}
 
 
 def khmer_ratio(text: str) -> float:

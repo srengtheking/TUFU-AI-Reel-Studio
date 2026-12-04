@@ -24,7 +24,9 @@ export function defaultOptions() {
   return {
     aspect: "9:16",
     quality: "final",
+    export: "standard",
     transition_seconds: 0.5,
+    effects: { grade: "none", vignette: false, grain: false, letterbox: false },
     voice: { provider: "edge", voice: "", rate: 0, audio_asset_id: null },
     music: {
       asset_id: null,
@@ -36,6 +38,7 @@ export function defaultOptions() {
     captions: {
       enabled: true,
       style: "bold",
+      animation: "none",
       position: "bottom",
       font_size: 0,
       color: "#FFFFFF",
@@ -88,8 +91,18 @@ function AssetSlot({ kind, value, onChange, assets, label }) {
   );
 }
 
+const GRADE_CSS = {
+  cinematic: "contrast(1.08) saturate(0.9)",
+  warm: "sepia(0.18) saturate(1.08)",
+  cool: "hue-rotate(-12deg) saturate(0.95)",
+  vivid: "saturate(1.35) contrast(1.05)",
+  bw: "grayscale(1) contrast(1.1)",
+  vintage: "sepia(0.45) saturate(0.85)",
+};
+
 export function CaptionPreview({ options, sample, aspect }) {
   const c = options.captions;
+  const fx = options.effects || {};
   const ratio =
     aspect === "1:1" ? "1 / 1" : aspect === "16:9" ? "16 / 9" : "9 / 16";
   const pos =
@@ -113,6 +126,11 @@ export function CaptionPreview({ options, sample, aspect }) {
       style={{
         aspectRatio: ratio,
         backgroundColor: options.brand.primary,
+        backgroundImage: `linear-gradient(160deg, ${options.brand.primary}, ${options.brand.accent})`,
+        filter: GRADE_CSS[fx.grade] || undefined,
+        boxShadow: fx.vignette ? "inset 0 0 60px 20px rgba(0,0,0,0.65)" : undefined,
+        borderTop: fx.letterbox ? "10px solid #000" : undefined,
+        borderBottom: fx.letterbox ? "10px solid #000" : undefined,
       }}
       aria-hidden="true"
     >
@@ -122,7 +140,11 @@ export function CaptionPreview({ options, sample, aspect }) {
         </span>
       )}
       {c.enabled && (
-        <span className="cap" style={style}>
+        <span
+          className={`cap anim-${c.animation || "none"}`}
+          key={`${c.animation}-${sample}`}
+          style={style}
+        >
           {sample || "Captions look like this"}
         </span>
       )}
@@ -137,9 +159,11 @@ export function RenderSettings({
   assets,
   sampleText,
   showVoice = true,
+  onApplyPreset,
 }) {
   const { t } = useI18n();
   const toast = useToast();
+  const [busyTrack, setBusyTrack] = useState("");
   const [caps, setCaps] = useState(null);
   const [previewing, setPreviewing] = useState(false);
   const audioRef = useRef(null);
@@ -149,7 +173,47 @@ export function RenderSettings({
       .catch(() => {});
   }, []);
   const set = (group, k, v) =>
-    onChange({ ...options, [group]: { ...options[group], [k]: v } });
+    onChange({ ...options, [group]: { ...(options[group] || {}), [k]: v } });
+  const fx = options.effects || {};
+  async function pickBuiltin(track) {
+    setBusyTrack(track.id);
+    try {
+      const a = await api(`/api/music/${track.id}`, { method: "POST" });
+      onChange({ ...options, music: { ...options.music, asset_id: a.id } });
+      setCaps((c) => ({
+        ...c,
+        music: c.music.map((m) => (m.id === track.id ? { ...m, asset_id: a.id } : m)),
+      }));
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setBusyTrack("");
+    }
+  }
+  async function applyPreset(p) {
+    const s = p.settings;
+    const next = {
+      ...options,
+      effects: { grade: "none", vignette: false, grain: false, letterbox: false, ...(s.effects || {}) },
+      captions: { ...options.captions, ...(s.captions || {}) },
+      transition_seconds: s.transition_seconds || options.transition_seconds,
+    };
+    onChange(next);
+    if (onApplyPreset) onApplyPreset(p);
+    const track = (caps?.music || []).find((m) => m.id === s.music);
+    if (track && !options.music.asset_id) {
+      try {
+        const a = await api(`/api/music/${track.id}`, { method: "POST" });
+        onChange({ ...next, music: { ...next.music, asset_id: a.id } });
+      } catch {
+        /* music is optional */
+      }
+    }
+    toast(`${p.name} ✓`);
+  }
+  const builtinSelected = (caps?.music || []).find(
+    (m) => m.asset_id && m.asset_id === options.music.asset_id,
+  );
   const voices = (caps?.voices?.[lang] || []).map((v) => ({
     value: v.id,
     label: v.label,
@@ -249,8 +313,52 @@ export function RenderSettings({
             )}
           </fieldset>
         )}
+        {caps?.presets?.length > 0 && (
+          <fieldset>
+            <legend>{t("video_template")}</legend>
+            <div className="preset-grid">
+              {caps.presets.map((p) => (
+                <button
+                  type="button"
+                  key={p.id}
+                  className="preset-card"
+                  onClick={() => applyPreset(p)}
+                  title={p.description}
+                >
+                  <strong>{p.name}</strong>
+                  <small>{p.description}</small>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <fieldset>
           <legend>{t("music")}</legend>
+          {caps?.music?.length > 0 && (
+            <div className="track-row" role="group" aria-label={t("builtin_tracks")}>
+              <span className="muted small">{t("builtin_tracks")}</span>
+              <div className="row gap wrap">
+                {caps.music.map((m) => (
+                  <button
+                    type="button"
+                    key={m.id}
+                    className={`chip-btn ${builtinSelected?.id === m.id ? "on" : ""}`}
+                    disabled={busyTrack === m.id}
+                    onClick={() => pickBuiltin(m)}
+                    title={m.mood}
+                    aria-pressed={builtinSelected?.id === m.id}
+                  >
+                    ♪ {m.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {builtinSelected && (
+            <p className="muted small">
+              ♪ {builtinSelected.name} · {builtinSelected.license}
+            </p>
+          )}
           <AssetSlot
             kind="audio"
             label={t("music")}
@@ -322,6 +430,16 @@ export function RenderSettings({
                 ]}
               />
             </Field>
+            <Field label={t("export_q")}>
+              <Select
+                value={options.export || "standard"}
+                onChange={(v) => onChange({ ...options, export: v })}
+                options={["standard", "high", "small"].map((v) => ({
+                  value: v,
+                  label: t(`ex_${v}`),
+                }))}
+              />
+            </Field>
             <Field label={t("transition")}>
               <input
                 type="number"
@@ -339,6 +457,23 @@ export function RenderSettings({
             </Field>
           </div>
         </fieldset>
+        <fieldset>
+          <legend>{t("effects")}</legend>
+          <Field label={t("grade")}>
+            <Select
+              value={fx.grade || "none"}
+              onChange={(v) => set("effects", "grade", v)}
+              options={["none", "cinematic", "warm", "cool", "vivid", "bw", "vintage"].map(
+                (v) => ({ value: v, label: t(`grade_${v}`) }),
+              )}
+            />
+          </Field>
+          <div className="row gap wrap">
+            <Toggle checked={!!fx.vignette} onChange={(v) => set("effects", "vignette", v)} label={t("vignette")} />
+            <Toggle checked={!!fx.grain} onChange={(v) => set("effects", "grain", v)} label={t("grain")} />
+            <Toggle checked={!!fx.letterbox} onChange={(v) => set("effects", "letterbox", v)} label={t("letterbox")} />
+          </div>
+        </fieldset>
       </div>
       <div className="settings-col">
         <fieldset>
@@ -354,6 +489,16 @@ export function RenderSettings({
                 value={options.captions.style}
                 onChange={(v) => set("captions", "style", v)}
                 options={["bold", "clean", "boxed", "highlight"]}
+              />
+            </Field>
+            <Field label={t("animation")}>
+              <Select
+                value={options.captions.animation || "none"}
+                onChange={(v) => set("captions", "animation", v)}
+                options={["none", "fade", "pop", "slide_up", "karaoke"].map((v) => ({
+                  value: v,
+                  label: t(`anim_${v}`),
+                }))}
               />
             </Field>
             <Field label={t("position")}>

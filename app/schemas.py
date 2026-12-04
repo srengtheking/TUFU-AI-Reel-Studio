@@ -242,6 +242,8 @@ class StoryboardRequest(BaseModel):
     provider: Literal["ollama", "template", "manual"] = "manual"
     asset_ids: list[str] = Field(default_factory=list, max_length=60)
     scenes: int = Field(default=0, ge=0, le=30)  # 0 = automatic
+    # Khmer + Ollama: write directly in Khmer, or write in English and translate (see PROGRESS benchmark)
+    khmer_strategy: Literal["direct", "translate"] = "direct"
 
 
 class AutoVisualsOptions(BaseModel):
@@ -285,6 +287,7 @@ class AutoReelRequest(BaseModel):
     lang: Lang = "en"
     seconds: int = Field(default=30, ge=10, le=180)
     script_provider: Literal["auto", "ollama", "template"] = "auto"
+    khmer_strategy: Literal["direct", "translate"] = "direct"
     script: str = Field(
         default="", max_length=10000
     )  # optional: your own script instead of AI

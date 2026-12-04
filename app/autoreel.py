@@ -41,8 +41,9 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
         topic=req.script if provider == "manual" else req.topic,
         lang=req.lang,
         seconds=req.seconds,
-        provider=provider,
-    )  # type: ignore[arg-type]
+        provider=provider,  # type: ignore[arg-type]
+        khmer_strategy=req.khmer_strategy,
+    )
     try:
         sb = script.generate(s, sreq)
     except ProviderError as e:

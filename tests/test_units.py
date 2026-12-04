@@ -234,3 +234,85 @@ def test_edge_tts_retries_transient_failures(settings, monkeypatch, tmp_path):
     calls["n"] = -10  # always failing
     with pytest.raises(tts.ProviderError, match="after 3 attempts"):
         tts.synthesize(settings, "hello", "en", "", 0, tmp_path / "w.mp3")
+
+
+def test_word_timed_cues_and_exact_karaoke():
+    from app.media import captions as cap
+
+    text = "Cook at home and save money every week. Then relax!"
+    raw = [(0.1, 0.36, "Cook"), (0.38, 0.45, "at"), (0.46, 0.74, "home"), (0.75, 0.86, "and"), (0.88, 1.14, "save"),
+           (1.15, 1.46, "money"), (1.48, 1.78, "every"), (1.79, 2.23, "week"), (2.6, 2.9, "Then"), (2.95, 3.3, "relax")]
+    words = cap.align_words(text, raw)
+    assert words[7][2] == "week." and words[-1][2] == "relax!"  # punctuation recovered from the source text
+    cues = cap.cues_from_words(words, 16, 5.0)
+    assert cues[0].start == 0.1 and all(len(c.text.split("\n")) <= 2 for c in cues)
+    assert not any("week." in c.text and "Then" in c.text for c in cues), "never crosses a sentence end"
+    assert all(a.end <= b.start + 1e-6 for a, b in zip(cues, cues[1:]))
+    k = cap.animate(cues[0], "karaoke", (0, 0), 60)
+    assert k.startswith(r"{\kf28}Cook") and r"\N" in k
+    # Khmer phrases (Edge gives phrase boundaries): text and shaping units preserved
+    km = "ធ្វើម្ហូបនៅផ្ទះ ហើយសន្សំលុយរៀងរាល់សប្តាហ៍។"
+    kw = cap.align_words(km, [(0.1, 1.11, "ធ្វើម្ហូបនៅផ្ទះ"), (1.14, 2.91, "ហើយសន្សំលុយរៀងរាល់សប្តាហ៍។")])
+    kc = cap.cues_from_words(kw, 14, 4.0)
+    kk = cap.animate(kc[0], "karaoke", (0, 0), 60)
+    assert "ធ្វើម្ហូបនៅផ្ទះ" in kk and kk.count(r"\kf") == 2
+    # service normalised "3" -> "three": alignment refuses, callers fall back
+    assert cap.align_words("I have 3 cats.", [(0, 0.2, "I"), (0.2, 0.4, "have"), (0.4, 0.6, "three"), (0.6, 0.9, "cats")]) is None
+
+
+def test_khmer_audio_routes_to_khmer_whisper_model(settings, monkeypatch, tmp_path):
+    import sys
+    import types
+    import wave
+
+    from app import config
+    from app.providers import transcribe
+
+    loaded = []
+
+    class Seg:
+        def __init__(self, a, b, t):
+            self.start, self.end, self.text = a, b, t
+
+    class FakeModel:
+        def __init__(self, src, **kw):
+            self.src = src
+            loaded.append(src)
+
+        def transcribe(self, samples, language=None, **kw):
+            info = types.SimpleNamespace(language="km", duration=2.0)
+            text = "សួស្តី ពិភពលោក" if "khmer" in self.src else "Suosdei piphup lok"
+            return iter([Seg(0.0, 2.0, text)]), info
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
+    monkeypatch.setattr(transcribe, "_model_cache", {})
+    wav = tmp_path / "a.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 16000)
+    for k, v in {"WHISPER_MODEL": "base", "WHISPER_ALLOW_DOWNLOAD": "true"}.items():
+        monkeypatch.setenv(k, v)
+    config.get_settings.cache_clear()
+    r = transcribe.transcribe(config.get_settings(), wav, None)
+    assert r["notes"] and "romanized" in r["notes"][0]  # general model only -> warning
+    monkeypatch.setenv("WHISPER_MODEL_KM", "someone/whisper-small-khmer-ct2")
+    config.get_settings.cache_clear()
+    r = transcribe.transcribe(config.get_settings(), wav, None)
+    assert r["segments"][0]["text"] == "សួស្តី ពិភពលោក" and not r["notes"]
+    assert r["model"] == "someone/whisper-small-khmer-ct2" and loaded[-1] == "someone/whisper-small-khmer-ct2"
+
+
+def test_realign_corrected_khmer_script_to_whisper_timing():
+    from app.media.captions import realign_text
+
+    km = ("សូមស្វាគមន៍មកកាន់កម្មវិធីធ្វើម្ហូបប្រចាំសប្តាហ៍របស់យើង។ ថ្ងៃនេះយើងនឹងធ្វើស៊ុបបន្លែងាយៗ។ ជាដំបូង ហាន់ខ្ទឹមបារាំងពីរ "
+          "និងការ៉ុតបី។ ហេតុអ្វីបានជារឿងនេះសំខាន់? ព្រោះដុំតូចៗឆ្អិនលឿន ហើយមានរសជាតិផ្អែមជាង។ "
+          "នេះគឺជាអាថ៌កំបាំងដែលមនុស្សភាគច្រើនមិនដឹង៖ ដាក់ទឹកក្រូចឆ្មាមួយស្លាបព្រានៅចុងក្រោយ។ ចុងក្រោយ "
+          "សូមញ៉ាំវាក្តៅៗជាមួយនំបុ័ងស្រស់។ អរគុណសម្រាប់ការទស្សនា។")
+    # timing of the (romanised) Whisper base segments measured on the real 23 s test clip
+    cues = realign_text([(0.0, 10.0), (10.0, 23.0)], km)
+    assert cues[0].text.endswith("សំខាន់?") and cues[1].text.startswith("ព្រោះដុំតូចៗ")
+    assert "".join(c.text for c in cues).replace(" ", "") == km.replace(" ", "")
+    assert realign_text([(0, 1), (1, 2), (2, 3)], "one")[0].text == "one"
