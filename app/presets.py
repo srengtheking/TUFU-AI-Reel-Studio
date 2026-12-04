@@ -27,7 +27,7 @@ PRESETS: dict[str, dict] = {
             "grain": True,
             "letterbox": True,
         },
-        "captions": {"style": "clean", "animation": "fade"},
+        "captions": {"style": "bold", "animation": "fade"},
         "music": "cinematic",
     },
     "energetic": {

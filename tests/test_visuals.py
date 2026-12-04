@@ -783,7 +783,10 @@ def test_one_click_with_stock_writes_credits(
         encoding="utf-8"
     )
     assert "Pexels" in credits
-    assert all("stock photo" in v for v in j["result"]["metadata"]["visuals"])
+    labels = j["result"]["metadata"]["visuals"]
+    assert "stock photo" in labels[0]  # "soup" matches the mocked photos' alt text
+    assert "procedural template" in labels[1]  # "lemon" matches nothing -> unrelated photos are skipped
+    assert any("skipped unrelated" in n for n in j["result"]["auto"]["visuals"][1]["notes"])
 
 
 def test_generate_validation(client):

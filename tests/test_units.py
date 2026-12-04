@@ -211,3 +211,26 @@ def test_whisper_model_found_in_hf_cache_layout(settings, monkeypatch):
     import dataclasses
 
     assert transcribe._local_model_dir(dataclasses.replace(settings, whisper_model="base")) == snap
+
+
+def test_edge_tts_retries_transient_failures(settings, monkeypatch, tmp_path):
+    import subprocess
+
+    from app.providers import tts
+
+    calls = {"n": 0}
+
+    async def flaky(text, voice, rate, path):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise ConnectionError("closed before audio")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", str(path)], check=True)
+        return [(0.0, 1.0, text)]
+
+    monkeypatch.setattr(tts, "_edge", flaky)
+    monkeypatch.setattr(tts, "TTS_BACKOFF", 0.01)
+    res = tts.synthesize(settings, "hello", "en", "", 0, tmp_path / "v.mp3")
+    assert calls["n"] == 3 and res.duration > 0.5
+    calls["n"] = -10  # always failing
+    with pytest.raises(tts.ProviderError, match="after 3 attempts"):
+        tts.synthesize(settings, "hello", "en", "", 0, tmp_path / "w.mp3")

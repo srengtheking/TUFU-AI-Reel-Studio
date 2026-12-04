@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..config import Settings
 from . import ProviderError
+
+TTS_ATTEMPTS = 3
+TTS_BACKOFF = 2.0  # seconds, multiplied by the attempt number
 
 VOICES: dict[str, list[dict[str, str]]] = {
     "en": [
@@ -81,16 +85,22 @@ def synthesize(
             "Online Edge TTS is disabled (EDGE_TTS_ENABLED=false). Choose 'No voice' or upload narration audio."
         )
     voice = valid_voice(voice, lang)
-    try:
-        sentences = asyncio.run(_edge(text, voice, rate, path))
-    except ImportError as e:
-        raise ProviderError("edge-tts is not installed") from e
-    except Exception as e:  # noqa: BLE001 - network/service errors vary
-        path.unlink(missing_ok=True)
-        raise ProviderError(
-            f"Edge TTS failed ({type(e).__name__}: {str(e)[:150]}). It needs internet access and is an unofficial service. "
-            "Retry, choose 'No voice', or upload your own narration audio."
-        ) from e
+    sentences: list[tuple[float, float, str]] = []
+    for attempt in range(1, TTS_ATTEMPTS + 1):
+        try:
+            sentences = asyncio.run(_edge(text, voice, rate, path))
+            if path.exists() and path.stat().st_size >= 500:
+                break
+        except ImportError as e:
+            raise ProviderError("edge-tts is not installed") from e
+        except Exception as e:  # noqa: BLE001 - network/service errors vary
+            path.unlink(missing_ok=True)
+            if attempt == TTS_ATTEMPTS:
+                raise ProviderError(
+                    f"Edge TTS failed after {TTS_ATTEMPTS} attempts ({type(e).__name__}: {str(e)[:150]}). It needs "
+                    "internet access and is an unofficial service. Retry, choose 'No voice', or upload your own narration audio."
+                ) from e
+        time.sleep(TTS_BACKOFF * attempt)  # transient drops are common on this unofficial service
     if not path.exists() or path.stat().st_size < 500:
         path.unlink(missing_ok=True)
         raise ProviderError(
