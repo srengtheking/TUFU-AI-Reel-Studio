@@ -1003,3 +1003,99 @@ def test_visual_label_for_every_stock_provider():
         v = visual_label({"origin": f"{prov}:video:1", "kind": "video", "license": "CC0"}, "zoom_in")
         assert v.startswith("stock video clip from") and "uploaded" not in v, v
     assert visual_label({"origin": "", "kind": "video"}, "zoom_in") == "uploaded video clip"
+
+
+# ------------------------------------------------------------------ local imagegen service
+class FakeImagegen(BaseHTTPRequestHandler):
+    png = b""
+    log: list = []
+    present = True
+
+    def log_message(self, *a):  # noqa: D401 - silence
+        pass
+
+    def _json(self, obj, code=200):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):  # noqa: N802
+        if self.path == "/health":
+            return self._json({"ok": True, "model": "SimianLuo/LCM_Dreamshaper_v7", "model_present": self.present,
+                               "ready": self.present, "loaded": False})
+        return self._json({}, 404)
+
+    def do_POST(self):  # noqa: N802
+        n = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(n) or b"{}")
+        FakeImagegen.log.append((self.path, body))
+        if self.path == "/generate":
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("X-Gen-Seconds", "12.5")
+            self.send_header("X-Steps", "4")
+            self.send_header("Content-Length", str(len(FakeImagegen.png)))
+            self.end_headers()
+            self.wfile.write(FakeImagegen.png)
+            return None
+        return self._json({})
+
+
+@pytest.fixture()
+def imagegen_srv(settings, monkeypatch, media_dir):
+    FakeImagegen.png = (media_dir / "portrait.png").read_bytes()
+    FakeImagegen.log, FakeImagegen.present = [], True
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeImagegen)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    s = reload_settings(monkeypatch, IMAGEGEN_URL=f"http://127.0.0.1:{srv.server_address[1]}")
+    from app.providers import ollama, voxcpm
+
+    FakeImagegen.unloaded = []
+    monkeypatch.setattr(ollama, "unload_models", lambda st: FakeImagegen.unloaded.append("ollama") or [])
+    monkeypatch.setattr(voxcpm, "unload", lambda st: FakeImagegen.unloaded.append("voxcpm") or True)
+    yield s
+    srv.shutdown()
+
+
+def test_local_imagegen_generate_cache_and_frees_memory(imagegen_srv, tmp_path):
+    from app.providers import aiimage
+
+    st = aiimage.status(imagegen_srv)
+    assert st["ready"] and st["backend"] == "local"
+    p, info = aiimage.generate(imagegen_srv, "a bowl of soup", tmp_path, aspect="9:16", seed=5, st=st)
+    assert p.exists() and not info["cached"] and info["steps"] == 4 and info["gen_seconds"] == 12.5
+    assert info["origin"].startswith("imagegen:") and "MIT" in info["license"]
+    assert info["source"].startswith("AI-generated locally (SimianLuo/LCM_Dreamshaper_v7, seed 5)")
+    body = FakeImagegen.log[-1][1]
+    assert (body["width"], body["height"], body["seed"], body["steps"], body["guidance"]) == (512, 896, 5, 0, -1.0)
+    assert "ollama" in FakeImagegen.unloaded  # other models unloaded before generating
+    _, info2 = aiimage.generate(imagegen_srv, "a bowl of soup", tmp_path, aspect="9:16", seed=5)
+    assert info2["cached"] and len([x for x in FakeImagegen.log if x[0] == "/generate"]) == 1
+
+
+def test_local_imagegen_model_missing_is_actionable(imagegen_srv, client):
+    from app.providers import ProviderError, aiimage
+
+    FakeImagegen.present = False
+    st = aiimage.status(imagegen_srv)
+    assert not st["ready"] and "server.py download" in st["reason"]
+    with pytest.raises(ProviderError, match="not downloaded"):
+        aiimage.generate(imagegen_srv, "x", imagegen_srv.tmp_dir)
+    r = client.post("/api/ai/image", json={"prompt": "a cat on a roof"})
+    assert r.status_code == 503 and "download" in r.json()["detail"]
+    assert client.get("/api/capabilities").json()["ai_image"]["backend"] is None
+
+
+def test_local_ai_image_job_and_label(imagegen_srv, client, run_jobs):
+    jid = client.post("/api/ai/image", json={"prompt": "a bowl of soup", "seed": 3}).json()["id"]
+    run_jobs()
+    j = wait_done(client, jid)
+    assert j["status"] == "done", j
+    a = j["result"]["asset"]
+    assert a["origin"].startswith("imagegen:") and a["source"].startswith("AI-generated locally")
+    from app.media.render import visual_label
+
+    assert visual_label(a, "zoom_in").startswith("AI-generated image via local model")

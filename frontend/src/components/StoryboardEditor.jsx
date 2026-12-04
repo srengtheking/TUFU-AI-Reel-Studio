@@ -481,7 +481,7 @@ function FindVisual({ scene, caps, aspect, onPick, onClose }) {
   const { t } = useI18n();
   const toast = useToast();
   const providers = (caps?.stock || []).filter((p) => p.enabled);
-  const aiReady = !!caps?.comfyui?.ready;
+  const aiReady = !!caps?.ai_image?.ready;
   const [tab, setTab] = useState(providers.length ? "stock" : aiReady ? "ai" : "stock");
   const [provider, setProvider] = useState(providers[0]?.name || "");
   const [kind, setKind] = useState("image");
@@ -620,7 +620,7 @@ function FindVisual({ scene, caps, aspect, onPick, onClose }) {
       {tab === "ai" &&
         (!aiReady ? (
           <p className="warn">
-            {t("ai_unavailable")} {caps?.comfyui?.reason ? `(${caps.comfyui.reason})` : ""}
+            {t("ai_unavailable")} {caps?.ai_image?.reason ? `(${caps.ai_image.reason})` : ""}
           </p>
         ) : (
           <>

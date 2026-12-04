@@ -597,7 +597,7 @@ export function SystemStatus() {
                 <td>
                   Uploads and local templates · Stock search{" "}
                   {ok(Boolean(caps.stock?.some((provider) => provider.enabled)))}{" "}
-                  · ComfyUI {ok(Boolean(caps.comfyui?.reachable))}
+                  · AI images {ok(Boolean(caps.ai_image?.ready))}{caps.ai_image?.backend ? ` (${caps.ai_image.backend})` : ""}
                 </td>
               </tr>
             </tbody>

@@ -69,20 +69,19 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         return [], {"storyboard": sb.model_dump(), "visuals": report}
     if kind == "aiimage":
         from .assets import ingest_file
-        from .providers import comfyui
+        from .providers import aiimage
         from .schemas import AIImageRequest
 
         req = AIImageRequest.model_validate(ctx.params)
-        gen = {"9:16": (576, 1024), "1:1": (768, 768), "16:9": (1024, 576)}[req.aspect]
-        ctx.progress(2, "Sending prompt to ComfyUI")
-        path, info = comfyui.generate(ctx.settings, req.prompt, ctx.work, size=gen, seed=req.seed, steps=req.steps,
-                                      cfg=req.cfg, progress=ctx.span(5, 95, "Generating AI image"), check=ctx.check)
-        existing = ctx.assets.find_by_origin(f"comfyui:{info['cache_key']}")
+        st = aiimage.status(ctx.settings)
+        ctx.progress(2, f"Generating AI image ({'ComfyUI' if st.get('backend') == 'comfyui' else 'local model'})")
+        path, info = aiimage.generate(ctx.settings, req.prompt, ctx.work, aspect=req.aspect, seed=req.seed,
+                                      steps=req.steps, cfg=req.cfg, progress=ctx.span(5, 95, "Generating AI image"),
+                                      check=ctx.check, st=st)
+        existing = ctx.assets.find_by_origin(info["origin"])
         asset = existing or ingest_file(
-            path, ctx.settings, original_name=f"ai-{info['cache_key'][:12]}.png",
-            source=f"AI-generated with ComfyUI ({info['checkpoint']}, seed {info['seed']})",
-            license=f"AI-generated image; check the licence of model '{info['checkpoint']}'",
-            origin=f"comfyui:{info['cache_key']}", tags=req.prompt[:300], expect={"image"})
+            path, ctx.settings, original_name=f"ai-{info['cache_key'][:12]}.png", source=info["source"],
+            license=info["license"], origin=info["origin"], tags=req.prompt[:300], expect={"image"})
         return [], {"asset": asset, "generation": info}
     raise ValueError(f"Unknown job kind: {kind}")
 

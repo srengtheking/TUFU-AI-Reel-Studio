@@ -56,7 +56,7 @@ export default function CreateAuto() {
   const stock = Object.fromEntries((caps?.stock || []).map((p) => [p.name, p]));
   const sourceOk = (s) =>
     s === "ai"
-      ? !!caps?.comfyui?.ready
+      ? !!caps?.ai_image?.ready
       : ["pexels", "pixabay", "openverse", "wikimedia"].includes(s)
         ? !!stock[s]?.enabled
         : true;

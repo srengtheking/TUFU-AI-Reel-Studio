@@ -15,6 +15,7 @@ x-studio: &studio
     OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     # optional VoxCPM2 service (docker compose --profile voxcpm up -d); unreachable -> Edge TTS fallback
     VOXCPM_URL: ${VOXCPM_URL-http://voxcpm:8100}
+    IMAGEGEN_URL: ${IMAGEGEN_URL-http://imagegen:8110}
   volumes:
     - ./data:/data
   restart: unless-stopped
@@ -77,6 +78,30 @@ services:
     restart: unless-stopped
     mem_limit: ${VOXCPM_MEM_LIMIT:-5g}
     cpus: ${VOXCPM_CPUS:-4}
+
+  imagegen:
+    profiles: ["imagegen"]
+    build: services/imagegen
+    image: tufu-imagegen:local
+    environment:
+      IMAGEGEN_MODEL_DIR: ${IMAGEGEN_MODEL_DIR:-/data/models/LCM_Dreamshaper_v7}
+      IMAGEGEN_HF_ID: ${IMAGEGEN_HF_ID:-SimianLuo/LCM_Dreamshaper_v7}
+      IMAGEGEN_ALLOW_DOWNLOAD: ${IMAGEGEN_ALLOW_DOWNLOAD:-false}
+      IMAGEGEN_IDLE_UNLOAD: ${IMAGEGEN_IDLE_UNLOAD:-300}
+      IMAGEGEN_THREADS: ${IMAGEGEN_THREADS:-0}
+      HF_HOME: /data/models/hf-cache
+    volumes:
+      - ./data:/data
+    expose:
+      - "8110"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8110/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    mem_limit: ${IMAGEGEN_MEM_LIMIT:-6g}
+    cpus: ${IMAGEGEN_CPUS:-4}
 
 volumes:
   ollama:

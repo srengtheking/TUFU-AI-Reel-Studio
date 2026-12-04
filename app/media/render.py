@@ -600,6 +600,8 @@ def visual_label(asset: dict | None, motion: str, template: str | None = None) -
         return f"{what} from {origin.capitalize()}, {asset.get('license', '')}".strip()
     if origin == "comfyui":
         return f"AI-generated image via ComfyUI ({still}; motion is not generative)"
+    if origin == "imagegen":
+        return f"AI-generated image via local model ({still}; motion is not generative)"
     if origin == "builtin":
         return "built-in generated asset"
     return (

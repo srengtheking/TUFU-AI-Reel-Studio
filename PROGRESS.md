@@ -138,7 +138,7 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. Next: optional AI image generation (task 3 of the user's list; ComfyUI service exists, a CPU model download needs approval), then effects/animated captions, performance, full regression.
+0. Next: (approval) download LCM_Dreamshaper_v7 (~4.3 GB) and measure real AI-image speed/quality; then effects/animated captions (task 4), performance, full regression.
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
@@ -232,6 +232,21 @@ Live one-click reel (job `647f567d…`): each 5 s scene had only 2.2–2.6 s of 
   - before the trailing-silence fix: 27.4 s, ~1.1 s gap at every scene boundary;
   - after (job `d5ced82f…`): 18.3 s 720x1280 h264/aac, 6 scenes 2.0–4.6 s, **largest gap between captions 0.21 s**, end hold 0.71 s.
 - Not verified: listening check of the cut points by ear; Khmer + VoxCPM2 under fit_voice (same code path, VoxCPM sentence timings).
+
+## v0.4.3 — optional local AI images (2026-12-04)
+
+### Implemented
+- `services/imagegen/` (Dockerfile + `server.py`): diffusers 0.43 on CPU torch 2.9.1 (first layers shared with the VoxCPM image); `/health`, `/load`, `/generate` (JSON -> PNG, `X-Gen-Seconds`/`X-Steps`/`X-RSS-MB`), `/unload`; lazy load, idle unload (300 s), one generation at a time; safety checker not loaded (-1.2 GB); LCM models get `LCMScheduler` (4 steps, guidance 8), other SD1.x folders 25 steps. Download opt-in: `python server.py download` fetches only the diffusers files (~4.3 GB; skips ONNX copies, the single-file checkpoint and the safety checker).
+- Compose service `imagegen` (profile `imagegen`, no host port, 6 GB limit, healthcheck); `IMAGEGEN_URL` default for studio/worker; `.env.example`.
+- `app/providers/imagegen.py` (status with actionable reasons, cache by model+parameters, heavy-AI lock, unloads Ollama/VoxCPM2 first) and `app/providers/aiimage.py` (ComfyUI when ready, else local). Used by auto visuals (`source="ai"`), the `/api/ai/image` job and `/api/capabilities` (`ai_image`). `AIImageRequest.steps/cfg` now default to the engine's own (None).
+- Labels: asset source "AI-generated locally (<model>, seed N)", licence note with the model licence; `visual_label` "AI-generated image via local model (…; motion is not generative)"; library marks `imagegen:` assets as AI.
+- UI: AI availability from `caps.ai_image` (local or ComfyUI); EN/KM strings.
+
+### Test evidence
+- New tests (simulated service): generate + cache + other models unloaded first, missing-model message, API 503 + capabilities, AI image job + labels. `pytest -q` → **92 passed**; ruff clean; frontend build OK.
+- Real service in Docker with the 8.8 MB test pipeline `hf-internal-testing/tiny-stable-diffusion-torch` (deleted afterwards): SD path (25 steps) and LCM path (4 steps) both returned valid PNGs; studio `/api/capabilities` → `ai_image.ready=true, backend=local`; `/api/ai/image` job → 512x896 asset labelled "AI-generated locally (…, seed 3)". Found + fixed: attention slicing made generation **3x slower** on this CPU (20.4 s vs 6.5 s) → now opt-in (`IMAGEGEN_ATTENTION_SLICING`).
+- Speed of the real model, measured with its exact UNet/VAE configs and random weights (same compute, no download), 4 threads: UNet **3.1 s/step** at 512x512, **6.2 s/step** at 512x896; VAE decode 512x896 **18.3 s** → ~45 s per 9:16 image with 4 LCM steps, plus model load.
+- Not verified: image quality and real RAM/load time with the actual weights (download needs approval); ComfyUI against a real server.
 
 ## Frontend styling — 2026-12-04
 

@@ -287,8 +287,8 @@ class AIImageRequest(BaseModel):
     prompt: str = Field(min_length=3, max_length=1500)
     aspect: Aspect = "9:16"
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
-    steps: int = Field(default=20, ge=1, le=80)
-    cfg: float = Field(default=7.0, ge=0, le=30)
+    steps: int | None = Field(default=None, ge=1, le=80)  # None = engine default (ComfyUI 20, local LCM 4)
+    cfg: float | None = Field(default=None, ge=0, le=30)  # None = engine default (ComfyUI 7, local LCM 8)
 
 
 class AutoReelRequest(BaseModel):

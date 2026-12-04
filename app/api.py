@@ -19,7 +19,7 @@ from . import music, presets
 from .config import VERSION, get_settings
 from .media import captions as cap
 from .media import ffmpeg
-from .providers import ProviderError, comfyui, ollama, script, stock, transcribe, tts, voxcpm
+from .providers import ProviderError, aiimage, ollama, script, stock, transcribe, tts, voxcpm
 from .providers.visual import TEMPLATE_INFO
 from .repository import AssetRepo, JobRepo, VoicePresetRepo
 from .schemas import (
@@ -173,7 +173,8 @@ def capabilities() -> dict:
         "grades": list(get_args(EffectOptions.model_fields["grade"].annotation)),
         "export": ["standard", "high", "small"],
         "stock": stock.status(s),
-        "comfyui": comfyui.status(s),
+        "comfyui": (ai_st := aiimage.status(s))["comfyui"],
+        "ai_image": ai_st,
         "presets": presets.list_presets(),
         "music": music.list_tracks(s),
         "aspects": ["9:16", "1:1", "16:9"],
@@ -514,7 +515,7 @@ def visuals_auto(req: AutoVisualsRequest) -> dict:
 
 @router.post("/api/ai/image", status_code=202)
 def ai_image(req: AIImageRequest) -> dict:
-    st = comfyui.status(S())
+    st = aiimage.status(S())
     if not st.get("ready"):
         raise HTTPException(
             503,

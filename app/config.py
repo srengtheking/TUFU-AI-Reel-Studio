@@ -81,6 +81,8 @@ class Settings:
         ""  # optional path to an API-format workflow JSON with {{placeholders}}
     )
     comfyui_timeout: int = 600
+    imagegen_url: str = ""  # optional local image service (services/imagegen), e.g. http://imagegen:8110
+    imagegen_timeout: int = 900  # seconds per image (first call includes the model load)
     # Stock media (optional, user-supplied free API keys)
     pexels_api_key: str = ""
     pixabay_api_key: str = ""
@@ -166,6 +168,8 @@ def get_settings() -> Settings:
         comfyui_checkpoint=os.getenv("COMFYUI_CHECKPOINT", ""),
         comfyui_workflow=os.getenv("COMFYUI_WORKFLOW", ""),
         comfyui_timeout=_int("COMFYUI_TIMEOUT", 600),
+        imagegen_url=os.getenv("IMAGEGEN_URL", "").strip().rstrip("/"),
+        imagegen_timeout=_int("IMAGEGEN_TIMEOUT", 900),
         pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
         pixabay_api_key=os.getenv("PIXABAY_API_KEY", "").strip(),
         openverse_enabled=_bool("OPENVERSE_ENABLED", True),

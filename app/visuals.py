@@ -14,7 +14,7 @@ from typing import Callable
 
 from .config import Settings
 from .media.render import AUTO_MOTIONS
-from .providers import ProviderError, comfyui, keywords, stock
+from .providers import ProviderError, aiimage, keywords, stock
 from .providers.visual import TEMPLATES
 from .repository import AssetRepo
 from .schemas import RESOLUTIONS, AutoVisualsOptions, Scene, Storyboard
@@ -115,23 +115,18 @@ def _try_ai(
     seed: int,
     progress: Callable[[float], None] | None,
     check: Callable[[], None] | None,
+    st: dict | None = None,
 ) -> dict:
     from .assets import ingest_file
 
     prompt = scene.visual_prompt.strip() or query
     if not prompt:
         raise ProviderError("No visual prompt for AI generation")
-    gen = {"9:16": (576, 1024), "1:1": (768, 768), "16:9": (1024, 576)}[aspect]
-    path, info = comfyui.generate(
-        settings,
-        f"{prompt}, {AI_STYLE}",
-        settings.tmp_dir,
-        size=gen,
-        seed=seed,
-        progress=progress,
-        check=check,
+    path, info = aiimage.generate(
+        settings, f"{prompt}, {AI_STYLE}", settings.tmp_dir, aspect=aspect, seed=seed,
+        progress=progress, check=check, st=st,
     )
-    existing = AssetRepo(settings).find_by_origin(f"comfyui:{info['cache_key']}")
+    existing = AssetRepo(settings).find_by_origin(info["origin"])
     if existing:
         path.unlink(missing_ok=True)
         return existing
@@ -139,9 +134,9 @@ def _try_ai(
         path,
         settings,
         original_name=f"ai-{info['cache_key'][:12]}.png",
-        source=f"AI-generated with ComfyUI ({info['checkpoint']}, seed {info['seed']})",
-        license=f"AI-generated image; check the licence of model '{info['checkpoint']}'",
-        origin=f"comfyui:{info['cache_key']}",
+        source=info["source"],
+        license=info["license"],
+        origin=info["origin"],
         attribution="",
         tags=f"{query} {prompt}"[:300],
         expect={"image"},
@@ -167,9 +162,10 @@ def auto_visuals(
             if a and a.get("origin"):
                 used.add(a["origin"])
     ai_ready = False
+    ai_st: dict = {}
     if opts.source == "ai":
-        st = comfyui.status(settings)
-        ai_ready = bool(st.get("ready"))
+        ai_st = aiimage.status(settings)
+        ai_ready = bool(ai_st.get("ready"))
     report: list[dict] = []
     n = len(sb.scenes)
     for i, sc in enumerate(sb.scenes):
@@ -213,13 +209,14 @@ def auto_visuals(
                             else None
                         ),
                         check=check,
+                        st=ai_st,
                     )
-                    chosen = (a, "ai:comfyui")
+                    chosen = (a, f"ai:{ai_st['backend']}")
                 except ProviderError as e:
                     entry["notes"].append(f"AI image: {e}")
             else:
                 entry["notes"].append(
-                    "AI image generation unavailable (ComfyUI not ready); used fallback"
+                    f"AI image generation unavailable ({ai_st.get('reason') or 'not set up'}); used fallback"
                 )
         # 2. stock
         if (
