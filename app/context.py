@@ -1,4 +1,5 @@
 """Per-job execution context: progress reporting, cancellation, timeouts and paths."""
+
 from __future__ import annotations
 
 import time
@@ -66,7 +67,16 @@ class JobContext:
 
         return cb
 
-    def ffmpeg(self, args: Sequence[object], *, expected: float | None = None, lo: float = 0, hi: float = 0, message: str = "", cwd: Path | None = None) -> None:
+    def ffmpeg(
+        self,
+        args: Sequence[object],
+        *,
+        expected: float | None = None,
+        lo: float = 0,
+        hi: float = 0,
+        message: str = "",
+        cwd: Path | None = None,
+    ) -> None:
         ffmpeg.run(
             args,
             cwd=cwd or self.work,
@@ -85,7 +95,9 @@ class JobContext:
             raise ValueError(f"Asset {asset_id} is {a['kind']}, expected {expect}")
         base = self.settings.assets_dir / asset_id
         render = base / "render.jpg"
-        path = render if a["kind"] == "image" and render.exists() else base / a["filename"]
+        path = (
+            render if a["kind"] == "image" and render.exists() else base / a["filename"]
+        )
         if not path.exists():
             raise ValueError(f"Asset file for {asset_id} is missing")
         return a, path

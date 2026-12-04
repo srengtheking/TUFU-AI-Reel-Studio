@@ -55,7 +55,7 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **43 passed** (≈28 s). 
 - `docker compose config` and `docker compose -f compose.yaml -f compose.gpu.yaml config`: valid.
 - `docker compose up -d --build`: build OK; `studio` and `worker` report **healthy**; `curl.exe http://localhost:8090/api/health` → `status: ok`, worker `external` alive (separate container sharing `./data` SQLite — worked).
 - `fc-list` in image: Noto Sans Khmer Regular/Bold present.
-- **Full pytest suite inside the container**: `docker compose run --rm --no-deps -v <repo>/tests:/studio/tests:ro ... worker python -m pytest -q` → **42 passed** (before the graceful-shutdown test was added; native run is 43).
+- **Full pytest suite inside the container**: `docker compose run --rm --no-deps -v <repo>/tests:/studio/tests:ro ... worker python -m pytest -q` → **43 passed** (≈24 s, same suite as native).
 - `scripts/sample_render.py --tts edge` inside the container: EN 12.73 s and KM 12.67 s, 1080×1920 h264/aac. **Visual check with Noto Sans Khmer**: ស្ត្រីខ្មែរ និងការអប់រំគឺជាគន្លឹះនៃអនាគត។ shaped correctly (stacked coeng), inside safe margins; English caption + overlay title + watermark OK.
 - **Restart recovery**: long render (3 clips, fit) interrupted with `docker compose restart worker`:
   - first build (no graceful handling): job stayed `running` until heartbeat went stale (~45 s), then re-queued and finished on attempt 2;
