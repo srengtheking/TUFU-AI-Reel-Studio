@@ -18,7 +18,7 @@ import uuid
 from pydantic import ValidationError
 
 from .config import Settings, get_settings
-from .context import JobContext, TimedOut
+from .context import JobContext, TimedOut, WorkerShutdown
 from .db import migrate
 from .media.ffmpeg import Cancelled
 from .providers import ProviderError
@@ -84,7 +84,7 @@ class Worker:
 
         hb = threading.Thread(target=beat, daemon=True)
         hb.start()
-        ctx = JobContext(job, self.s, self.repo)
+        ctx = JobContext(job, self.s, self.repo, stop_event=self.stop)
         log.info(
             "job %s (%s) started attempt %s", job["id"], job["kind"], job["attempts"]
         )
@@ -93,6 +93,10 @@ class Worker:
             self.repo.finish(job["id"], outputs, result)
             shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
             log.info("job %s done: %s", job["id"], outputs)
+        except WorkerShutdown:
+            self.repo.requeue(job["id"])
+            shutil.rmtree(ctx.work, ignore_errors=True)
+            log.info("job %s re-queued because the worker is stopping", job["id"])
         except TimedOut as e:
             self.repo.fail(job["id"], str(e))
         except Cancelled:

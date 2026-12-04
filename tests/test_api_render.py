@@ -291,3 +291,42 @@ def test_zip_and_calendar(client, settings, run_jobs):
     cal = client.get("/api/calendar.csv")
     assert "2026-12-24" in cal.text
     assert client.patch(f"/api/jobs/{jid}", json={"title": "Renamed"}).json()["title"] == "Renamed"
+
+
+def test_job_size_limit_and_legacy_rollback(client, settings, media_dir, monkeypatch):
+    from app import config
+
+    img = upload(client, media_dir / "landscape.jpg")
+    monkeypatch.setenv("MAX_JOB_MB", "0")
+    config.get_settings.cache_clear()
+    r = client.post("/api/render/story", json={"storyboard": {"scenes": [{"asset_id": img["id"]}]}, "options": {"voice": {"provider": "none"}}})
+    assert r.status_code == 413
+    monkeypatch.setenv("MAX_JOB_MB", "2000")
+    config.get_settings.cache_clear()
+    before = len(client.get("/api/assets").json())
+    with (media_dir / "landscape.jpg").open("rb") as good, (media_dir / "fake.jpg").open("rb") as bad:
+        r = client.post("/api/jobs", data={"mode": "image", "seconds": "5", "narrate": "false"}, files=[("images", ("a.jpg", good)), ("images", ("b.jpg", bad))])
+    assert r.status_code == 400
+    assert len(client.get("/api/assets").json()) == before, "assets from the failed request are rolled back"
+
+
+def test_graceful_shutdown_requeues_running_job(client, settings):
+    """Stopping the worker mid-render (e.g. container restart) re-queues the job immediately."""
+    import threading
+
+    from app.worker import Worker
+
+    sb = {"lang": "en", "scenes": [{"duration": 60, "narration": "long scene " * 20}]}
+    jid = client.post("/api/render/story", json={"storyboard": sb, "options": {"voice": {"provider": "none"}}}).json()["id"]
+    w = Worker(settings, "shutdown-test")
+    t = threading.Thread(target=w.run_once)
+    t.start()
+    for _ in range(100):
+        if client.get(f"/api/jobs/{jid}").json()["status"] == "running":
+            break
+        time.sleep(0.1)
+    time.sleep(1.0)
+    w.stop.set()
+    t.join(timeout=60)
+    job = client.get(f"/api/jobs/{jid}").json()
+    assert job["status"] == "queued" and job["attempts"] == 0 and "worker stopped" in job["message"]

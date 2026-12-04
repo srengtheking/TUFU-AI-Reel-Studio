@@ -201,6 +201,15 @@ class JobRepo:
                 return None
         return self.get(jid)
 
+    def requeue(self, jid: str, message: str = "Re-queued (worker stopped)") -> None:
+        """Put a running job back in the queue without counting the interrupted attempt."""
+        with session(self.s) as c:
+            c.execute(
+                "UPDATE jobs SET status='queued', worker_id=NULL, progress=0, message=?, attempts=MAX(0, attempts-1), updated_at=? "
+                "WHERE id=? AND status='running'",
+                (message, time.time(), jid),
+            )
+
     def recover_stale(self, stale_after: float) -> list[str]:
         """Requeue (or fail) running jobs whose worker stopped heart-beating."""
         cutoff = time.time() - stale_after

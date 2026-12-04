@@ -1,79 +1,129 @@
 // Small API client. All requests go to the same origin (FastAPI serves the UI).
 
 export class ApiError extends Error {
-  constructor(message, status) { super(message); this.status = status; }
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
 }
 
 function detailMessage(detail) {
-  if (!detail) return '';
-  if (typeof detail === 'string') return detail;
-  if (Array.isArray(detail)) return detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
+  if (!detail) return "";
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail))
+    return detail
+      .map((d) => `${(d.loc || []).slice(1).join(".")}: ${d.msg}`)
+      .join("; ");
   return JSON.stringify(detail);
 }
 
-export async function api(path, { method = 'GET', json, form, signal } = {}) {
+export async function api(path, { method = "GET", json, form, signal } = {}) {
   const opts = { method, signal, headers: {} };
-  if (json !== undefined) { opts.body = JSON.stringify(json); opts.headers['Content-Type'] = 'application/json'; }
+  if (json !== undefined) {
+    opts.body = JSON.stringify(json);
+    opts.headers["Content-Type"] = "application/json";
+  }
   if (form) opts.body = form;
   let res;
-  try { res = await fetch(path, opts); } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    throw new ApiError('Cannot reach the studio server. Is it running?', 0);
+  try {
+    res = await fetch(path, opts);
+  } catch (e) {
+    if (e.name === "AbortError") throw e;
+    throw new ApiError("Cannot reach the studio server. Is it running?", 0);
   }
-  const type = res.headers.get('content-type') || '';
-  const data = type.includes('application/json') ? await res.json() : res;
-  if (!res.ok) throw new ApiError(detailMessage(data && data.detail) || `${res.status} ${res.statusText}`, res.status);
+  const type = res.headers.get("content-type") || "";
+  const data = type.includes("application/json") ? await res.json() : res;
+  if (!res.ok)
+    throw new ApiError(
+      detailMessage(data && data.detail) || `${res.status} ${res.statusText}`,
+      res.status,
+    );
   return data;
 }
 
 /** Upload one file to the media library with progress (XMLHttpRequest gives upload progress). */
-export function uploadAsset(file, { kind = '', license = 'user-owned', source = 'user-upload', onProgress } = {}) {
+export function uploadAsset(
+  file,
+  {
+    kind = "",
+    license = "user-owned",
+    source = "user-upload",
+    onProgress,
+  } = {},
+) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const form = new FormData();
-    form.append('file', file);
-    form.append('kind', kind);
-    form.append('license', license);
-    form.append('source', source);
-    xhr.open('POST', '/api/assets');
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    form.append("file", file);
+    form.append("kind", kind);
+    form.append("license", license);
+    form.append("source", source);
+    xhr.open("POST", "/api/assets");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    };
     xhr.onload = () => {
       let data = null;
-      try { data = JSON.parse(xhr.responseText); } catch { /* not json */ }
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        /* not json */
+      }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new ApiError(detailMessage(data && data.detail) || `Upload failed (${xhr.status})`, xhr.status));
+      else
+        reject(
+          new ApiError(
+            detailMessage(data && data.detail) ||
+              `Upload failed (${xhr.status})`,
+            xhr.status,
+          ),
+        );
     };
-    xhr.onerror = () => reject(new ApiError('Upload failed: network error', 0));
+    xhr.onerror = () => reject(new ApiError("Upload failed: network error", 0));
     xhr.send(form);
   });
 }
 
-export const isActive = (job) => job && (job.status === 'queued' || job.status === 'running');
+export const isActive = (job) =>
+  job && (job.status === "queued" || job.status === "running");
 
 export function fmtTime(sec) {
-  if (sec == null || Number.isNaN(sec)) return '–';
+  if (sec == null || Number.isNaN(sec)) return "–";
   const s = Math.max(0, sec);
   const m = Math.floor(s / 60);
-  const r = (s - m * 60).toFixed(1).padStart(4, '0');
+  const r = (s - m * 60).toFixed(1).padStart(4, "0");
   return `${m}:${r}`;
 }
 
 export function fmtBytes(n) {
-  if (!n) return '0 B';
-  const u = ['B', 'KB', 'MB', 'GB'];
-  let i = 0; let v = n;
-  while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1; }
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
   return `${v.toFixed(v < 10 && i ? 1 : 0)} ${u[i]}`;
 }
 
 export function fmtDate(ts) {
-  if (!ts) return '';
+  if (!ts) return "";
   return new Date(ts * 1000).toLocaleString();
 }
 
 export function loadLocal(key, fallback) {
-  try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
+  try {
+    const v = localStorage.getItem(key);
+    return v ? JSON.parse(v) : fallback;
+  } catch {
+    return fallback;
+  }
 }
 export function saveLocal(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage unavailable */
+  }
 }

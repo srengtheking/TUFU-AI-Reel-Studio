@@ -1,37 +1,118 @@
 # TUFU AI Reel Studio
-Local MVP for Windows Docker Desktop (Linux containers). No API key required.
 
-## Start
-Open PowerShell in this folder:
-```
+Local-first studio for creating short vertical videos (Reels / Shorts / TikTok) in **English and Khmer (ភាសាខ្មែរ)**.
+Runs on Windows 11 with Docker Desktop (Linux containers), CPU-only by default. No paid APIs, accounts or cloud hosting.
+
+| Mode | What it does |
+|---|---|
+| **Text → Reel** | Write a script (or draft one with a local Ollama model / offline template), edit the storyboard, add voice, music, captions and branding. Visuals come from your own images/videos or local procedural templates. |
+| **Image → Reel** | Animate your photos (pan / zoom), transitions between scenes, narration, captions, music. |
+| **Long video → Reels** | Analyse a long video (scene changes, audio energy, optional transcript), pick highlight candidates, trim clips, reframe to 9:16 (center crop, blurred fit, or face-follow), add captions and music. Equal-length splitting is available when AI is not. |
+
+Output: H.264 (yuv420p) MP4, AAC audio when audio exists, `+faststart`, 30 fps, 1080×1920 (final) or 720×1280 (preview); 1:1 and 16:9 presets. Every output is checked with ffprobe (size, codecs, duration) before the job is marked done. Sidecar files: `captions.srt/.vtt`, `script.txt`, `storyboard.json`, `metadata.json` (providers used, asset licenses, schedule).
+
+## Honest capability notes
+
+- **Visuals are not generative AI.** Images are animated stills (Ken Burns pan/zoom); templates are designed gradient backgrounds, labelled as such in metadata. There is no text-to-image or image-to-video model integration (no ComfyUI / Stable Diffusion adapter, no stock search) yet.
+- **Voice:** Edge TTS is an *unofficial online* Microsoft service (internet required, may change or stop). English and Khmer voices were tested on 2026-12-04. Alternatives: upload your own narration audio, or no voice. **No offline Khmer TTS** is included because none has been verified.
+- **Captions:** with Edge TTS, cues follow the voice's sentence timing; long sentences are split proportionally. With uploaded narration, timing is approximate per scene. You can type exact cues or import SRT/VTT per scene. Khmer is wrapped on grapheme-cluster boundaries (subscript consonants/vowels are never split) and rendered with libass + HarfBuzz using Noto Sans Khmer.
+- **Script AI:** needs Ollama with the model pulled (≈2 GB, not downloaded automatically). Without it, use your own script or the offline template draft (a generic outline you should edit).
+- **Transcription** (long mode) needs the optional `faster-whisper` build and a model you choose to download. Without it, highlight scoring uses audio energy + scene changes only.
+- **Highlight scores** are heuristics, not predictions of views or virality.
+- Single local user, no authentication. Ports are bound to `127.0.0.1`. Do not expose it to the internet.
+
+## Quick start (Docker Desktop, PowerShell)
+
+```powershell
+copy .env.example .env          # optional: adjust limits/ports
 docker compose up -d --build
+curl.exe http://localhost:8090/api/health
+```
+
+Open <http://localhost:8090>. First build needs internet (base images, pip/npm packages).
+
+Optional AI script generation (≈2 GB download, run once):
+
+```powershell
 docker compose exec ollama ollama pull qwen2.5:3b
 ```
-Open http://localhost:8090. Model download is optional if you enter your own script. First build requires internet. Edge TTS requires internet and is an unofficial online service, not a guaranteed free production API.
 
-## Modes
-- Text: enter narration or enable Ollama to generate it from a topic. Upload images for visuals; without images the output is a captioned solid background.
-- Image: upload up to 20 images, optionally add narration and music. Slow zoom animation is applied.
-- Long video: upload video, choose clip length. Up to 20 consecutive center-cropped clips with original audio; no AI highlight detection or automatic reframing.
-- Captions are approximate equal-duration text chunks, not word-aligned. Khmer script generation quality depends on the model. Khmer font installed in Docker.
-- Narration may extend the selected duration. Maximum narration duration 300 seconds. Each upload limit 500 MB. Use media you own or have permission to use.
+Optional local transcription for long videos (build-time package + opt-in model download):
 
-## Operations
-`docker compose logs -f studio` shows logs. `docker compose down` stops services. Data persists in `data/`; remove old job folders manually when not rendering. Single worker, local only; no authentication, production security, stock media search, generative AI motion, or job cancellation. Do not expose to the public internet. Interrupted jobs are marked failed on restart.
-
-## Native development
-Python 3.12, Node 22, FFmpeg/ffprobe on PATH, Noto Sans Khmer installed. Use Docker for reliable font and subtitle paths on Windows.
+```powershell
+$env:INSTALL_ML="true"; docker compose build
+# then in .env: WHISPER_MODEL=base and WHISPER_ALLOW_DOWNLOAD=true (first use downloads ~150 MB into data\models)
+docker compose up -d
 ```
-cd frontend
-npm install
-npm run build
-cd ..
+
+Optional NVIDIA GPU (Ollama; untested on this machine — no NVIDIA GPU present):
+
+```powershell
+docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+```
+
+### Services
+
+| Service | Purpose |
+|---|---|
+| `studio` | FastAPI API + React UI on `127.0.0.1:8090` |
+| `worker` | Separate rendering worker (`python -m app.worker`) — durable SQLite queue, atomic claims, heartbeats, cancellation, restart recovery |
+| `ollama` | Local LLM server (optional to use) |
+
+Data lives in `.\data` (database `studio.db`, `assets\`, `jobs\<id>\out\`). Media is served only through `/media/<job>/<file>` for files listed as job outputs, plus explicit asset endpoints for your own library previews.
+
+### Operations
+
+```powershell
+docker compose logs -f worker           # rendering logs
+docker compose ps                       # health status
+docker compose down                     # stop (data is kept)
+powershell -ExecutionPolicy Bypass -File scripts\backup.ps1      # zip of data\ into backups\
+powershell -ExecutionPolicy Bypass -File scripts\restore.ps1 -Archive backups\tufu-data-YYYYMMDD-HHMMSS.zip
+```
+
+Resource limits (compose): studio 2 GB, worker 6 GB / 4 CPUs, ollama 6 GB — override with `WORKER_MEM_LIMIT`, `WORKER_CPUS`, `OLLAMA_MEM_LIMIT`. See `.env.example` for upload limits, disk quota, job timeout and retention.
+
+## Native development (without Docker)
+
+Requires Python 3.12+ (3.14 tested), Node 22+ (24 tested), FFmpeg/ffprobe on PATH. Noto Sans Khmer is recommended; on Windows `CAPTION_FONT="Khmer OS"` works with the system Khmer fonts.
+
+```powershell
 python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --port 8090
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+cd frontend; npm install; npm run build; cd ..
+$env:DATA_DIR="data-dev"; $env:WORKER_MODE="embedded"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8090
 ```
-For AI script generation install Ollama locally and run `ollama pull qwen2.5:3b`.
 
-## API
-POST /api/jobs multipart form: mode (text/image/long), topic, lang (en/km), seconds, generate, narrate, images (repeated), video, music. GET /api/jobs/{id} returns status and output URLs. GET /api/health returns health.
+Tests and lint:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m ruff check app tests scripts
+.\.venv\Scripts\python.exe scripts\sample_render.py out --tts edge   # renders EN+KM samples and extracts frames to inspect
+```
+
+## API (summary)
+
+| Method & path | Purpose |
+|---|---|
+| `GET /api/health`, `GET /api/capabilities` | Status of FFmpeg, worker, disk; providers, voices, templates |
+| `POST /api/assets` (multipart `file`, `license`, `source`, `kind`) · `GET/PATCH/DELETE /api/assets/{id}` · `/thumbnail` · `/content` | Media library (validated by signature + ffprobe/Pillow) |
+| `POST /api/storyboard` | Storyboard from manual script, offline template or Ollama |
+| `POST /api/tts/preview` | Voice preview (Edge TTS) |
+| `POST /api/render/story` | Text/Image reel from a storyboard + options |
+| `POST /api/analyze` · `POST /api/render/long` | Long-video analysis · clip rendering |
+| `POST /api/batch` | Queue up to 20 story renders |
+| `GET /api/jobs` · `GET/PATCH/DELETE /api/jobs/{id}` · `/cancel` · `/retry` · `/duplicate` · `/download.zip` | Job history and control |
+| `GET /api/download.zip?ids=a,b` · `GET /api/calendar` · `GET /api/calendar.csv` | Batch download, content calendar |
+| `POST /api/captions/parse` | Parse SRT/VTT into cues |
+| `POST /api/jobs` (multipart) | **Original MVP endpoint, still supported** (`mode`, `topic`, `lang`, `seconds`, `generate`, `narrate`, `images`, `video`, `music`) |
+
+Publishing to social platforms is intentionally not included; the calendar is for local planning and CSV export.
+
+## Media rights
+
+Only use media you own or are licensed to use. Each library item stores its source and license, and `metadata.json` of every render lists the assets and licenses used.
+
+See `PROGRESS.md` for test evidence, known limitations and next steps.

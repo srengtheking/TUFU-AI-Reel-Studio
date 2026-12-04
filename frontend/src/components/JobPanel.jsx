@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { api, fmtDate, isActive } from '../api.js';
-import { useI18n } from '../i18n.jsx';
-import { ErrorBox, Progress, StatusChip, useToast } from './ui.jsx';
+import { useEffect, useState } from "react";
+import { api, fmtDate, isActive } from "../api.js";
+import { useI18n } from "../i18n.jsx";
+import { ErrorBox, Progress, StatusChip, useToast } from "./ui.jsx";
 
 /** Poll a job until it finishes. Survives page reloads because the id lives in the URL/history. */
 export function useJob(id, interval = 1500) {
@@ -15,7 +15,8 @@ export function useJob(id, interval = 1500) {
       try {
         const j = await api(`/api/jobs/${id}`);
         if (stop) return;
-        setJob(j); setError(null);
+        setJob(j);
+        setError(null);
         if (isActive(j)) timer = setTimeout(tick, interval);
       } catch (e) {
         if (stop) return;
@@ -24,7 +25,10 @@ export function useJob(id, interval = 1500) {
       }
     };
     tick();
-    return () => { stop = true; clearTimeout(timer); };
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
   }, [id, interval]);
   return { job, setJob, error };
 }
@@ -32,25 +36,70 @@ export function useJob(id, interval = 1500) {
 export function JobActions({ job, onChange, onOpenEditor }) {
   const { t } = useI18n();
   const toast = useToast();
-  const act = async (path, method = 'POST') => {
-    try { const j = await api(`/api/jobs/${job.id}${path}`, { method }); onChange && onChange(j); } catch (e) { toast(e.message, 'error'); }
+  const act = async (path, method = "POST") => {
+    try {
+      const j = await api(`/api/jobs/${job.id}${path}`, { method });
+      onChange && onChange(j);
+    } catch (e) {
+      toast(e.message, "error");
+    }
   };
   return (
     <div className="row wrap gap">
-      {isActive(job) && <button className="danger" onClick={() => act('/cancel')}>{t('cancel')}</button>}
-      {(job.status === 'failed' || job.status === 'cancelled') && job.kind !== 'legacy' && <button onClick={() => act('/retry')}>{t('retry')}</button>}
-      {job.status === 'done' && <a className="button" href={`/api/jobs/${job.id}/download.zip`}>{t('download_zip')}</a>}
-      {job.status === 'done' && (job.kind === 'story' || job.kind === 'long') && (
-        <button className="ghost" onClick={async () => {
-          try { const j = await api(`/api/jobs/${job.id}/duplicate`, { method: 'POST' }); toast(`${t('queued')}: ${j.title || j.id.slice(0, 8)}`); location.hash = `#/projects/${j.id}`; } catch (e) { toast(e.message, 'error'); }
-        }}>{t('duplicate')}</button>
+      {isActive(job) && (
+        <button className="danger" onClick={() => act("/cancel")}>
+          {t("cancel")}
+        </button>
       )}
-      {onOpenEditor && (job.kind === 'story' || job.kind === 'long') && <button className="ghost" onClick={() => onOpenEditor(job)}>{t('open_editor')}</button>}
+      {(job.status === "failed" || job.status === "cancelled") &&
+        job.kind !== "legacy" && (
+          <button onClick={() => act("/retry")}>{t("retry")}</button>
+        )}
+      {job.status === "done" && (
+        <a className="button" href={`/api/jobs/${job.id}/download.zip`}>
+          {t("download_zip")}
+        </a>
+      )}
+      {job.status === "done" &&
+        (job.kind === "story" || job.kind === "long") && (
+          <button
+            className="ghost"
+            onClick={async () => {
+              try {
+                const j = await api(`/api/jobs/${job.id}/duplicate`, {
+                  method: "POST",
+                });
+                toast(`${t("queued")}: ${j.title || j.id.slice(0, 8)}`);
+                location.hash = `#/projects/${j.id}`;
+              } catch (e) {
+                toast(e.message, "error");
+              }
+            }}
+          >
+            {t("duplicate")}
+          </button>
+        )}
+      {onOpenEditor && (job.kind === "story" || job.kind === "long") && (
+        <button className="ghost" onClick={() => onOpenEditor(job)}>
+          {t("open_editor")}
+        </button>
+      )}
       {!isActive(job) && (
-        <button className="ghost danger-text" onClick={async () => {
-          if (!window.confirm(t('confirm_delete'))) return;
-          try { await api(`/api/jobs/${job.id}`, { method: 'DELETE' }); toast(t('delete')); onChange && onChange(null); } catch (e) { toast(e.message, 'error'); }
-        }}>{t('delete')}</button>
+        <button
+          className="ghost danger-text"
+          onClick={async () => {
+            if (!window.confirm(t("confirm_delete"))) return;
+            try {
+              await api(`/api/jobs/${job.id}`, { method: "DELETE" });
+              toast(t("delete"));
+              onChange && onChange(null);
+            } catch (e) {
+              toast(e.message, "error");
+            }
+          }}
+        >
+          {t("delete")}
+        </button>
       )}
     </div>
   );
@@ -60,23 +109,44 @@ export function JobPanel({ id, onOpenEditor }) {
   const { t } = useI18n();
   const { job, setJob, error } = useJob(id);
   if (error && !job) return <ErrorBox error={error} />;
-  if (!job) return <div className="card">{t('loading')}</div>;
-  const videos = Object.entries(job.downloads || {}).filter(([n]) => n.endsWith('.mp4'));
-  const others = Object.entries(job.downloads || {}).filter(([n]) => !n.endsWith('.mp4'));
+  if (!job) return <div className="card">{t("loading")}</div>;
+  const videos = Object.entries(job.downloads || {}).filter(([n]) =>
+    n.endsWith(".mp4"),
+  );
+  const others = Object.entries(job.downloads || {}).filter(
+    ([n]) => !n.endsWith(".mp4"),
+  );
   const verify = job.result?.verify;
   const clips = job.result?.clips || [];
   return (
     <section className="card job-panel" aria-live="polite">
       <header className="row between wrap">
         <div>
-          <h2>{job.title || `${t('job')} ${job.id.slice(0, 8)}`}</h2>
-          <small className="muted">{job.kind} · {fmtDate(job.created_at)}</small>
+          <h2>{job.title || `${t("job")} ${job.id.slice(0, 8)}`}</h2>
+          <small className="muted">
+            {job.kind} · {fmtDate(job.created_at)}
+          </small>
         </div>
         <StatusChip status={job.status} />
       </header>
-      {isActive(job) && <><Progress value={job.progress} label={t('progress')} /><p className="muted">{job.progress}% · {job.message}</p></>}
-      {job.status === 'failed' && <div className="error-box" role="alert"><strong>{t('error')}:</strong> {job.message}<details><summary>{t('details')}</summary><pre>{job.error}</pre></details></div>}
-      {job.status === 'cancelled' && <p className="muted">{t('cancelled')}</p>}
+      {isActive(job) && (
+        <>
+          <Progress value={job.progress} label={t("progress")} />
+          <p className="muted">
+            {job.progress}% · {job.message}
+          </p>
+        </>
+      )}
+      {job.status === "failed" && (
+        <div className="error-box" role="alert">
+          <strong>{t("error")}:</strong> {job.message}
+          <details>
+            <summary>{t("details")}</summary>
+            <pre>{job.error}</pre>
+          </details>
+        </div>
+      )}
+      {job.status === "cancelled" && <p className="muted">{t("cancelled")}</p>}
       {videos.length > 0 && (
         <div className="video-grid">
           {videos.map(([name, url]) => {
@@ -86,8 +156,16 @@ export function JobPanel({ id, onOpenEditor }) {
                 <video controls preload="metadata" src={url} playsInline />
                 <figcaption>
                   <strong>{clip?.title || name}</strong>
-                  {clip && <small className="muted"> {clip.start.toFixed(1)}s → {clip.end.toFixed(1)}s · {clip.crop}</small>}
-                  <a className="button small" href={url} download>{t('download')} MP4</a>
+                  {clip && (
+                    <small className="muted">
+                      {" "}
+                      {clip.start.toFixed(1)}s → {clip.end.toFixed(1)}s ·{" "}
+                      {clip.crop}
+                    </small>
+                  )}
+                  <a className="button small" href={url} download>
+                    {t("download")} MP4
+                  </a>
                 </figcaption>
               </figure>
             );
@@ -95,12 +173,38 @@ export function JobPanel({ id, onOpenEditor }) {
         </div>
       )}
       {others.length > 0 && (
-        <p className="row wrap gap">{others.map(([name, url]) => <a key={name} href={url} download className="tag">{name}</a>)}</p>
+        <p className="row wrap gap">
+          {others.map(([name, url]) => (
+            <a key={name} href={url} download className="tag">
+              {name}
+            </a>
+          ))}
+        </p>
       )}
-      {verify && <p className="muted small">✔ {verify.width}×{verify.height} · {verify.duration}s · {verify.vcodec}{verify.acodec ? `/${verify.acodec}` : ' (no audio)'}</p>}
-      {job.result?.metadata?.caption_timing && <p className="muted small">{t('captions')}: {job.result.metadata.caption_timing}</p>}
-      {job.result?.notes?.length > 0 && <ul className="notes">{job.result.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
-      <JobActions job={job} onChange={(j) => (j ? setJob(j) : (location.hash = '#/projects'))} onOpenEditor={onOpenEditor} />
+      {verify && (
+        <p className="muted small">
+          ✔ {verify.width}×{verify.height} · {verify.duration}s ·{" "}
+          {verify.vcodec}
+          {verify.acodec ? `/${verify.acodec}` : " (no audio)"}
+        </p>
+      )}
+      {job.result?.metadata?.caption_timing && (
+        <p className="muted small">
+          {t("captions")}: {job.result.metadata.caption_timing}
+        </p>
+      )}
+      {job.result?.notes?.length > 0 && (
+        <ul className="notes">
+          {job.result.notes.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      )}
+      <JobActions
+        job={job}
+        onChange={(j) => (j ? setJob(j) : (location.hash = "#/projects"))}
+        onOpenEditor={onOpenEditor}
+      />
     </section>
   );
 }

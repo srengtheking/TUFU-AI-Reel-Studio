@@ -231,10 +231,17 @@ def wrap_preview(body: dict) -> dict:
 
 # ------------------------------------------------------------------ jobs
 def _check_assets(ids: list[str | None]) -> None:
-    repo = AssetRepo(S())
-    for aid in ids:
-        if aid and not repo.get(aid):
+    """Every referenced asset must exist, and their combined size must fit the per-job limit."""
+    s = S()
+    repo = AssetRepo(s)
+    total = 0
+    for aid in {a for a in ids if a}:
+        a = repo.get(aid)
+        if not a:
             raise HTTPException(400, f"Asset {aid} not found")
+        total += int(a["bytes"] or 0)
+    if total > s.max_job_mb * 1024 * 1024:
+        raise HTTPException(413, f"Media used by this job exceeds the {s.max_job_mb} MB per-job limit")
 
 
 def _story_assets(req: StoryRenderRequest) -> list[str | None]:
@@ -294,13 +301,23 @@ async def create_job_legacy(
         raise HTTPException(400, "Invalid settings")
     if (mode == "long" and not video) or (mode == "image" and not images) or (mode == "text" and not topic.strip()):
         raise HTTPException(400, "Missing required input")
+    created: list[str] = []
+
+    async def add(f: UploadFile, kind: str) -> str:
+        created.append((await asset_svc.ingest(f, s, expect={kind}))["id"])
+        return created[-1]
+
     try:
         asset_svc.check_quota(s)
-        img_ids = [(await asset_svc.ingest(f, s, expect={"image"}))["id"] for f in images] if mode != "long" else []
-        vid = (await asset_svc.ingest(video, s, expect={"video"}))["id"] if mode == "long" and video else None
-        mus = (await asset_svc.ingest(music, s, expect={"audio"}))["id"] if music and music.filename else None
-    except (UploadError, ValueError) as e:
-        raise _err(e) from e
+        img_ids = [await add(f, "image") for f in images] if mode != "long" else []
+        vid = await add(video, "video") if mode == "long" and video else None
+        mus = await add(music, "audio") if music and music.filename else None
+        _check_assets(created)
+    except (UploadError, ValueError, HTTPException) as e:
+        for aid in created:  # roll back assets stored by this failed request
+            AssetRepo(s).delete(aid)
+            asset_svc.delete_asset_files(s, aid)
+        raise e if isinstance(e, HTTPException) else _err(e) from e
     opts = RenderOptions(voice=VoiceOptions(provider="edge" if narrate else "none"))
     opts.music.asset_id = mus
     repo = JobRepo(s)
