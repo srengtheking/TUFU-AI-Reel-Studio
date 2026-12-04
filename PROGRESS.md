@@ -138,8 +138,8 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. (User) Set `WIKIMEDIA_CONTACT` (email or website) and/or a free Pexels key to enable stock video in Docker; then re-run the one-click footage test.
-1. (User) Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
+0. Next: one-click pacing (size scenes by speech length; footage per sentence) — task 2 of the user's list.
+1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
 3. (Approval/optional) ComfyUI + a small CPU model (e.g. SD-Turbo) to test AI images end to end.
@@ -210,7 +210,9 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 ### Test evidence
 - `pytest -q` → **83 passed** before the User-Agent change, then `tests/test_visuals.py` **23 passed** (new: Commons parsing/licence filter/derivative choice/cache, selection rules, query broadening + unrelated-clip skip + trim start, User-Agent contact + 403/429 messages). `ruff check` clean.
 - Live from Windows (native): Commons searches returned HD clips with licences, e.g. "rice field" → "Rice field Japan autumn" 1920x1080 31 s CC BY 4.0; "city traffic night" → "Traffic situation in Mango Avenue Cebu City" CC BY-SA 4.0; "drinking water glass" broadened to "drinking water" (old rules picked "Glass blowing…" and an alcohol video).
-- Live in Docker: Commons answered **403 "Please respect our robot policy"** without contact details in the User-Agent (and 429 after my burst of test queries). The one-click test reel (job `1364464f…`, 20 s, 720x1280 h264/aac, 49 s) therefore fell back to Openverse images + one template: no footage. **Video footage in Docker is unverified until `WIKIMEDIA_CONTACT` is set** (user decision; not set by me for privacy). Pexels/Pixabay (videos) still need free user keys.
+- Live in Docker, before `WIKIMEDIA_CONTACT`: Commons answered **403 "Please respect our robot policy"** (and 429 after my burst of test queries); the test reel fell back to Openverse images. After the user set `WIKIMEDIA_CONTACT`: searches worked, but **file downloads still got 403** (download step used the plain User-Agent) → fixed: downloads from Wikimedia use the same contact User-Agent (other providers never receive the contact; tested).
+- Live one-click after the fix (job `647f567d…`, own 4-sentence script, media=video, Edge voice): 20.0 s 720x1280 h264/aac in 47 s; **all 4 scenes real Commons footage**: "Rice field Japan autumn" (CC BY 4.0), "Watering plants" (farmer working a field, CC BY-SA 4.0), NOAA/CIRA satellite storm loop for "monsoon rain" (public domain; on-topic but satellite view, carries a NOAA logo), "Traffic situation in Mango Avenue Cebu City" (CC BY-SA 4.0). Two queries broadened, one unrelated clip skipped; clip starts 0.9-8 s. CREDITS.txt lists all four. Found + fixed: metadata labelled these "uploaded video clip" (label now derives from the stock provider list; test covers every provider).
+- Final: `pytest -q` → **86 passed**; ruff clean.
 
 ## Frontend styling — 2026-12-04
 

@@ -967,3 +967,35 @@ def test_wikimedia_user_agent_contact_and_refusals(settings, monkeypatch):
     monkeypatch.setattr(stock.httpx, "get", lambda *a, **k: FakeResp({}, 429))
     with pytest.raises(stock.ProviderError, match="rate limit"):
         stock.search(s, "wikimedia", "river", "video")
+
+
+def test_wikimedia_download_sends_contact_user_agent(settings, monkeypatch):
+    from app.providers import stock
+
+    s = reload_settings(monkeypatch, WIKIMEDIA_ENABLED="true", WIKIMEDIA_CONTACT="me@example.org")
+    seen = {}
+
+    def fake_fetch(url, dest, limit, check, ua=stock.UA):
+        seen[url] = ua
+        raise stock.ProviderError("stop here")
+
+    monkeypatch.setattr(stock, "_fetch", fake_fetch)
+    wiki = stock.StockItem("wikimedia", "9", "video", "River", "", "https://upload.wikimedia.org/r.webm",
+                           1920, 1080, 20, "A", "", "p", "CC0", "")
+    other = stock.StockItem("pexels", "9", "video", "River", "", "https://videos.pexels.com/r.mp4",
+                            1080, 1920, 20, "A", "", "p", "Pexels License", "")
+    for it in (wiki, other):
+        with pytest.raises(stock.ProviderError):
+            stock.download(s, it)
+    assert seen["https://upload.wikimedia.org/r.webm"].endswith("; me@example.org)")
+    assert "example.org" not in seen["https://videos.pexels.com/r.mp4"]  # contact goes to Wikimedia only
+
+
+def test_visual_label_for_every_stock_provider():
+    from app.media.render import visual_label
+    from app.providers.stock import PROVIDERS
+
+    for prov in PROVIDERS:
+        v = visual_label({"origin": f"{prov}:video:1", "kind": "video", "license": "CC0"}, "zoom_in")
+        assert v.startswith("stock video clip from") and "uploaded" not in v, v
+    assert visual_label({"origin": "", "kind": "video"}, "zoom_in") == "uploaded video clip"

@@ -573,7 +573,9 @@ def visual_label(asset: dict | None, motion: str, template: str | None = None) -
         return f"procedural template '{template or 'midnight'}' (not AI-generated)"
     origin = (asset.get("origin") or "").split(":")[0]
     still = f"animated still: {motion}"
-    if origin in ("pexels", "pixabay", "openverse"):
+    from ..providers.stock import PROVIDERS as STOCK_PROVIDERS
+
+    if origin in STOCK_PROVIDERS:
         what = (
             "stock video clip" if asset["kind"] == "video" else f"stock photo ({still})"
         )

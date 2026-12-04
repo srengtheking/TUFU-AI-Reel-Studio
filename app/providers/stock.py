@@ -365,13 +365,19 @@ _wiki_last = [0.0]
 WIKI_MIN_INTERVAL = 1.0  # seconds between Commons API calls (anonymous API rate limits)
 
 
+def _wiki_ua(settings: Settings) -> str:
+    """User-Agent with the user's contact (Wikimedia robot policy), for API calls and file downloads."""
+    c = settings.wikimedia_contact
+    return f"{UA[:-1]}; {c})" if c else UA
+
+
 def _wiki_get(settings: Settings, params: dict) -> dict:
     """Commons API call with a policy-compliant User-Agent, pacing and actionable refusals."""
     wait = _wiki_last[0] + WIKI_MIN_INTERVAL - time.time()
     if wait > 0:
         time.sleep(wait)
     contact = settings.wikimedia_contact
-    ua = f"{UA[:-1]}; {contact})" if contact else UA
+    ua = _wiki_ua(settings)
     try:
         r = httpx.get(WIKI_API, params=params, headers={"User-Agent": ua}, timeout=20)
     except httpx.HTTPError as e:
@@ -551,13 +557,13 @@ def _check_public_url(url: str) -> None:
             raise ProviderError("Refusing to download from a private network address")
 
 
-def _fetch(url: str, dest: Path, limit: int, check: Callable[[], None] | None) -> None:
+def _fetch(url: str, dest: Path, limit: int, check: Callable[[], None] | None, ua: str = UA) -> None:
     """Stream ``url`` to ``dest``; every redirect hop is checked against private addresses."""
     size = 0
     for _ in range(5):
         _check_public_url(url)
         try:
-            with httpx.stream("GET", url, headers={"User-Agent": UA}, timeout=60, follow_redirects=False) as r:
+            with httpx.stream("GET", url, headers={"User-Agent": ua}, timeout=60, follow_redirects=False) as r:
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
                     url = str(httpx.URL(url).join(r.headers["location"]))
                     continue
@@ -601,7 +607,7 @@ def download(
     errors: list[str] = []
     for url in urls:
         try:
-            _fetch(url, tmp, limit, check)
+            _fetch(url, tmp, limit, check, _wiki_ua(settings) if item.provider == "wikimedia" else UA)
             break
         except ProviderError as e:
             tmp.unlink(missing_ok=True)
