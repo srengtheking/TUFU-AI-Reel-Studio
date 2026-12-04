@@ -200,3 +200,14 @@ def test_khmer_ratio_flags_romanized_transcripts():
     assert khmer_ratio("សូមស្វាគមន៍មកកាន់កម្មវិធី") > 0.95
     assert khmer_ratio("Somswa kum mokkan kambithi") == 0.0
     assert khmer_ratio("") == 0.0
+
+
+def test_whisper_model_found_in_hf_cache_layout(settings, monkeypatch):
+    from app.providers import transcribe
+
+    snap = settings.models_dir / "models--Systran--faster-whisper-base" / "snapshots" / "abc"
+    snap.mkdir(parents=True)
+    (snap / "model.bin").write_bytes(b"x")
+    import dataclasses
+
+    assert transcribe._local_model_dir(dataclasses.replace(settings, whisper_model="base")) == snap

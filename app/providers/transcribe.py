@@ -57,12 +57,13 @@ def _local_model_dir(settings: Settings) -> Path | None:
     ):
         if (cand / "model.bin").exists():
             return cand
-    hub = settings.models_dir / "hub"
-    if hub.exists():
-        for p in hub.glob(
-            f"models--Systran--faster-whisper-{name}/snapshots/*/model.bin"
-        ):
-            return p.parent
+    # Hugging Face cache layout (download_root=models_dir, or an older models_dir/hub).
+    for root in (settings.models_dir, settings.models_dir / "hub"):
+        if root.exists():
+            for p in root.glob(
+                f"models--Systran--faster-whisper-{name}/snapshots/*/model.bin"
+            ):
+                return p.parent
     return None
 
 
