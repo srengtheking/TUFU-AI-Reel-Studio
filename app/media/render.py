@@ -4,19 +4,31 @@ Pipeline: narration (per scene) → scene clips (animated stills / trimmed video
 → one final pass that joins scenes with transitions, burns ASS captions, overlays a logo and mixes
 voice + music (with optional ducking) into an H.264/AAC faststart MP4.
 """
+
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
 from ..context import JobContext
-from ..providers import tts
+from ..providers import ProviderError, voxcpm
 from ..providers.visual import render_template
 from ..schemas import RenderOptions, Scene, StoryRenderRequest
 from . import captions as cap
 from .ffmpeg import FPS, audio_encode_args, media_info, mp4_args, video_encode_args
 
-INTERMEDIATE = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", "-r", str(FPS)]
+INTERMEDIATE = [
+    "-c:v",
+    "libx264",
+    "-preset",
+    "ultrafast",
+    "-crf",
+    "16",
+    "-pix_fmt",
+    "yuv420p",
+    "-r",
+    str(FPS),
+]
 AUDIO_NORM = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
 
 
@@ -43,9 +55,15 @@ def motion_expr(motion: str, n: int) -> tuple[str, str, str]:
         return "1.15", center_x, f"(ih-ih/zoom)*on/{N}"
     if motion == "pan_up":
         return "1.15", center_x, f"(ih-ih/zoom)*(1-on/{N})"
-    if motion == "ken_burns":  # slow zoom in while drifting from top-left towards centre (eased)
+    if (
+        motion == "ken_burns"
+    ):  # slow zoom in while drifting from top-left towards centre (eased)
         e = f"(0.5-0.5*cos(PI*on/{N}))"
-        return f"1.05+0.17*{e}", f"(iw-iw/zoom)*(0.25+0.25*{e})", f"(ih-ih/zoom)*(0.2+0.3*{e})"
+        return (
+            f"1.05+0.17*{e}",
+            f"(iw-iw/zoom)*(0.25+0.25*{e})",
+            f"(ih-ih/zoom)*(0.2+0.3*{e})",
+        )
     return "1", "0", "0"
 
 
@@ -72,14 +90,23 @@ def effects_chain(effects, size: tuple[int, int]) -> str:  # type: ignore[no-unt
         f.append("noise=alls=7:allf=t")
     if effects.letterbox:
         bar = int(h * 0.045)
-        f.append(f"drawbox=x=0:y=0:w={w}:h={bar}:color=black:t=fill,drawbox=x=0:y={h - bar}:w={w}:h={bar}:color=black:t=fill")
+        f.append(
+            f"drawbox=x=0:y=0:w={w}:h={bar}:color=black:t=fill,drawbox=x=0:y={h - bar}:w={w}:h={bar}:color=black:t=fill"
+        )
     return ",".join(f)
 
 
 EXPORT_CRF = {"high": 17, "standard": 20, "small": 25}
 
 
-def image_clip(ctx: JobContext, src: Path, seconds: float, motion: str, size: tuple[int, int], out: Path) -> None:
+def image_clip(
+    ctx: JobContext,
+    src: Path,
+    seconds: float,
+    motion: str,
+    size: tuple[int, int],
+    out: Path,
+) -> None:
     w, h = size
     n = frames(seconds)
     z, x, y = motion_expr(motion, n)
@@ -88,13 +115,33 @@ def image_clip(ctx: JobContext, src: Path, seconds: float, motion: str, size: tu
     ctx.ffmpeg(["-i", src, "-vf", vf, "-frames:v", n, "-an", *INTERMEDIATE, out])
 
 
-def video_clip(ctx: JobContext, src: Path, seconds: float, trim_start: float, size: tuple[int, int], out: Path) -> None:
+def video_clip(
+    ctx: JobContext,
+    src: Path,
+    seconds: float,
+    trim_start: float,
+    size: tuple[int, int],
+    out: Path,
+) -> None:
     w, h = size
     n = frames(seconds)
-    ctx.ffmpeg([
-        "-stream_loop", "-1", "-ss", f"{trim_start:.3f}", "-i", src, "-an",
-        "-vf", f"{cover(w, h)},fps={FPS},format=yuv420p", "-frames:v", n, *INTERMEDIATE, out,
-    ])
+    ctx.ffmpeg(
+        [
+            "-stream_loop",
+            "-1",
+            "-ss",
+            f"{trim_start:.3f}",
+            "-i",
+            src,
+            "-an",
+            "-vf",
+            f"{cover(w, h)},fps={FPS},format=yuv420p",
+            "-frames:v",
+            n,
+            *INTERMEDIATE,
+            out,
+        ]
+    )
 
 
 def caption_font_size(opts: RenderOptions) -> int:
@@ -103,8 +150,12 @@ def caption_font_size(opts: RenderOptions) -> int:
 
 
 def build_cues(
-    scenes: list[Scene], starts: list[float], durs: list[float], sentences: list[list[tuple[float, float, str]]],
-    voice_durs: list[float | None], opts: RenderOptions,
+    scenes: list[Scene],
+    starts: list[float],
+    durs: list[float],
+    sentences: list[list[tuple[float, float, str]]],
+    voice_durs: list[float | None],
+    opts: RenderOptions,
     words: list[list[tuple[float, float, str]]] | None = None,
 ) -> tuple[list[cap.Cue], list[cap.Cue]]:
     w, _ = opts.size
@@ -114,7 +165,9 @@ def build_cues(
     for i, s in enumerate(scenes):
         st, d = starts[i], durs[i]
         if s.overlay_text.strip():
-            overlays.append(cap.Cue(st + 0.15, st + max(0.5, d - 0.15), s.overlay_text.strip()))
+            overlays.append(
+                cap.Cue(st + 0.15, st + max(0.5, d - 0.15), s.overlay_text.strip())
+            )
         if s.caption_cues:
             for c in s.caption_cues:
                 if c.start < d:
@@ -124,7 +177,11 @@ def build_cues(
         if not text:
             continue
         width = opts.captions.max_chars or cap.default_width(text, w, fs)
-        scene_words = [(st + a, st + min(b, d), t) for a, b, t in (words[i] if words else []) if a < d]
+        scene_words = [
+            (st + a, st + min(b, d), t)
+            for a, b, t in (words[i] if words else [])
+            if a < d
+        ]
         if scene_words:  # word/phrase-timed cues from the TTS service
             cues += cap.cues_from_words(scene_words, width, st + d - 0.05)
             continue
@@ -134,7 +191,9 @@ def build_cues(
                 cues += cap.chunk_cues(t.strip(), st + a, st + min(b, d), width)
         else:
             end = voice_durs[i] if voice_durs[i] else d - 0.2
-            cues += cap.chunk_cues(text, st + 0.1, st + max(0.6, min(end, d - 0.05)), width)
+            cues += cap.chunk_cues(
+                text, st + 0.1, st + max(0.6, min(end, d - 0.05)), width
+            )
     # remove overlaps (keeps cues readable if boundaries overlap)
     cues.sort(key=lambda c: c.start)
     for a, b in zip(cues, cues[1:]):
@@ -158,16 +217,75 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     providers_used: dict[str, str] = {"script": sb.source, "voice": opts.voice.provider}
 
     # 1. narration
-    if opts.voice.provider == "edge":
+    voice_notes: list[str] = []
+    voice_info: dict = {}
+    if opts.voice.provider in ("edge", "voxcpm"):
+        from .. import voices
+
+        vo = opts.voice
+        spec = voices.resolve(
+            s,
+            provider=vo.provider,
+            lang=sb.lang,
+            voice=vo.voice,
+            rate=vo.rate,
+            preset_id=vo.preset_id,
+            design=vo.design,
+            emotion=vo.emotion,
+        )
         narrated = [i for i, sc in enumerate(scenes) if sc.narration.strip()]
-        voice = tts.valid_voice(opts.voice.voice, sb.lang)
-        providers_used["voice"] = f"edge:{voice}"
-        for k, i in enumerate(narrated):
-            ctx.progress(3 + 30 * k / max(1, len(narrated)), f"Generating narration {k + 1}/{len(narrated)}")
-            res = tts.synthesize(s, scenes[i].narration, sb.lang, voice, opts.voice.rate, ctx.work / f"voice{i}.mp3")
-            voice_files[i], voice_durs[i], sentences[i] = res.path, res.duration, res.sentences
-            words[i] = list(getattr(res, "words", []) or [])
-            durs[i] = max(durs[i], res.duration + 0.35)
+        if spec.engine == "voxcpm" and vo.fallback:
+            st = voxcpm.status(s)
+            if not st.get("ready"):
+                voice_notes.append(
+                    f"VoxCPM2 unavailable ({st.get('reason', 'not ready')}); used Edge TTS instead."
+                )
+                spec = voices.edge_fallback(spec, sb.lang, vo.voice, vo.rate)
+
+        def narrate_all(spec: voices.VoiceSpec) -> None:
+            for k, i in enumerate(narrated):
+                ctx.progress(
+                    3 + 30 * k / max(1, len(narrated)),
+                    f"Generating narration {k + 1}/{len(narrated)} ({'VoxCPM2' if spec.engine == 'voxcpm' else 'Edge TTS'})",
+                )
+                res = voices.narrate(
+                    s,
+                    spec,
+                    scenes[i].narration,
+                    sb.lang,
+                    ctx.work / f"voice{i}",
+                    check=ctx.check,
+                )
+                voice_files[i], voice_durs[i], sentences[i] = (
+                    res.path,
+                    res.duration,
+                    res.sentences,
+                )
+                words[i] = list(getattr(res, "words", []) or [])
+
+        try:
+            narrate_all(spec)
+        except ProviderError as e:
+            if spec.engine != "voxcpm" or not vo.fallback:
+                raise
+            voice_notes.append(
+                f"VoxCPM2 failed ({str(e)[:160]}); the whole video uses Edge TTS instead."
+            )
+            spec = voices.edge_fallback(spec, sb.lang, vo.voice, vo.rate)
+            narrate_all(spec)
+        for i in narrated:
+            durs[i] = max(durs[i], float(voice_durs[i] or 0) + 0.35)
+        providers_used["voice"] = spec.label()
+        if spec.engine == "voxcpm":
+            voice_info = {
+                "engine": "VoxCPM2 (OpenBMB, Apache-2.0)",
+                "ai_generated_voice": True,
+                "design": spec.design,
+                "emotion": spec.emotion,
+                "preset": spec.preset_name or None,
+                "cloned_from_asset": spec.ref_asset_id,
+                "consent": spec.consent or None,
+            }
     elif opts.voice.provider == "upload":
         if not opts.voice.audio_asset_id:
             raise ValueError("Choose a narration audio file or another voice option")
@@ -184,7 +302,9 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     starts = [sum(durs[:i]) for i in range(n)]
     total = sum(durs)
     if total > 900:
-        raise ValueError(f"Total duration {total:.0f}s exceeds the 15 minute limit; shorten the script")
+        raise ValueError(
+            f"Total duration {total:.0f}s exceeds the 15 minute limit; shorten the script"
+        )
 
     # 2. scene clips
     clips: list[Path] = []
@@ -197,7 +317,13 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             kind = a["kind"]
         else:
             name = sc.template or "midnight"
-            path = render_template(name, (W, H), ctx.work / f"template{i}.jpg", seed=i, brand=(opts.brand.primary, opts.brand.accent))
+            path = render_template(
+                name,
+                (W, H),
+                ctx.work / f"template{i}.jpg",
+                seed=i,
+                brand=(opts.brand.primary, opts.brand.accent),
+            )
             kind = "image"
         if kind == "image":
             image_clip(ctx, path, length, sc.motion, (W, H), clip)
@@ -209,7 +335,9 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
 
     # 3. captions
     ctx.progress(72, "Preparing captions")
-    cues, overlays = build_cues(scenes, starts, durs, sentences, voice_durs, opts, words)
+    cues, overlays = build_cues(
+        scenes, starts, durs, sentences, voice_durs, opts, words
+    )
     if upload_voice is not None:
         pass  # narration timing is approximate for uploaded audio (proportional by scene)
     fs = caption_font_size(opts)
@@ -218,10 +346,21 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     ass_needed = bool(burn_cues or overlays or opts.brand.watermark_text)
     if ass_needed:
         (ctx.work / "captions.ass").write_text(
-            cap.to_ass(burn_cues, (W, H), font=s.caption_font, font_size=fs, style=co.style, position=co.position,
-                       color=co.color, outline_color=co.outline_color, highlight_color=co.highlight_color,
-                       watermark=opts.brand.watermark_text, watermark_pos=opts.brand.position, overlays=overlays,
-                       animation=co.animation),
+            cap.to_ass(
+                burn_cues,
+                (W, H),
+                font=s.caption_font,
+                font_size=fs,
+                style=co.style,
+                position=co.position,
+                color=co.color,
+                outline_color=co.outline_color,
+                highlight_color=co.highlight_color,
+                watermark=opts.brand.watermark_text,
+                watermark_pos=opts.brand.position,
+                overlays=overlays,
+                animation=co.animation,
+            ),
             encoding="utf-8",
         )
 
@@ -241,7 +380,9 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             acc_len += L
         else:
             off = acc_len - T
-            fc.append(f"[{acc}][v{k}]xfade=transition={trans[k]}:duration={T:.3f}:offset={off:.3f}[j{k}]")
+            fc.append(
+                f"[{acc}][v{k}]xfade=transition={trans[k]}:duration={T:.3f}:offset={off:.3f}[j{k}]"
+            )
             acc_len = off + L
         acc = f"j{k}"
     vlast = acc
@@ -257,7 +398,12 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
         inputs += ["-i", logo]
         lw = int(min(W, H) * 0.18)
         m = int(min(W, H) * 0.04)
-        pos = {"top-left": (f"{m}", f"{m}"), "top-right": (f"W-w-{m}", f"{m}"), "bottom-left": (f"{m}", f"H-h-{m}"), "bottom-right": (f"W-w-{m}", f"H-h-{m}")}[opts.brand.position]
+        pos = {
+            "top-left": (f"{m}", f"{m}"),
+            "top-right": (f"W-w-{m}", f"{m}"),
+            "bottom-left": (f"{m}", f"H-h-{m}"),
+            "bottom-right": (f"W-w-{m}", f"H-h-{m}"),
+        }[opts.brand.position]
         fc.append(f"[{idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa=0.85[logo]")
         fc.append(f"[{vlast}][logo]overlay={pos[0]}:{pos[1]}:format=auto[vlogo]")
         vlast = "vlogo"
@@ -265,21 +411,27 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     fc.append(f"[{vlast}]fps={FPS},format=yuv420p[vout]")
 
     voice_label = None
-    if opts.voice.provider == "edge" and any(voice_files):
+    if opts.voice.provider in ("edge", "voxcpm") and any(voice_files):
         parts = []
         for i in range(n):
             if voice_files[i]:
                 inputs += ["-i", voice_files[i].name]  # type: ignore[union-attr]
-                fc.append(f"[{idx}:a]{AUDIO_NORM},apad,atrim=0:{durs[i]:.3f},asetpts=N/SR/TB[a{i}]")
+                fc.append(
+                    f"[{idx}:a]{AUDIO_NORM},apad,atrim=0:{durs[i]:.3f},asetpts=N/SR/TB[a{i}]"
+                )
                 idx += 1
             else:
-                fc.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{durs[i]:.3f},aformat=sample_fmts=fltp[a{i}]")
+                fc.append(
+                    f"anullsrc=r=48000:cl=stereo,atrim=0:{durs[i]:.3f},aformat=sample_fmts=fltp[a{i}]"
+                )
             parts.append(f"[a{i}]")
         fc.append(f"{''.join(parts)}concat=n={n}:v=0:a=1[voice]")
         voice_label = "voice"
     elif upload_voice is not None:
         inputs += ["-i", upload_voice]
-        fc.append(f"[{idx}:a]{AUDIO_NORM},apad,atrim=0:{total:.3f},asetpts=N/SR/TB[voice]")
+        fc.append(
+            f"[{idx}:a]{AUDIO_NORM},apad,atrim=0:{total:.3f},asetpts=N/SR/TB[voice]"
+        )
         idx += 1
         voice_label = "voice"
     alast = voice_label
@@ -298,7 +450,9 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
         if voice_label:
             if mo.ducking:
                 fc.append("[voice]asplit=2[vmix][vsc]")
-                fc.append("[music][vsc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=400[duck]")
+                fc.append(
+                    "[music][vsc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=400[duck]"
+                )
                 fc.append("[vmix][duck]amix=inputs=2:duration=first:normalize=0[mix]")
             else:
                 fc.append("[voice][music]amix=inputs=2:duration=first:normalize=0[mix]")
@@ -311,7 +465,15 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     out_name = "reel.mp4"
     args = [*inputs, "-filter_complex", ";".join(fc), "-map", "[vout]"]
     args += ["-map", "[aout]", *audio_encode_args()] if alast else ["-an"]
-    args += ["-t", f"{total:.3f}", *video_encode_args(crf=EXPORT_CRF[opts.export] if opts.quality == "final" else 24), *mp4_args(), str(ctx.out / out_name)]
+    args += [
+        "-t",
+        f"{total:.3f}",
+        *video_encode_args(
+            crf=EXPORT_CRF[opts.export] if opts.quality == "final" else 24
+        ),
+        *mp4_args(),
+        str(ctx.out / out_name),
+    ]
     ctx.progress(75, "Encoding final video")
     ctx.ffmpeg(args, expected=total, lo=75, hi=97, message="Encoding final video")
 
@@ -324,31 +486,85 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     if script_text:
         (ctx.out / "script.txt").write_text(script_text, encoding="utf-8")
         outputs.append("script.txt")
-    (ctx.out / "storyboard.json").write_text(json.dumps(sb.model_dump(), ensure_ascii=False, indent=2), encoding="utf-8")
+    (ctx.out / "storyboard.json").write_text(
+        json.dumps(sb.model_dump(), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     outputs.append("storyboard.json")
     verify = verify_output(ctx.out / out_name, (W, H), total, expect_audio=bool(alast))
-    timeline = [{"id": sc.id, "start": round(starts[i], 3), "duration": round(durs[i], 3), "transition": trans[i]} for i, sc in enumerate(scenes)]
-    assets_used = sorted({sc.asset_id for sc in scenes if sc.asset_id} | {x for x in (opts.voice.audio_asset_id if opts.voice.provider == "upload" else None, mo.asset_id, opts.brand.logo_asset_id) if x})
+    timeline = [
+        {
+            "id": sc.id,
+            "start": round(starts[i], 3),
+            "duration": round(durs[i], 3),
+            "transition": trans[i],
+        }
+        for i, sc in enumerate(scenes)
+    ]
+    assets_used = sorted(
+        {sc.asset_id for sc in scenes if sc.asset_id}
+        | {
+            x
+            for x in (
+                opts.voice.audio_asset_id if opts.voice.provider == "upload" else None,
+                mo.asset_id,
+                opts.brand.logo_asset_id,
+            )
+            if x
+        }
+    )
     licenses = []
     for aid in assets_used:
         a = ctx.assets.get(aid)
         if a:
-            licenses.append({"asset_id": aid, "name": a["original_name"], "source": a["source"], "license": a["license"],
-                             "attribution": a.get("attribution", ""), "origin": a.get("origin", "")})
+            licenses.append(
+                {
+                    "asset_id": aid,
+                    "name": a["original_name"],
+                    "source": a["source"],
+                    "license": a["license"],
+                    "attribution": a.get("attribution", ""),
+                    "origin": a.get("origin", ""),
+                }
+            )
     meta = {
-        "title": req.title or sb.title, "lang": sb.lang, "mode": req.mode, "aspect": opts.aspect, "quality": opts.quality,
-        "duration": verify["duration"], "providers": providers_used, "visuals": _visual_labels(scenes, ctx),
-        "assets": licenses, "caption_timing": _timing_label(opts, sentences, scenes, words),
-        "scheduled_for": req.scheduled_for, "notes": req.notes,
+        "title": req.title or sb.title,
+        "lang": sb.lang,
+        "mode": req.mode,
+        "aspect": opts.aspect,
+        "quality": opts.quality,
+        "duration": verify["duration"],
+        "providers": providers_used,
+        "visuals": _visual_labels(scenes, ctx),
+        "assets": licenses,
+        "caption_timing": _timing_label(opts, sentences, scenes, words),
+        "scheduled_for": req.scheduled_for,
+        "notes": req.notes,
     }
-    (ctx.out / "metadata.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    if voice_info:
+        meta["voice"] = voice_info  # AI-generated voice: label it where you publish
+    if voice_notes:
+        meta["voice_notes"] = voice_notes
+    (ctx.out / "metadata.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     outputs.append("metadata.json")
     credits = [x["attribution"] for x in licenses if x.get("attribution")]
     if credits:
-        lines = ["Media credits for this video (include where the platform allows):", "", *credits, ""]
+        lines = [
+            "Media credits for this video (include where the platform allows):",
+            "",
+            *credits,
+            "",
+        ]
         (ctx.out / "CREDITS.txt").write_text("\n".join(lines), encoding="utf-8")
         outputs.append("CREDITS.txt")
-    return outputs, {"verify": verify, "timeline": timeline, "metadata": meta, "cues": [{"start": c.start, "end": c.end, "text": c.text} for c in cues]}
+    return outputs, {
+        "verify": verify,
+        "timeline": timeline,
+        "metadata": meta,
+        "notes": voice_notes,
+        "cues": [{"start": c.start, "end": c.end, "text": c.text} for c in cues],
+    }
 
 
 def visual_label(asset: dict | None, motion: str, template: str | None = None) -> str:
@@ -358,29 +574,47 @@ def visual_label(asset: dict | None, motion: str, template: str | None = None) -
     origin = (asset.get("origin") or "").split(":")[0]
     still = f"animated still: {motion}"
     if origin in ("pexels", "pixabay", "openverse"):
-        what = "stock video clip" if asset["kind"] == "video" else f"stock photo ({still})"
+        what = (
+            "stock video clip" if asset["kind"] == "video" else f"stock photo ({still})"
+        )
         return f"{what} from {origin.capitalize()}, {asset.get('license', '')}".strip()
     if origin == "comfyui":
         return f"AI-generated image via ComfyUI ({still}; motion is not generative)"
     if origin == "builtin":
         return "built-in generated asset"
-    return "uploaded video clip" if asset["kind"] == "video" else f"uploaded image ({still})"
+    return (
+        "uploaded video clip"
+        if asset["kind"] == "video"
+        else f"uploaded image ({still})"
+    )
 
 
 def _visual_labels(scenes: list[Scene], ctx: JobContext) -> list[str]:
     return [
-        visual_label(ctx.assets.get(sc.asset_id) if sc.asset_id else None, sc.motion, sc.template)
+        visual_label(
+            ctx.assets.get(sc.asset_id) if sc.asset_id else None, sc.motion, sc.template
+        )
         for sc in scenes
     ]
 
 
-def _timing_label(opts: RenderOptions, sentences: list[list], scenes: list[Scene], words: list[list] | None = None) -> str:
+def _timing_label(
+    opts: RenderOptions,
+    sentences: list[list],
+    scenes: list[Scene],
+    words: list[list] | None = None,
+) -> str:
     if any(sc.caption_cues for sc in scenes):
         return "manual cues"
-    if opts.voice.provider == "edge" and words and any(words):
+    spoken = opts.voice.provider in ("edge", "voxcpm")
+    if spoken and words and any(words):  # Edge TTS, also after a VoxCPM2 -> Edge fallback
         return "Edge TTS word/phrase boundaries (cues and karaoke follow the voice)"
+    if opts.voice.provider == "voxcpm" and any(sentences):
+        return "per-sentence VoxCPM2 audio lengths (chunks within a sentence are proportional)"
     if opts.voice.provider == "edge" and any(sentences):
-        return "Edge TTS sentence boundaries (chunks within a sentence are proportional)"
+        return (
+            "Edge TTS sentence boundaries (chunks within a sentence are proportional)"
+        )
     if opts.voice.provider == "edge":
         return "per-scene narration duration (proportional)"
     return "approximate (proportional to text length per scene)"
@@ -399,7 +633,13 @@ def filter_escape(value: str) -> str:
     return f"'{v}'"
 
 
-def verify_output(path: Path, size: tuple[int, int], expected: float, expect_audio: bool, tolerance: float = 0.25) -> dict:
+def verify_output(
+    path: Path,
+    size: tuple[int, int],
+    expected: float,
+    expect_audio: bool,
+    tolerance: float = 0.25,
+) -> dict:
     info = media_info(path)
     problems = []
     if (info.width, info.height) != size:
@@ -414,5 +654,12 @@ def verify_output(path: Path, size: tuple[int, int], expected: float, expect_aud
         problems.append(f"duration {info.duration:.2f}s != expected {expected:.2f}s")
     if problems:
         raise RuntimeError("Output verification failed: " + "; ".join(problems))
-    return {"width": info.width, "height": info.height, "duration": round(info.duration, 3), "vcodec": info.vcodec,
-            "acodec": info.acodec, "has_audio": info.has_audio, "expected_duration": round(expected, 3)}
+    return {
+        "width": info.width,
+        "height": info.height,
+        "duration": round(info.duration, 3),
+        "vcodec": info.vcodec,
+        "acodec": info.acodec,
+        "has_audio": info.has_audio,
+        "expected_duration": round(expected, 3),
+    }

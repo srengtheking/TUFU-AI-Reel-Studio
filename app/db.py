@@ -67,6 +67,28 @@ MIGRATIONS: list[str] = [
     ALTER TABLE assets ADD COLUMN tags TEXT NOT NULL DEFAULT '';
     CREATE INDEX IF NOT EXISTS idx_assets_origin ON assets(origin);
     """,
+    # v4: reusable voice presets (Edge voice, VoxCPM2 voice design / emotion / authorised cloning)
+    """
+    CREATE TABLE IF NOT EXISTS voice_presets (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        engine TEXT NOT NULL,              -- edge | voxcpm
+        lang TEXT NOT NULL DEFAULT 'any',  -- en | km | any
+        edge_voice TEXT NOT NULL DEFAULT '',
+        rate INTEGER NOT NULL DEFAULT 0,
+        design TEXT NOT NULL DEFAULT '',   -- VoxCPM voice description, e.g. "warm young female voice"
+        emotion TEXT NOT NULL DEFAULT '',
+        ref_asset_id TEXT,                 -- reference audio for cloning (library asset)
+        ref_text TEXT NOT NULL DEFAULT '', -- exact transcript of the reference (optional, better similarity)
+        consent TEXT NOT NULL DEFAULT '',  -- consent statement recorded for a cloned voice
+        consent_at REAL,
+        cfg REAL NOT NULL DEFAULT 2.0,
+        steps INTEGER NOT NULL DEFAULT 10,
+        seed INTEGER,
+        created_at REAL NOT NULL,
+        FOREIGN KEY (ref_asset_id) REFERENCES assets(id) ON DELETE RESTRICT
+    );
+    """,
 ]
 
 

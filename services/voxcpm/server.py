@@ -1,0 +1,275 @@
+"""TUFU VoxCPM2 service: the official OpenBMB `voxcpm` package behind a tiny HTTP API.
+
+* Lazy loading: the 2B model is loaded on the first /synthesize (or /load), not at startup.
+* Memory: idle unload after VOXCPM_IDLE_UNLOAD seconds (default 600) frees the RAM; /unload on demand.
+* One inference at a time (a lock); concurrent requests wait up to VOXCPM_QUEUE_WAIT seconds.
+* No automatic model download unless VOXCPM_ALLOW_DOWNLOAD=true (the model is ~5 GB).
+
+Endpoints: GET /health, POST /load, POST /synthesize (JSON -> audio/wav), POST /unload.
+"""
+
+from __future__ import annotations
+
+import base64
+import gc
+import io
+import os
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+MODEL_DIR = Path(os.getenv("VOXCPM_MODEL_DIR", "/data/models/VoxCPM2"))
+HF_ID = os.getenv("VOXCPM_HF_ID", "openbmb/VoxCPM2")
+ALLOW_DOWNLOAD = os.getenv("VOXCPM_ALLOW_DOWNLOAD", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+IDLE_UNLOAD = float(os.getenv("VOXCPM_IDLE_UNLOAD", "600"))
+QUEUE_WAIT = float(os.getenv("VOXCPM_QUEUE_WAIT", "1800"))
+THREADS = int(os.getenv("VOXCPM_THREADS", "0") or 0) or (os.cpu_count() or 2)
+DEVICE = os.getenv("VOXCPM_DEVICE", "cpu")
+DENOISER = os.getenv("VOXCPM_DENOISER", "false").lower() in ("1", "true", "yes")
+
+app = FastAPI(title="TUFU VoxCPM2 service")
+_lock = threading.Lock()  # one inference / load at a time
+_state: dict = {
+    "model": None,
+    "loaded_at": None,
+    "last_used": 0.0,
+    "load_s": None,
+    "busy": False,
+    "error": None,
+}
+
+
+def _rss_mb() -> float:
+    try:
+        import psutil
+
+        return round(psutil.Process().memory_info().rss / 1e6, 1)
+    except Exception:  # noqa: BLE001
+        return -1.0
+
+
+def _model_present() -> bool:
+    return (MODEL_DIR / "config.json").exists() and any(MODEL_DIR.glob("*.safetensors"))
+
+
+def _versions() -> dict:
+    out = {}
+    try:
+        import torch
+
+        out["torch"] = torch.__version__
+        out["threads"] = torch.get_num_threads()
+        out["xpu"] = bool(getattr(torch, "xpu", None) and torch.xpu.is_available())
+    except Exception as e:  # noqa: BLE001
+        out["torch_error"] = str(e)[:120]
+    try:
+        from importlib.metadata import version
+
+        out["voxcpm"] = version("voxcpm")
+    except Exception:  # noqa: BLE001
+        out["voxcpm"] = None
+    return out
+
+
+def _load():  # type: ignore[no-untyped-def]
+    if _state["model"] is not None:
+        return _state["model"]
+    import torch
+    from voxcpm import VoxCPM
+
+    if THREADS:
+        torch.set_num_threads(THREADS)
+    if _model_present():
+        src = str(MODEL_DIR)
+    elif ALLOW_DOWNLOAD:
+        from huggingface_hub import snapshot_download
+
+        src = snapshot_download(HF_ID, local_dir=str(MODEL_DIR))
+    else:
+        raise HTTPException(
+            503,
+            f"VoxCPM2 model not found in {MODEL_DIR} and VOXCPM_ALLOW_DOWNLOAD is false (~5 GB download needs approval)",
+        )
+    t = time.time()
+    # voxcpm 2.0.x: torch.compile "optimize" is CUDA-only; CPU keeps the checkpoint dtype (bf16, ~5 GB RAM)
+    _state["model"] = VoxCPM.from_pretrained(
+        src, load_denoiser=DENOISER, optimize=DEVICE == "cuda", device=DEVICE
+    )
+    _state["load_s"] = round(time.time() - t, 1)
+    _state["loaded_at"] = time.time()
+    return _state["model"]
+
+
+def _unload() -> None:
+    _state["model"] = None
+    _state["loaded_at"] = None
+    gc.collect()
+
+
+def _idle_watch() -> None:
+    while True:
+        time.sleep(15)
+        if IDLE_UNLOAD > 0 and _state["model"] is not None and not _state["busy"]:
+            if time.time() - _state["last_used"] > IDLE_UNLOAD and _lock.acquire(
+                blocking=False
+            ):
+                try:
+                    _unload()
+                finally:
+                    _lock.release()
+
+
+threading.Thread(target=_idle_watch, daemon=True).start()
+
+
+class SynthRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    cfg_value: float = Field(default=2.0, ge=0.5, le=5.0)
+    inference_timesteps: int = Field(default=10, ge=2, le=50)
+    seed: int | None = None
+    reference_wav_b64: str | None = None  # controllable cloning (timbre)
+    prompt_wav_b64: str | None = (
+        None  # "ultimate" cloning: continuation from this clip ...
+    )
+    prompt_text: str | None = None  # ... with its exact transcript
+    normalize: bool = False
+    denoise: bool = False
+
+
+@app.get("/health")
+def health() -> dict:
+    return {
+        "ok": True,
+        "model": HF_ID,
+        "model_dir": str(MODEL_DIR),
+        "model_present": _model_present(),
+        "loaded": _state["model"] is not None,
+        "busy": _state["busy"],
+        "load_s": _state["load_s"],
+        "idle_unload_s": IDLE_UNLOAD,
+        "rss_mb": _rss_mb(),
+        "device": DEVICE,
+        "allow_download": ALLOW_DOWNLOAD,
+        "last_error": _state["error"],
+        **_versions(),
+    }
+
+
+@app.post("/load")
+def load() -> dict:
+    if not _lock.acquire(timeout=QUEUE_WAIT):
+        raise HTTPException(429, "VoxCPM2 is busy")
+    try:
+        _load()
+        _state["last_used"] = time.time()
+        return {"loaded": True, "load_s": _state["load_s"], "rss_mb": _rss_mb()}
+    finally:
+        _lock.release()
+
+
+@app.post("/unload")
+def unload() -> dict:
+    if not _lock.acquire(timeout=60):
+        raise HTTPException(429, "VoxCPM2 is busy")
+    try:
+        _unload()
+        return {"loaded": False, "rss_mb": _rss_mb()}
+    finally:
+        _lock.release()
+
+
+def _tmp_wav(b64: str | None, tmpdir: str, name: str) -> str | None:
+    if not b64:
+        return None
+    p = Path(tmpdir) / name
+    p.write_bytes(base64.b64decode(b64))
+    return str(p)
+
+
+@app.post("/synthesize")
+def synthesize(req: SynthRequest) -> Response:
+    import numpy as np
+    import soundfile as sf
+
+    if not _lock.acquire(timeout=QUEUE_WAIT):
+        raise HTTPException(429, "VoxCPM2 is busy with another request")
+    _state["busy"] = True
+    try:
+        was_loaded = _state["model"] is not None
+        model = _load()
+        with tempfile.TemporaryDirectory() as td:
+            kwargs: dict = {
+                "text": req.text,
+                "cfg_value": req.cfg_value,
+                "inference_timesteps": req.inference_timesteps,
+                "normalize": req.normalize,
+                "denoise": req.denoise and DENOISER,
+            }
+            ref = _tmp_wav(req.reference_wav_b64, td, "ref.wav")
+            prompt = _tmp_wav(req.prompt_wav_b64, td, "prompt.wav")
+            if ref:
+                kwargs["reference_wav_path"] = ref
+            if prompt and req.prompt_text:
+                kwargs["prompt_wav_path"] = prompt
+                kwargs["prompt_text"] = req.prompt_text
+            if (
+                req.seed is not None
+            ):  # generate() has no seed argument; seed torch's global RNG
+                import torch
+
+                torch.manual_seed(req.seed)
+            t = time.time()
+            wav = model.generate(**kwargs)
+            gen_s = time.time() - t
+        sr = int(model.tts_model.sample_rate)
+        wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+        buf = io.BytesIO()
+        sf.write(buf, wav, sr, format="WAV", subtype="PCM_16")
+        _state["error"] = None
+        audio_s = len(wav) / sr
+        return Response(
+            buf.getvalue(),
+            media_type="audio/wav",
+            headers={
+                "X-Gen-Seconds": f"{gen_s:.2f}",
+                "X-Audio-Seconds": f"{audio_s:.2f}",
+                "X-RTF": f"{gen_s / max(audio_s, 1e-6):.2f}",
+                "X-RSS-MB": f"{_rss_mb():.0f}",
+                "X-Load-Seconds": f"{0 if was_loaded else (_state['load_s'] or 0):.1f}",
+                "X-Sample-Rate": str(sr),
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 - report model errors to the caller
+        _state["error"] = f"{type(e).__name__}: {str(e)[:300]}"
+        raise HTTPException(500, _state["error"]) from e
+    finally:
+        _state["busy"] = False
+        _state["last_used"] = time.time()
+        _lock.release()
+
+
+if (
+    __name__ == "__main__"
+):  # python server.py download  -> fetch the weights into VOXCPM_MODEL_DIR (explicit, opt-in)
+    import sys
+
+    if sys.argv[1:] == ["download"]:
+        from huggingface_hub import snapshot_download
+
+        MODEL_DIR.mkdir(parents=True, exist_ok=True)
+        print("downloading", HF_ID, "->", MODEL_DIR, flush=True)
+        snapshot_download(HF_ID, local_dir=str(MODEL_DIR))
+        print("done; model present:", _model_present())
+    else:
+        print("usage: python server.py download")

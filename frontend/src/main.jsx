@@ -1,4 +1,4 @@
-import { FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
+import { FiMic, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,6 +17,7 @@ import {
   MediaLibrary,
   SystemStatus,
 } from "./pages/Manage.jsx";
+import Voices from "./pages/Voices.jsx";
 
 function useHashRoute() {
   const get = () =>
@@ -70,6 +71,7 @@ const NAV = [
   ["media", "nav_media", FiImage],
   ["batch", "nav_batch", FiLayers],
   ["calendar", "nav_calendar", FiCalendar],
+  ["voices", "nav_voices", FiMic],
   ["brand", "nav_brand", FiDroplet],
   ["system", "nav_system", FiSettings],
 ];
@@ -107,6 +109,9 @@ function Shell() {
       break;
     case "calendar":
       page = <Calendar />;
+      break;
+    case "voices":
+      page = <Voices />;
       break;
     case "brand":
       page = <BrandKit />;

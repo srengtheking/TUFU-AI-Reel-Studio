@@ -116,6 +116,19 @@ def transcribe(
     progress: Callable[[float], None] | None = None,
     check: Callable[[], None] | None = None,
 ) -> dict:
+    from ..heavy import heavy
+
+    with heavy(settings, "Whisper transcription", check=check):
+        return _transcribe(settings, audio, lang, progress, check)
+
+
+def _transcribe(
+    settings: Settings,
+    audio: Path,
+    lang: str | None,
+    progress: Callable[[float], None] | None = None,
+    check: Callable[[], None] | None = None,
+) -> dict:
     st = status(settings)
     if not st.get("ready"):
         raise ProviderError(

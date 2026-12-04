@@ -66,20 +66,11 @@ def generate_json(
         "format": schema,
         "options": {"temperature": temperature, **(extra_options or {})},
     }
+    from ..heavy import heavy
+
     try:
-        for attempt in range(2):
-            r = httpx.post(
-                settings.ollama_url + "/api/chat",
-                json=body,
-                timeout=settings.ollama_timeout,
-            )
-            # Ollama sometimes answers 500 mid-generation under a JSON grammar (sampling failure);
-            # one retry with a different temperature usually succeeds.
-            if r.status_code >= 500 and attempt == 0:
-                body["options"] = {**body["options"], "temperature": min(1.0, temperature + 0.15)}
-                continue
-            break
-        r.raise_for_status()
+        with heavy(settings, f"Ollama ({settings.ollama_model})"):
+            r = _chat(settings, body, temperature)
         content = r.json()["message"]["content"]
     except httpx.TimeoutException as e:
         raise ProviderError(
@@ -87,6 +78,36 @@ def generate_json(
         ) from e
     except (httpx.HTTPError, KeyError, ValueError) as e:
         raise ProviderError(f"Ollama request failed: {str(e)[:200]}") from e
+    return _parse(content)
+
+
+def _chat(settings: Settings, body: dict, temperature: float) -> httpx.Response:
+    for attempt in range(2):
+        r = httpx.post(settings.ollama_url + "/api/chat", json=body, timeout=settings.ollama_timeout)
+        # Ollama sometimes answers 500 mid-generation under a JSON grammar (sampling failure);
+        # one retry with a different temperature usually succeeds.
+        if r.status_code >= 500 and attempt == 0:
+            body["options"] = {**body["options"], "temperature": min(1.0, temperature + 0.15)}
+            continue
+        break
+    r.raise_for_status()
+    return r
+
+
+def unload_models(settings: Settings) -> list[str]:
+    """Ask Ollama to free the RAM of every loaded model (keep_alive=0). Best effort; returns names."""
+    try:
+        r = httpx.get(settings.ollama_url + "/api/ps", timeout=2.0)
+        r.raise_for_status()
+        names = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
+        for n in names:
+            httpx.post(settings.ollama_url + "/api/generate", json={"model": n, "keep_alive": 0}, timeout=30)
+        return names
+    except (httpx.HTTPError, ValueError):
+        return []
+
+
+def _parse(content: str) -> dict:
     try:
         return json.loads(content)
     except json.JSONDecodeError:

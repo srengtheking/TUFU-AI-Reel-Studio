@@ -325,11 +325,17 @@ class AssetRepo:
             return None
         with session(self.s) as c:
             row = c.execute(
-                "SELECT id FROM assets WHERE origin=? ORDER BY created_at DESC LIMIT 1", (origin,)
+                "SELECT id FROM assets WHERE origin=? ORDER BY created_at DESC LIMIT 1",
+                (origin,),
             ).fetchone()
         return self.get(row["id"]) if row else None
 
-    def search(self, words: list[str], kinds: tuple[str, ...] = ("image", "video"), limit: int = 20) -> list[dict]:
+    def search(
+        self,
+        words: list[str],
+        kinds: tuple[str, ...] = ("image", "video"),
+        limit: int = 20,
+    ) -> list[dict]:
         """Library assets whose name or tags contain any of ``words`` (case-insensitive), best match first."""
         words = [w.lower() for w in words if len(w) >= 3][:8]
         if not words:
@@ -364,3 +370,77 @@ class AssetRepo:
     def delete(self, aid: str) -> bool:
         with session(self.s) as c:
             return c.execute("DELETE FROM assets WHERE id=?", (aid,)).rowcount == 1
+
+
+class VoicePresetRepo:
+    FIELDS = (
+        "name",
+        "engine",
+        "lang",
+        "edge_voice",
+        "rate",
+        "design",
+        "emotion",
+        "ref_asset_id",
+        "ref_text",
+        "consent",
+        "consent_at",
+        "cfg",
+        "steps",
+        "seed",
+    )
+
+    def __init__(self, settings: Settings):
+        self.s = settings
+
+    def add(self, preset: dict) -> dict:
+        row = {
+            "id": uuid.uuid4().hex,
+            **{k: preset[k] for k in self.FIELDS if k in preset},
+            "created_at": time.time(),
+        }
+        with session(self.s) as c:
+            c.execute(
+                f"INSERT INTO voice_presets ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                list(row.values()),
+            )
+        return self.get(row["id"])  # type: ignore[return-value]
+
+    def get(self, pid: str) -> dict | None:
+        with session(self.s) as c:
+            row = c.execute("SELECT * FROM voice_presets WHERE id=?", (pid,)).fetchone()
+        return dict(row) if row else None
+
+    def list(self) -> list[dict]:
+        with session(self.s) as c:
+            return [
+                dict(r)
+                for r in c.execute(
+                    "SELECT * FROM voice_presets ORDER BY created_at DESC"
+                )
+            ]
+
+    def update(self, pid: str, changes: dict) -> dict | None:
+        changes = {k: v for k, v in changes.items() if k in self.FIELDS}
+        if changes:
+            with session(self.s) as c:
+                c.execute(
+                    f"UPDATE voice_presets SET {', '.join(f'{k}=?' for k in changes)} WHERE id=?",
+                    [*changes.values(), pid],
+                )
+        return self.get(pid)
+
+    def delete(self, pid: str) -> bool:
+        with session(self.s) as c:
+            return (
+                c.execute("DELETE FROM voice_presets WHERE id=?", (pid,)).rowcount > 0
+            )
+
+    def using_asset(self, aid: str) -> list[dict]:
+        with session(self.s) as c:
+            return [
+                dict(r)
+                for r in c.execute(
+                    "SELECT * FROM voice_presets WHERE ref_asset_id=?", (aid,)
+                )
+            ]

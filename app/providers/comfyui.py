@@ -155,6 +155,26 @@ def generate(
     check: Callable[[], None] | None = None,
 ) -> tuple[Path, dict]:
     """Generate one image; returns (path, info). Cached by workflow + parameters."""
+    from ..heavy import heavy
+
+    with heavy(settings, "ComfyUI image generation", check=check):
+        return _generate(settings, prompt, out_dir, size=size, seed=seed, steps=steps, cfg=cfg,
+                         negative=negative, progress=progress, check=check)
+
+
+def _generate(
+    settings: Settings,
+    prompt: str,
+    out_dir: Path,
+    *,
+    size: tuple[int, int],
+    seed: int | None,
+    steps: int,
+    cfg: float,
+    negative: str,
+    progress: Callable[[float], None] | None,
+    check: Callable[[], None] | None,
+) -> tuple[Path, dict]:
     st = status(settings)
     if not st.get("ready"):
         raise ProviderError(

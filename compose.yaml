@@ -13,6 +13,8 @@ x-studio: &studio
     DATA_DIR: /data
     OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
     OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    # optional VoxCPM2 service (docker compose --profile voxcpm up -d); unreachable -> Edge TTS fallback
+    VOXCPM_URL: ${VOXCPM_URL-http://voxcpm:8100}
   volumes:
     - ./data:/data
   restart: unless-stopped
@@ -47,6 +49,31 @@ services:
       - ollama:/root/.ollama
     restart: unless-stopped
     mem_limit: ${OLLAMA_MEM_LIMIT:-6g}
+
+  # Optional local VoxCPM2 TTS (OpenBMB, Apache-2.0). Not started unless: docker compose --profile voxcpm up -d
+  # Weights (~5 GB) are NOT downloaded automatically: see README "VoxCPM2".
+  voxcpm:
+    profiles: ["voxcpm"]
+    build: services/voxcpm
+    image: tufu-voxcpm:local
+    environment:
+      VOXCPM_MODEL_DIR: /data/models/VoxCPM2
+      VOXCPM_ALLOW_DOWNLOAD: ${VOXCPM_ALLOW_DOWNLOAD:-false}
+      VOXCPM_IDLE_UNLOAD: ${VOXCPM_IDLE_UNLOAD:-600}
+      VOXCPM_THREADS: ${VOXCPM_THREADS:-0}
+      HF_HOME: /data/models/hf-cache
+    volumes:
+      - ./data:/data
+    expose:
+      - "8100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    mem_limit: ${VOXCPM_MEM_LIMIT:-7g}
+    cpus: ${VOXCPM_CPUS:-4}
 
 volumes:
   ollama:

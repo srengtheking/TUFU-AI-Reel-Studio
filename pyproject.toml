@@ -13,6 +13,11 @@ extend-exclude = ["frontend", "data", ".venv"]
 select = ["E", "F", "W", "B", "UP"]
 ignore = ["E501", "B905", "B008", "UP035"]
 
+[tool.ruff.lint.per-file-ignores]
+# ASS override tags contain literal braces; %-formatting keeps them readable
+"app/media/captions.py" = ["UP031"]
+"app/providers/voxcpm.py" = ["UP031"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [

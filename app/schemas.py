@@ -107,10 +107,17 @@ class Storyboard(BaseModel):
 
 
 class VoiceOptions(BaseModel):
-    provider: Literal["edge", "upload", "none"] = "edge"
+    provider: Literal["edge", "voxcpm", "upload", "none"] = "edge"
     voice: str = Field(default="", max_length=80)
-    rate: int = Field(default=0, ge=-50, le=50)  # percent
+    rate: int = Field(default=0, ge=-50, le=50)  # percent (Edge TTS)
     audio_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    # VoxCPM2: a saved preset, or an ad-hoc voice description + emotion
+    preset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    design: str = Field(default="", max_length=300)
+    emotion: str = Field(default="", max_length=40)
+    fallback: bool = (
+        True  # VoxCPM2 unavailable/failing -> Edge TTS for the whole video (noted in metadata)
+    )
 
 
 class MusicOptions(BaseModel):
@@ -314,6 +321,59 @@ class TTSPreviewRequest(BaseModel):
     lang: Lang = "en"
     voice: str = Field(default="", max_length=80)
     rate: int = Field(default=0, ge=-50, le=50)
+    provider: Literal["edge", "voxcpm"] = "edge"
+    preset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    design: str = Field(default="", max_length=300)
+    emotion: str = Field(default="", max_length=40)
+
+
+CONSENT_MIN = 20
+
+
+class VoicePresetIn(BaseModel):
+    """A reusable voice. Cloning (ref_asset_id) is only allowed with an explicit consent statement."""
+
+    name: str = Field(min_length=1, max_length=80)
+    engine: Literal["edge", "voxcpm"] = "voxcpm"
+    lang: Literal["en", "km", "any"] = "any"
+    edge_voice: str = Field(default="", max_length=80)
+    rate: int = Field(default=0, ge=-50, le=50)
+    design: str = Field(default="", max_length=300)
+    emotion: str = Field(default="", max_length=40)
+    ref_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    ref_text: str = Field(default="", max_length=2000)
+    consent: bool = (
+        False  # "I am this speaker, or the speaker gave me permission to clone this voice"
+    )
+    consent_statement: str = Field(default="", max_length=500)
+    cfg: float = Field(default=2.0, ge=0.5, le=5.0)
+    steps: int = Field(default=10, ge=4, le=50)
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+
+    @model_validator(mode="after")
+    def _clone_needs_consent(self) -> VoicePresetIn:
+        if self.ref_asset_id:
+            if self.engine != "voxcpm":
+                raise ValueError("Voice cloning needs the VoxCPM2 engine")
+            if not self.consent or len(self.consent_statement.strip()) < CONSENT_MIN:
+                raise ValueError(
+                    "Cloning a voice needs consent: tick the confirmation and describe who gave permission "
+                    f"(at least {CONSENT_MIN} characters, e.g. 'My own voice, recorded 2026-12-04')."
+                )
+        return self
+
+
+class VoicePresetPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    lang: Literal["en", "km", "any"] | None = None
+    edge_voice: str | None = Field(default=None, max_length=80)
+    rate: int | None = Field(default=None, ge=-50, le=50)
+    design: str | None = Field(default=None, max_length=300)
+    emotion: str | None = Field(default=None, max_length=40)
+    ref_text: str | None = Field(default=None, max_length=2000)
+    cfg: float | None = Field(default=None, ge=0.5, le=5.0)
+    steps: int | None = Field(default=None, ge=4, le=50)
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
 
 
 class JobMetaUpdate(BaseModel):

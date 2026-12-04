@@ -30,8 +30,19 @@ class Settings:
     data_dir: Path
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:3b"
-    ollama_model_km: str = "gemma3:4b"  # used for Khmer scripts when installed (benchmarked 2026-12-04)
-    ollama_km_constrained: bool = True  # Khmer-only JSON pattern for narration (see script.py)
+    ollama_model_km: str = (
+        "gemma3:4b"  # used for Khmer scripts when installed (benchmarked 2026-12-04)
+    )
+    ollama_km_constrained: bool = (
+        True  # Khmer-only JSON pattern for narration (see script.py)
+    )
+    # VoxCPM2 (optional local TTS service, see services/voxcpm). Empty URL = disabled.
+    voxcpm_url: str = ""
+    voxcpm_timeout: int = 1200  # seconds per sentence request (CPU inference is slow)
+    voxcpm_cfg: float = 2.0
+    voxcpm_steps: int = 10
+    voxcpm_unload_ollama: bool = True  # free Ollama's RAM before VoxCPM loads
+    heavy_wait: int = 1800  # seconds a heavy AI call waits for another one to finish
     ollama_timeout: int = 240
     # Upload limits
     max_upload_mb: int = 500
@@ -55,14 +66,20 @@ class Settings:
     caption_font: str = "Noto Sans Khmer"
     fonts_dir: str = ""
     whisper_model: str = ""  # e.g. "base" / "small"; empty disables transcription
-    whisper_model_km: str = ""  # optional Khmer fine-tuned CTranslate2 model (folder or HF repo id)
-    whisper_km_chunk: int = 6  # seconds per decoding window for the Khmer model (see transcribe.py)
+    whisper_model_km: str = (
+        ""  # optional Khmer fine-tuned CTranslate2 model (folder or HF repo id)
+    )
+    whisper_km_chunk: int = (
+        6  # seconds per decoding window for the Khmer model (see transcribe.py)
+    )
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     whisper_allow_download: bool = False
     comfyui_url: str = ""
     comfyui_checkpoint: str = ""  # empty = first checkpoint reported by the server
-    comfyui_workflow: str = ""  # optional path to an API-format workflow JSON with {{placeholders}}
+    comfyui_workflow: str = (
+        ""  # optional path to an API-format workflow JSON with {{placeholders}}
+    )
     comfyui_timeout: int = 600
     # Stock media (optional, user-supplied free API keys)
     pexels_api_key: str = ""
@@ -114,7 +131,15 @@ def get_settings() -> Settings:
         ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
         ollama_model=os.getenv("OLLAMA_MODEL", "qwen2.5:3b"),
         ollama_model_km=os.getenv("OLLAMA_MODEL_KM", "gemma3:4b").strip(),
-        ollama_km_constrained=os.getenv("OLLAMA_KM_CONSTRAINED", "true").strip().lower() in ("1", "true", "yes"),
+        ollama_km_constrained=os.getenv("OLLAMA_KM_CONSTRAINED", "true").strip().lower()
+        in ("1", "true", "yes"),
+        voxcpm_url=os.getenv("VOXCPM_URL", "").strip().rstrip("/"),
+        voxcpm_timeout=int(os.getenv("VOXCPM_TIMEOUT", "1200") or 1200),
+        voxcpm_cfg=float(os.getenv("VOXCPM_CFG", "2.0") or 2.0),
+        voxcpm_steps=int(os.getenv("VOXCPM_STEPS", "10") or 10),
+        voxcpm_unload_ollama=os.getenv("VOXCPM_UNLOAD_OLLAMA", "true").strip().lower()
+        in ("1", "true", "yes"),
+        heavy_wait=int(os.getenv("HEAVY_WAIT", "1800") or 1800),
         ollama_timeout=_int("OLLAMA_TIMEOUT", 240),
         max_upload_mb=_int("MAX_UPLOAD_MB", 500),
         max_images=_int("MAX_IMAGES", 20),

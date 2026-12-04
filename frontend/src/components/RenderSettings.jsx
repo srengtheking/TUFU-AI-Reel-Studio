@@ -2,6 +2,7 @@ import { FiPlay } from "react-icons/fi";
 import { useEffect, useRef, useState } from "react";
 import { api, loadLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
+import { VoxStatus } from "../pages/Voices.jsx";
 import {
   AssetPicker,
   AssetThumb,
@@ -166,10 +167,14 @@ export function RenderSettings({
   const [busyTrack, setBusyTrack] = useState("");
   const [caps, setCaps] = useState(null);
   const [previewing, setPreviewing] = useState(false);
+  const [voicePresets, setVoicePresets] = useState([]);
   const audioRef = useRef(null);
   useEffect(() => {
     api("/api/capabilities")
       .then(setCaps)
+      .catch(() => {});
+    api("/api/voices/presets")
+      .then(setVoicePresets)
       .catch(() => {});
   }, []);
   const set = (group, k, v) =>
@@ -234,6 +239,10 @@ export function RenderSettings({
           lang,
           voice: options.voice.voice,
           rate: options.voice.rate,
+          provider: options.voice.provider === "voxcpm" ? "voxcpm" : "edge",
+          preset_id: options.voice.preset_id || null,
+          design: options.voice.design || "",
+          emotion: options.voice.emotion || "",
         },
       });
       const blob = await res.blob();
@@ -257,10 +266,72 @@ export function RenderSettings({
               aria-label={t("voice")}
               options={[
                 { value: "edge", label: t("voice_edge") },
+                { value: "voxcpm", label: t("voice_voxcpm") },
                 { value: "upload", label: t("voice_upload") },
                 { value: "none", label: t("voice_none") },
               ]}
             />
+            {(options.voice.provider === "edge" ||
+              options.voice.provider === "voxcpm") &&
+              voicePresets.some((p) => p.engine === options.voice.provider) && (
+                <Field label={t("saved_voice")}>
+                  <Select
+                    value={options.voice.preset_id || ""}
+                    onChange={(v) => set("voice", "preset_id", v || null)}
+                    options={[
+                      { value: "", label: "–" },
+                      ...voicePresets
+                        .filter((p) => p.engine === options.voice.provider)
+                        .map((p) => ({ value: p.id, label: p.name + (p.cloned ? " ⦿" : "") })),
+                    ]}
+                  />
+                </Field>
+              )}
+            {options.voice.provider === "voxcpm" && (
+              <>
+                <VoxStatus status={caps?.tts?.voxcpm} />
+                {!options.voice.preset_id && (
+                  <div className="grid-2">
+                    <Field label={t("voice_design")} hint={t("voice_design_hint")}>
+                      <input
+                        value={options.voice.design || ""}
+                        maxLength={300}
+                        placeholder="young woman, gentle and clear"
+                        onChange={(e) => set("voice", "design", e.target.value)}
+                      />
+                    </Field>
+                    <Field label={t("emotion")}>
+                      <Select
+                        value={options.voice.emotion || ""}
+                        onChange={(v) => set("voice", "emotion", v)}
+                        options={[
+                          { value: "", label: "–" },
+                          ...[].concat(caps?.tts?.voxcpm?.emotions || []).map((e) => ({
+                            value: e,
+                            label: t(`emo_${e}`),
+                          })),
+                        ]}
+                      />
+                    </Field>
+                  </div>
+                )}
+                <Toggle
+                  checked={options.voice.fallback !== false}
+                  onChange={(v) => set("voice", "fallback", v)}
+                  label={t("voice_fallback")}
+                />
+                <p className="muted small">{t("voxcpm_note")}</p>
+                <button
+                  type="button"
+                  className="ghost small"
+                  onClick={preview}
+                  disabled={previewing}
+                >
+                  <FiPlay aria-hidden="true" /> {previewing ? t("vox_generating") : t("preview_voice")}
+                </button>
+                <audio ref={audioRef} hidden />
+              </>
+            )}
             {options.voice.provider === "edge" && (
               <>
                 <div className="grid-2">

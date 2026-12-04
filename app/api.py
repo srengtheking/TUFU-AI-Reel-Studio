@@ -19,9 +19,9 @@ from . import music, presets
 from .config import VERSION, get_settings
 from .media import captions as cap
 from .media import ffmpeg
-from .providers import ProviderError, comfyui, ollama, script, stock, transcribe, tts
+from .providers import ProviderError, comfyui, ollama, script, stock, transcribe, tts, voxcpm
 from .providers.visual import TEMPLATE_INFO
-from .repository import AssetRepo, JobRepo
+from .repository import AssetRepo, JobRepo, VoicePresetRepo
 from .schemas import (
     AIImageRequest,
     AnalyzeRequest,
@@ -41,6 +41,8 @@ from .schemas import (
     StoryRenderRequest,
     TranscriptSegment,
     TTSPreviewRequest,
+    VoicePresetIn,
+    VoicePresetPatch,
     VoiceOptions,
 )
 from .validation import UploadError
@@ -155,9 +157,11 @@ def capabilities() -> dict:
             },
             "upload": {"enabled": True},
             "none": {"enabled": True},
+            "voxcpm": {**voxcpm.status(s, timeout=1.0), "emotions": list(voxcpm.EMOTIONS),
+                       "note": "VoxCPM2 (OpenBMB, Apache-2.0): local CPU voice design / emotion / authorised cloning. Slow on CPU."},
             "offline_khmer": {
                 "enabled": False,
-                "note": "No offline Khmer TTS model has been verified.",
+                "note": "No offline Khmer TTS verified yet (VoxCPM2 lists Khmer; see PROGRESS.md for test status).",
             },
         },
         "ollama": ollama.status(s),
@@ -249,6 +253,9 @@ def patch_asset(aid: str, body: AssetPatch) -> dict:
 @router.delete("/api/assets/{aid}")
 def delete_asset(aid: str) -> dict:
     s = S()
+    used = VoicePresetRepo(s).using_asset(aid)
+    if used:
+        raise HTTPException(409, f"This audio is the reference of voice preset '{used[0]['name']}'; delete the preset first")
     if not AssetRepo(s).delete(aid):
         raise HTTPException(404, "Asset not found")
     asset_svc.delete_asset_files(s, aid)
@@ -294,11 +301,70 @@ def make_storyboard(req: StoryboardRequest) -> dict:
 
 @router.post("/api/tts/preview")
 def tts_preview(req: TTSPreviewRequest) -> FileResponse:
+    from . import voices
+
+    s = S()
     try:
-        path = tts.preview(S(), req.text, req.lang, req.voice, req.rate)
+        spec = voices.resolve(s, provider=req.provider, lang=req.lang, voice=req.voice, rate=req.rate,
+                              preset_id=req.preset_id, design=req.design, emotion=req.emotion)
+        path = voices.preview(s, spec, req.text, req.lang)
     except ProviderError as e:
         raise _err(e) from e
-    return FileResponse(path, media_type="audio/mpeg")
+    return FileResponse(path, media_type="audio/wav" if path.suffix == ".wav" else "audio/mpeg")
+
+
+def _preset_out(p: dict) -> dict:
+    return {**p, "cloned": bool(p.get("ref_asset_id"))}
+
+
+@router.get("/api/voices/presets")
+def list_voice_presets() -> list[dict]:
+    return [_preset_out(p) for p in VoicePresetRepo(S()).list()]
+
+
+@router.post("/api/voices/presets", status_code=201)
+def create_voice_preset(req: VoicePresetIn) -> dict:
+    s = S()
+    data = req.model_dump(exclude={"consent", "consent_statement"})
+    if req.engine == "edge":
+        data["edge_voice"] = tts.valid_voice(req.edge_voice, "km" if req.lang == "km" else "en")
+    if req.ref_asset_id:
+        a = AssetRepo(s).get(req.ref_asset_id)
+        if not a or a["kind"] != "audio":
+            raise HTTPException(400, "The reference must be an audio file from your media library")
+        if float(a.get("duration") or 0) < 3:
+            raise HTTPException(400, "The reference audio is too short; use 5-30 seconds of clean speech")
+        data["consent"] = req.consent_statement.strip()
+        data["consent_at"] = time.time()
+    return _preset_out(VoicePresetRepo(s).add(data))
+
+
+@router.patch("/api/voices/presets/{pid}")
+def update_voice_preset(pid: str, req: VoicePresetPatch) -> dict:
+    repo = VoicePresetRepo(S())
+    if not repo.get(pid):
+        raise HTTPException(404, "Voice preset not found")
+    return _preset_out(repo.update(pid, req.model_dump(exclude_none=True)))  # type: ignore[arg-type]
+
+
+@router.delete("/api/voices/presets/{pid}")
+def delete_voice_preset(pid: str) -> dict:
+    if not VoicePresetRepo(S()).delete(pid):
+        raise HTTPException(404, "Voice preset not found")
+    return {"deleted": pid}
+
+
+@router.get("/api/voices/status")
+def voices_status() -> dict:
+    from .heavy import holder
+
+    s = S()
+    return {"voxcpm": voxcpm.status(s), "heavy_task": holder(s) or None}
+
+
+@router.post("/api/voices/voxcpm/unload")
+def voxcpm_unload() -> dict:
+    return {"unloaded": voxcpm.unload(S())}
 
 
 @router.post("/api/captions/parse")
@@ -403,20 +469,31 @@ def analyze(req: AnalyzeRequest) -> dict:
 @router.post("/api/stock/search")
 def stock_search(req: StockSearchRequest) -> dict:
     try:
-        items = stock.search(S(), req.provider, req.query, req.kind, req.orientation, per_page=18)
+        items = stock.search(
+            S(), req.provider, req.query, req.kind, req.orientation, per_page=18
+        )
     except ProviderError as e:
         raise _err(e) from e
-    return {"items": [i.to_dict() for i in items], "provider": req.provider, "query": req.query}
+    return {
+        "items": [i.to_dict() for i in items],
+        "provider": req.provider,
+        "query": req.query,
+    }
 
 
 @router.post("/api/stock/import", status_code=201)
 def stock_import(req: StockImportRequest) -> dict:
     """Download a search result into the library. Only items from a recent search are accepted
-    (the server's cached copy is used, so URLs and licence data cannot be supplied by the client)."""
+    (the server's cached copy is used, so URLs and licence data cannot be supplied by the client).
+    """
     it = req.item
-    item = stock.find_listed(S(), str(it.get("provider", "")), str(it.get("id", "")), str(it.get("kind", "")))
+    item = stock.find_listed(
+        S(), str(it.get("provider", "")), str(it.get("id", "")), str(it.get("kind", ""))
+    )
     if not item:
-        raise HTTPException(400, "Search for the item first; only recent search results can be imported")
+        raise HTTPException(
+            400, "Search for the item first; only recent search results can be imported"
+        )
     try:
         return stock.download(S(), item, tags=req.tags)
     except (ProviderError, UploadError) as e:
@@ -426,26 +503,53 @@ def stock_import(req: StockImportRequest) -> dict:
 @router.post("/api/visuals/auto", status_code=202)
 def visuals_auto(req: AutoVisualsRequest) -> dict:
     _check_assets([sc.asset_id for sc in req.storyboard.scenes])
-    return job_out(JobRepo(S()).create("visuals", req.model_dump(), title=f"Visuals: {req.storyboard.title or 'storyboard'}"))
+    return job_out(
+        JobRepo(S()).create(
+            "visuals",
+            req.model_dump(),
+            title=f"Visuals: {req.storyboard.title or 'storyboard'}",
+        )
+    )
 
 
 @router.post("/api/ai/image", status_code=202)
 def ai_image(req: AIImageRequest) -> dict:
     st = comfyui.status(S())
     if not st.get("ready"):
-        raise HTTPException(503, f"AI image generation unavailable: {st.get('reason', 'not configured')}")
-    return job_out(JobRepo(S()).create("aiimage", req.model_dump(), title=f"AI image: {req.prompt[:60]}"))
+        raise HTTPException(
+            503,
+            f"AI image generation unavailable: {st.get('reason', 'not configured')}",
+        )
+    return job_out(
+        JobRepo(S()).create(
+            "aiimage", req.model_dump(), title=f"AI image: {req.prompt[:60]}"
+        )
+    )
 
 
 @router.post("/api/generate", status_code=202)
 def generate_reel(req: AutoReelRequest) -> dict:
     """One-click reel generation (topic -> finished MP4) as a single background job."""
     o = req.options
-    _check_assets([o.brand.logo_asset_id, o.music.asset_id, None if req.music in ("auto", "none") else req.music])
+    _check_assets(
+        [
+            o.brand.logo_asset_id,
+            o.music.asset_id,
+            None if req.music in ("auto", "none") else req.music,
+        ]
+    )
     if o.voice.provider == "upload":
-        raise HTTPException(400, "One-click generation supports Edge TTS or no voice; use the editor for uploaded narration")
-    job = JobRepo(S()).create("auto", req.model_dump(), title=req.title or req.topic[:80],
-                              scheduled_for=req.scheduled_for, notes=req.notes)
+        raise HTTPException(
+            400,
+            "One-click generation supports Edge TTS or no voice; use the editor for uploaded narration",
+        )
+    job = JobRepo(S()).create(
+        "auto",
+        req.model_dump(),
+        title=req.title or req.topic[:80],
+        scheduled_for=req.scheduled_for,
+        notes=req.notes,
+    )
     return job_out(job)
 
 
@@ -458,7 +562,10 @@ class RealignRequest(BaseModel):
 def transcript_realign(req: RealignRequest) -> list[dict]:
     """Replace transcript text with a corrected script while keeping the speech timing."""
     cues = cap.realign_text([(s.start, s.end) for s in req.segments], req.text)
-    return [{"start": round(c.start, 3), "end": round(c.end, 3), "text": c.text} for c in cues]
+    return [
+        {"start": round(c.start, 3), "end": round(c.end, 3), "text": c.text}
+        for c in cues
+    ]
 
 
 @router.get("/api/music")
@@ -623,9 +730,17 @@ def duplicate_job(jid: str) -> dict:
         # One-click jobs re-render the storyboard/visuals they produced (no new script or stock search)
         res = job.get("result") or {}
         if not res.get("storyboard"):
-            raise HTTPException(400, "This one-click job has no finished storyboard to render again")
-        params = {"mode": "text", "title": job["title"], "storyboard": res["storyboard"],
-                  "options": res.get("options") or {}, "scheduled_for": job["scheduled_for"], "notes": job["notes"]}
+            raise HTTPException(
+                400, "This one-click job has no finished storyboard to render again"
+            )
+        params = {
+            "mode": "text",
+            "title": job["title"],
+            "storyboard": res["storyboard"],
+            "options": res.get("options") or {},
+            "scheduled_for": job["scheduled_for"],
+            "notes": job["notes"],
+        }
         req = StoryRenderRequest.model_validate(params)
         return _enqueue_story(req)
     if not job or job["kind"] not in ("story", "long"):

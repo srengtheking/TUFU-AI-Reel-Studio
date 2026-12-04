@@ -138,11 +138,33 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
+0. (Approval) Download VoxCPM2 weights (~5 GB) → run `scripts/bench_voxcpm.py`, listen to EN/KM samples, record RTF/RAM/CER here; then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
 3. (Approval/optional) ComfyUI + a small CPU model (e.g. SD-Turbo) to test AI images end to end.
 4. One-click pacing: short AI narration leaves silent gaps inside equal-length scenes; size scenes by speech length.
 5. Test face tracking with a real talking-head clip; run the CI workflow once a remote exists (never pushed from here).
+
+## v0.4.0 — VoxCPM2 local voice (2026-12-04)
+
+### Implemented
+- `services/voxcpm/` (Dockerfile + `server.py`): official `voxcpm` **2.0.3** on CPU torch **2.9.1**; lazy load, idle unload (600 s), one inference at a time, `/health`, `/load`, `/synthesize` (WAV + `X-Gen-Seconds`/`X-RTF`/`X-RSS-MB` headers), `/unload`; download only with `VOXCPM_ALLOW_DOWNLOAD=true` or `python server.py download`. Checked against the installed source: no `seed` kwarg (torch global seed used), `optimize` (torch.compile) is CUDA-only so off on CPU, CPU keeps the checkpoint's bf16.
+- Compose `voxcpm` service behind profile `voxcpm` (no host port, 7 GB limit, healthcheck); `VOXCPM_URL` default for studio/worker; `.env.example` entries.
+- `app/heavy.py`: cross-process heavy-AI lock (file lock + holder name), used by Ollama, Whisper, ComfyUI and VoxCPM2; cancellable waits; clear "X is still running" error.
+- `app/providers/voxcpm.py`: per-sentence synthesis with disk cache, emotion/design control prefix, sentence-timed captions, Ollama unload before synthesis.
+- Voice presets (DB migration v4): Edge or VoxCPM2, design/emotion/CFG/steps/seed, cloning with required consent statement (≥20 chars) + timestamp; reference audio protected from deletion (409); 16 kHz reference conversion.
+- Render: `voice.provider="voxcpm"`, `preset_id`, `design`, `emotion`, `fallback` (whole-video Edge fallback with a note); metadata labels AI voice, preset, cloned asset and consent.
+- UI: VoxCPM2 option with saved voice / description / emotion / fallback / preview; new **Voices** page (status, RAM, free memory, presets, cloning with consent); EN + KM strings.
+- `scripts/bench_voxcpm.py`: load time, RTF, RSS, Whisper CER for 2 EN + 3 KM sentences.
+
+### Test evidence
+- `.\.venv\Scripts\python.exe -m pytest -q` → **80 passed** (82 s); `ruff check app tests scripts services` → clean. New `tests/test_voice.py` (8): heavy lock serialise/timeout/re-entrancy/cancel, control text, sentence timing + cache against a fake VoxCPM2 HTTP service, not-configured and HTTP 500 errors, preset consent validation + asset guard + cloned preview payload, render with VoxCPM2 (AI-voice metadata), Edge fallback and no-fallback failure.
+- Docker: `tufu-voxcpm:local` built (4.1 GB image); service healthy, reports `model_present=false`; `/synthesize` → HTTP 503 "model not found … needs approval". Studio `/api/voices/status` reaches it.
+- Browser (in-app, Docker app on :8090): Voices page shows the status, saved a design preset through the form, Create → Voice step lists VoxCPM2 with the saved voice, emotions and fallback toggle. Test preset deleted afterwards.
+- Intel acceleration: no `/dev/dxg` or `/dev/dri` in containers, `torch.xpu.is_available()` false → CPU only. Not pursued further (would need a native Windows runtime outside Docker; VoxCPM documents CPU/CUDA/MPS).
+
+### Not yet verified (blocked on approval)
+- Real VoxCPM2 inference: weights (≈4.96 GB: model.safetensors 4.58 GB + audiovae.pth 377 MB) **not downloaded**. Speed, RAM, Khmer pronunciation and cloning quality are unmeasured. Expect bf16 on a 4-vCPU VM without AVX-512/AMX to be slow; the Docker VM is capped at 8 GB (`.wslconfig`), so other large containers should be stopped during synthesis.
 
 ## Frontend styling — 2026-12-04
 
