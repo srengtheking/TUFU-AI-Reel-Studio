@@ -35,6 +35,9 @@ QUEUE_WAIT = float(os.getenv("VOXCPM_QUEUE_WAIT", "1800"))
 THREADS = int(os.getenv("VOXCPM_THREADS", "0") or 0) or (os.cpu_count() or 2)
 DEVICE = os.getenv("VOXCPM_DEVICE", "cpu")
 DENOISER = os.getenv("VOXCPM_DENOISER", "false").lower() in ("1", "true", "yes")
+# Low-memory mode (experimental, see lowmem.py): "" = official bf16 loader; "int8" or "int8-lm" = quantized
+LOWMEM = os.getenv("VOXCPM_LOWMEM", "").strip().lower()
+MAX_LENGTH = int(os.getenv("VOXCPM_MAX_LENGTH", "4096"))
 
 app = FastAPI(title="TUFU VoxCPM2 service")
 _lock = threading.Lock()  # one inference / load at a time
@@ -101,9 +104,14 @@ def _load():  # type: ignore[no-untyped-def]
         )
     t = time.time()
     # voxcpm 2.0.x: torch.compile "optimize" is CUDA-only; CPU keeps the checkpoint dtype (bf16, ~5 GB RAM)
-    _state["model"] = VoxCPM.from_pretrained(
-        src, load_denoiser=DENOISER, optimize=DEVICE == "cuda", device=DEVICE
-    )
+    if LOWMEM:
+        from lowmem import load_model
+
+        _state["model"] = load_model(src, LOWMEM, MAX_LENGTH)
+    else:
+        _state["model"] = VoxCPM.from_pretrained(
+            src, load_denoiser=DENOISER, optimize=DEVICE == "cuda", device=DEVICE
+        )
     _state["load_s"] = round(time.time() - t, 1)
     _state["loaded_at"] = time.time()
     return _state["model"]
@@ -113,6 +121,12 @@ def _unload() -> None:
     _state["model"] = None
     _state["loaded_at"] = None
     gc.collect()
+    try:  # give the freed weights back to the OS
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except OSError:
+        pass
 
 
 def _idle_watch() -> None:
@@ -158,6 +172,7 @@ def health() -> dict:
         "idle_unload_s": IDLE_UNLOAD,
         "rss_mb": _rss_mb(),
         "device": DEVICE,
+        "lowmem": LOWMEM or None,
         "allow_download": ALLOW_DOWNLOAD,
         "last_error": _state["error"],
         **_versions(),
@@ -228,7 +243,12 @@ def synthesize(req: SynthRequest) -> Response:
 
                 torch.manual_seed(req.seed)
             t = time.time()
-            wav = model.generate(**kwargs)
+            if LOWMEM:
+                from lowmem import generate_lowmem
+
+                wav = generate_lowmem(model, **kwargs)  # streaming decode: smaller audio-decoder peak
+            else:
+                wav = model.generate(**kwargs)
             gen_s = time.time() - t
         sr = int(model.tts_model.sample_rate)
         wav = np.asarray(wav, dtype=np.float32).reshape(-1)

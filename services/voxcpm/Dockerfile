@@ -9,7 +9,7 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH
 RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu "voxcpm${VOXCPM_VERSION:+==${VOXCPM_VERSION}}" "fastapi==0.115.*" "uvicorn==0.34.*" psutil
 RUN useradd -m -u 1000 tts
 WORKDIR /svc
-COPY server.py /svc/server.py
+COPY server.py lowmem.py /svc/
 USER tts
 EXPOSE 8100
 CMD ["python", "-m", "uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8100"]

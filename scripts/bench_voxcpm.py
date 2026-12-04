@@ -39,7 +39,11 @@ def transcribe_cer(path: Path, lang: str, text: str) -> float | None:
         from scripts.bench_khmer_asr import cer
         from app.providers.transcribe import transcribe
 
-        res = transcribe(get_settings(), path, lang)
+        from app.media.ffmpeg import run
+
+        wav16 = path.with_name(path.stem + "-16k.wav")  # Whisper input: 16 kHz mono PCM
+        run(["-i", str(path), "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav16)], timeout=120)
+        res = transcribe(get_settings(), wav16, lang)
         hyp = " ".join(s["text"] for s in res.get("segments", []))
         return round(cer(text, hyp), 3)
     except Exception as e:  # noqa: BLE001 - Whisper is optional

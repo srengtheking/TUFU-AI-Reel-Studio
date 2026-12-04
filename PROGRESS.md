@@ -138,7 +138,7 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. (Approval) Download VoxCPM2 weights (~5 GB) → run `scripts/bench_voxcpm.py`, listen to EN/KM samples, record RTF/RAM/CER here; then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
+0. (User) Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
 3. (Approval/optional) ComfyUI + a small CPU model (e.g. SD-Turbo) to test AI images end to end.
@@ -165,6 +165,39 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 
 ### Not yet verified (blocked on approval)
 - Real VoxCPM2 inference: weights (≈4.96 GB: model.safetensors 4.58 GB + audiovae.pth 377 MB) **not downloaded**. Speed, RAM, Khmer pronunciation and cloning quality are unmeasured. Expect bf16 on a 4-vCPU VM without AVX-512/AMX to be slow; the Docker VM is capped at 8 GB (`.wslconfig`), so other large containers should be stopped during synthesis.
+
+### VoxCPM2 download + first load attempt (2026-12-04, approved)
+- Weights downloaded into `data/models/VoxCPM2` (model.safetensors 4,580,080,592 B; audiovae.pth 376,951,122 B; matches HF). Stale partial files removed.
+- First load (bf16, CPU) **stalled**: Windows had ~2.2 GB free of 16 GB (SQL Developer, Java, Chrome, Telegram, VS Code open); the Docker VM (8 GB cap) was swapped to disk; Docker and WSL stopped responding. User restarts Docker manually. Not a code bug: VoxCPM2 bf16 needs ~5-6 GB of real RAM.
+- Root cause found in the official loader (`VoxCPM2Model.from_local`, voxcpm 2.0.3): it builds the model in float32 (~9 GB), converts to bf16, then loads the whole 4.6 GB checkpoint — >10 GB peak.
+
+### Low-memory mode (`services/voxcpm/lowmem.py`, experimental, default `VOXCPM_LOWMEM=int8-lm`)
+- Builds the official classes with Linear/Embedding weights on the `meta` device, fills them one tensor at a time from the memory-mapped safetensors, quantizes the two language models' linear layers to dynamic int8 (per-channel), keeps the local encoder + diffusion decoder in bf16 and small layers in float32, AudioVAE float32; audio decoded with the official `generate_streaming` (avoids a large float32 decode); `malloc_trim` after load/unload.
+- Variants measured in a 4-5 GB capped container (4 vCPU, i5-13500H, torch 2.9.1 CPU), sentence "Hello, this is a low memory test." + a Khmer sentence, transcribed back with Whisper:
+  | variant | RSS | RTF | result |
+  |---|---|---|---|
+  | `int8` (decoder also int8) | 4.0 GB | 3.6 | **noise** — Whisper heard nothing in EN, gibberish in KM. Not usable. |
+  | `int8-lm`, decoder bf16 (default) | 4.3 GB | ~10 | EN exact; KM close |
+  | `int8-lm`, decoder float32 (`VOXCPM_FP32_SCOPES=feat_decoder.`) | 5.05 GB | 7-9.5 | EN exact; KM close |
+- Microbenchmark (4 threads): float32 matmul 2-4x faster than bf16 for decoder shapes (no AMX/AVX-512 on this CPU); int8 dynamic ~4x faster than float32.
+- Official bf16 mode could **not** be compared (needs >10 GB RAM), so the effect of int8 on quality is not measured against the reference.
+
+### Service benchmark (`scripts/bench_voxcpm.py`, default int8-lm, 10 steps, CFG 2.0, seed 1234; `data/bench/voxcpm/service`)
+| sample | audio | gen | RTF | CER (Whisper) | Edge TTS CER, same text |
+|---|---|---|---|---|---|
+| EN "Welcome to TUFU AI Reel Studio…" | 7.36 s | 87 s | 11.9 | 0.077 ("Teofu", "Real") | – |
+| EN cheerful "Drink a glass of water…" | 2.56 s | 29 s | 11.4 | 0.000 | – |
+| KM "សួស្តី! សូមស្វាគមន៍…" | 3.36 s | 44 s | 13.2 | 0.444 | 0.422 |
+| KM warm "ថ្ងៃនេះ យើងនឹងចែករំលែក…" | 2.88 s | 39 s | 13.4 | 0.340 | 0.320 |
+| KM "ផឹកទឹកមួយកែវ…" | 2.08 s | 28 s | 13.4 | 0.553 | 0.289 |
+- Load 51 s (first request), RSS 4.7 GB while loaded; idle unload after 600 s. CER uses the Khmer Whisper fine-tune, which itself errs on these sentences (see the Edge column); VoxCPM2 Khmer is comparable to Edge on 2/3 sentences and worse on 1, and speaks faster than Edge. **Listening check by a Khmer speaker still needed.**
+- Streaming decode disables VoxCPM's "bad case" retry (official limitation).
+
+### End-to-end render
+- Khmer text reel, voice=voxcpm (design "young Cambodian woman, clear and friendly", emotion warm, fallback off) → job `b5d63ff1…` done in 62 s: 720x1280 h264/aac, 8.0 s, captions at sentence timing (0-2.24 s, 4.0-5.6 s), metadata `ai_generated_voice: true`, Khmer caption frame checked visually.
+
+### Practical guidance (this PC: 16 GB RAM, ~2 GB free with the user's apps)
+- VoxCPM2 runs in ~4.7 GB; it worked with the user's apps open in these tests, but leave headroom. Expect ~12x real time: a 30 s narration ≈ 6 min. Edge TTS remains the default.
 
 ## Frontend styling — 2026-12-04
 

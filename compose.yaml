@@ -61,6 +61,9 @@ services:
       VOXCPM_ALLOW_DOWNLOAD: ${VOXCPM_ALLOW_DOWNLOAD:-false}
       VOXCPM_IDLE_UNLOAD: ${VOXCPM_IDLE_UNLOAD:-600}
       VOXCPM_THREADS: ${VOXCPM_THREADS:-0}
+      # int8-lm (default) = experimental low-memory loader, ~4.3-4.7 GB; "" = official loader (needs >10 GB while loading)
+      VOXCPM_LOWMEM: ${VOXCPM_LOWMEM-int8-lm}
+      VOXCPM_FP32_SCOPES: ${VOXCPM_FP32_SCOPES-}
       HF_HOME: /data/models/hf-cache
     volumes:
       - ./data:/data
@@ -72,7 +75,7 @@ services:
       timeout: 10s
       retries: 3
     restart: unless-stopped
-    mem_limit: ${VOXCPM_MEM_LIMIT:-7g}
+    mem_limit: ${VOXCPM_MEM_LIMIT:-5g}
     cpus: ${VOXCPM_CPUS:-4}
 
 volumes:
