@@ -1,3 +1,4 @@
+import { FiCheck, FiMusic, FiUploadCloud, FiX } from "react-icons/fi";
 import {
   createContext,
   useCallback,
@@ -121,6 +122,7 @@ export function ErrorBox({ error }) {
 }
 
 export function Modal({ title, onClose, children, wide }) {
+  const { t } = useI18n();
   const ref = useRef(null);
   useEffect(() => {
     const onKey = (e) => {
@@ -147,8 +149,8 @@ export function Modal({ title, onClose, children, wide }) {
       >
         <header>
           <h2>{title}</h2>
-          <button className="ghost" onClick={onClose} aria-label="Close">
-            ✕
+          <button className="ghost" onClick={onClose} aria-label={t("close")}>
+            <FiX aria-hidden="true" />
           </button>
         </header>
         <div className="modal-body">{children}</div>
@@ -211,7 +213,7 @@ export function Uploader({
           handle(e.dataTransfer.files);
         }}
       >
-        <span>⬆ {t("drop_here")}</span>
+        <span><FiUploadCloud aria-hidden="true" /> {t("drop_here")}</span>
         <input
           ref={inputRef}
           type="file"
@@ -262,7 +264,7 @@ export function AssetThumb({ asset, selected, onClick, small }) {
       aria-label={label}
     >
       {asset.kind === "audio" ? (
-        <span className="audio-icon">♪</span>
+        <span className="audio-icon" aria-hidden="true"><FiMusic /></span>
       ) : (
         <img src={`/api/assets/${asset.id}/thumbnail`} alt="" loading="lazy" />
       )}
@@ -271,7 +273,7 @@ export function AssetThumb({ asset, selected, onClick, small }) {
           ? `${asset.width}×${asset.height}`
           : fmtTime(asset.duration)}
       </span>
-      {selected && <span className="thumb-check">✓</span>}
+      {selected && <span className="thumb-check" aria-hidden="true"><FiCheck /></span>}
     </button>
   );
 }

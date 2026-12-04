@@ -60,6 +60,13 @@ MIGRATIONS: list[str] = [
     ALTER TABLE jobs ADD COLUMN scheduled_for TEXT NOT NULL DEFAULT '';
     ALTER TABLE jobs ADD COLUMN notes TEXT NOT NULL DEFAULT '';
     """,
+    # v3: provenance for stock / AI-generated assets and keyword tags for library matching
+    """
+    ALTER TABLE assets ADD COLUMN origin TEXT NOT NULL DEFAULT '';
+    ALTER TABLE assets ADD COLUMN attribution TEXT NOT NULL DEFAULT '';
+    ALTER TABLE assets ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+    CREATE INDEX IF NOT EXISTS idx_assets_origin ON assets(origin);
+    """,
 ]
 
 

@@ -49,6 +49,9 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # unreachable unless a test overrides
     monkeypatch.setenv("WHISPER_MODEL", "")  # transcription off: tests never download models
     monkeypatch.setenv("WHISPER_ALLOW_DOWNLOAD", "false")
+    for k in ("PEXELS_API_KEY", "PIXABAY_API_KEY", "COMFYUI_URL", "COMFYUI_WORKFLOW", "COMFYUI_CHECKPOINT"):
+        monkeypatch.setenv(k, "")  # no online providers unless a test mocks them
+    monkeypatch.setenv("OPENVERSE_ENABLED", "false")
     monkeypatch.setenv("FFMPEG_THREADS", "4")
     monkeypatch.setenv("CAPTION_FONT", os.getenv("TEST_CAPTION_FONT", "Noto Sans Khmer"))
     from app import config
@@ -80,7 +83,9 @@ def run_jobs(settings):
     from app.worker import Worker
 
     def _run(max_jobs: int = 20) -> None:
-        w = Worker(settings, worker_id="test-worker")
+        from app import config
+
+        w = Worker(config.get_settings(), worker_id="test-worker")  # picks up settings reloaded by a test
         for _ in range(max_jobs):
             if not w.run_once():
                 break

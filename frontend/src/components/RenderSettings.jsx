@@ -1,3 +1,4 @@
+import { FiPlay } from "react-icons/fi";
 import { useEffect, useRef, useState } from "react";
 import { api, loadLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -230,7 +231,7 @@ export function RenderSettings({
                   onClick={preview}
                   disabled={previewing}
                 >
-                  ▶ {t("preview_voice")}
+                  <FiPlay aria-hidden="true" /> {t("preview_voice")}
                 </button>
                 <audio ref={audioRef} hidden />
                 {caps && !caps.tts.edge.enabled && (

@@ -10,7 +10,16 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 Lang = Literal["en", "km"]
 Aspect = Literal["9:16", "1:1", "16:9"]
 Quality = Literal["final", "preview"]
-Motion = Literal["zoom_in", "zoom_out", "pan_left", "pan_right", "none"]
+Motion = Literal[
+    "zoom_in",
+    "zoom_out",
+    "pan_left",
+    "pan_right",
+    "pan_up",
+    "pan_down",
+    "ken_burns",
+    "none",
+]
 Transition = Literal[
     "cut",
     "fade",
@@ -20,6 +29,15 @@ Transition = Literal[
     "slideup",
     "wipeleft",
     "circleopen",
+    "fadeblack",
+    "fadewhite",
+    "smoothleft",
+    "smoothup",
+    "radial",
+    "zoomin",
+]
+VisualSource = Literal[
+    "auto", "stock", "pexels", "pixabay", "openverse", "library", "ai", "template"
 ]
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -58,6 +76,11 @@ class Scene(BaseModel):
     caption_cues: list[CaptionCue] = Field(default_factory=list, max_length=200)
     # Optional trim for video assets used as scene visuals
     trim_start: float = Field(default=0.0, ge=0)
+    # Provenance of the chosen visual (set by automatic selection; shown to the user)
+    keywords: str = Field(default="", max_length=200)
+    visual_source: str = Field(
+        default="", max_length=40
+    )  # upload | stock:pexels | ai:comfyui | template | library
 
 
 class Storyboard(BaseModel):
@@ -101,6 +124,7 @@ class MusicOptions(BaseModel):
 class CaptionOptions(BaseModel):
     enabled: bool = True
     style: Literal["clean", "bold", "boxed", "highlight"] = "bold"
+    animation: Literal["none", "fade", "pop", "slide_up", "karaoke"] = "none"
     position: Literal["bottom", "center", "top"] = "bottom"
     font_size: int = Field(default=0, ge=0, le=200)  # 0 = automatic for resolution
     color: str = "#FFFFFF"
@@ -133,9 +157,22 @@ class BrandOptions(BaseModel):
         return v
 
 
+class EffectOptions(BaseModel):
+    grade: Literal["none", "cinematic", "warm", "cool", "vivid", "bw", "vintage"] = (
+        "none"
+    )
+    vignette: bool = False
+    grain: bool = False
+    letterbox: bool = False  # thin cinematic bars top/bottom
+
+
 class RenderOptions(BaseModel):
     aspect: Aspect = "9:16"
     quality: Quality = "final"
+    export: Literal["standard", "high", "small"] = (
+        "standard"  # encoder quality / file size
+    )
+    effects: EffectOptions = Field(default_factory=EffectOptions)
     voice: VoiceOptions = Field(default_factory=VoiceOptions)
     music: MusicOptions = Field(default_factory=MusicOptions)
     captions: CaptionOptions = Field(default_factory=CaptionOptions)
@@ -205,6 +242,68 @@ class StoryboardRequest(BaseModel):
     provider: Literal["ollama", "template", "manual"] = "manual"
     asset_ids: list[str] = Field(default_factory=list, max_length=60)
     scenes: int = Field(default=0, ge=0, le=30)  # 0 = automatic
+
+
+class AutoVisualsOptions(BaseModel):
+    source: VisualSource = "auto"  # auto: AI (if ready) -> stock -> library -> template
+    media: Literal["image", "video", "mixed"] = "mixed"
+    replace_existing: bool = False  # also replace scenes that already have a visual
+    motion: Literal["auto", "keep"] = "auto"
+    translate_keywords: bool = True  # Khmer narration -> English keywords via local LLM
+
+
+class AutoVisualsRequest(BaseModel):
+    storyboard: Storyboard
+    options: AutoVisualsOptions = Field(default_factory=AutoVisualsOptions)
+    aspect: Aspect = "9:16"
+
+
+class StockSearchRequest(BaseModel):
+    provider: Literal["pexels", "pixabay", "openverse"] = "openverse"
+    query: str = Field(min_length=1, max_length=100)
+    kind: Literal["image", "video"] = "image"
+    orientation: Literal["portrait", "landscape", "square"] = "portrait"
+
+
+class StockImportRequest(BaseModel):
+    item: dict
+    tags: str = Field(default="", max_length=300)
+
+
+class AIImageRequest(BaseModel):
+    prompt: str = Field(min_length=3, max_length=1500)
+    aspect: Aspect = "9:16"
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+    steps: int = Field(default=20, ge=1, le=80)
+    cfg: float = Field(default=7.0, ge=0, le=30)
+
+
+class AutoReelRequest(BaseModel):
+    """One-click: topic -> script -> storyboard -> visuals -> voice -> captions -> music -> MP4."""
+
+    topic: str = Field(min_length=2, max_length=2000)
+    lang: Lang = "en"
+    seconds: int = Field(default=30, ge=10, le=180)
+    script_provider: Literal["auto", "ollama", "template"] = "auto"
+    script: str = Field(
+        default="", max_length=10000
+    )  # optional: your own script instead of AI
+    visuals: AutoVisualsOptions = Field(default_factory=AutoVisualsOptions)
+    music: Literal["auto", "none"] | str = (
+        "auto"  # auto = built-in generated track, or an audio asset id
+    )
+    template: str = Field(default="", max_length=40)  # video template preset id
+    title: str = Field(default="", max_length=200)
+    options: RenderOptions = Field(default_factory=RenderOptions)
+    scheduled_for: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=2000)
+
+    @field_validator("music")
+    @classmethod
+    def _music(cls, v: str) -> str:
+        if v in ("auto", "none") or re.fullmatch(r"[0-9a-f]{32}", v):
+            return v
+        raise ValueError("music must be 'auto', 'none' or an audio asset id")
 
 
 class TTSPreviewRequest(BaseModel):

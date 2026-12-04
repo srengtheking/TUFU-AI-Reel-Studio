@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Iterator, Sequence
 
 from .config import Settings
 from .media import ffmpeg
@@ -37,6 +38,21 @@ class JobContext:
         self._last_poll = 0.0
         self._last_progress = (0.0, -1)
         self.stop_event = stop_event
+        self._range = (0.0, 100.0)  # nested stages map their 0-100 % into this window
+
+    def _map(self, pct: float) -> float:
+        lo, hi = self._range
+        return lo + (hi - lo) * max(0.0, min(100.0, pct)) / 100
+
+    @contextmanager
+    def stage(self, lo: float, hi: float) -> Iterator[None]:
+        """Run a sub-pipeline whose own 0-100 % progress is reported as lo..hi % of this job."""
+        prev = self._range
+        self._range = (self._map(lo), self._map(hi))
+        try:
+            yield
+        finally:
+            self._range = prev
 
     def check(self) -> None:
         now = time.monotonic()
@@ -50,6 +66,7 @@ class JobContext:
                 raise Cancelled("Cancelled by user")
 
     def progress(self, pct: float, message: str) -> None:
+        pct = self._map(pct)
         now = time.monotonic()
         last_t, last_p = self._last_progress
         if int(pct) != last_p or now - last_t > 2:
@@ -59,7 +76,7 @@ class JobContext:
 
     def span(self, lo: float, hi: float, message: str) -> Callable[[float], None]:
         def cb(frac: float) -> None:
-            pct = lo + (hi - lo) * frac
+            pct = self._map(lo + (hi - lo) * frac)
             now = time.monotonic()
             if now - self._last_progress[0] > 1.0:
                 self._last_progress = (now, int(pct))

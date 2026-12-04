@@ -1,3 +1,5 @@
+import { FiActivity, FiCalendar, FiCheckCircle, FiCpu, FiFilm, FiHardDrive, FiSearch } from "react-icons/fi";
+import ModeCards from "../components/ModeCards.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate, isActive } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -97,11 +99,13 @@ export function ProjectRow({ job, selected, onSelect, onChange }) {
           aria-label={`select ${job.title}`}
         />
       )}
-      <a href={`#/projects/${job.id}`} className="project-thumb">
+      <a href={`#/projects/${job.id}`} className="project-thumb" aria-label={job.title || t("job")}>
         {thumb ? (
           <video src={`${thumb}#t=0.5`} preload="metadata" muted />
+        ) : job.kind === "analyze" ? (
+          <FiSearch aria-hidden="true" />
         ) : (
-          <span>{job.kind === "analyze" ? "🔍" : "🎬"}</span>
+          <FiFilm aria-hidden="true" />
         )}
       </a>
       <div className="project-info">
@@ -113,7 +117,9 @@ export function ProjectRow({ job, selected, onSelect, onChange }) {
             ? t(`mode_${job.mode}`)
             : job.kind}{" "}
           · {fmtDate(job.created_at)}
-          {job.scheduled_for ? ` · 📅 ${job.scheduled_for}` : ""}
+          {job.scheduled_for && (
+            <span className="project-date"> · <FiCalendar aria-hidden="true" /> {job.scheduled_for}</span>
+          )}
         </small>
         {isActive(job) ? (
           <>
@@ -230,35 +236,23 @@ export function Dashboard() {
         <h1>{t("app")}</h1>
         <p className="muted">{t("tagline")}</p>
       </header>
-      <div className="mode-cards">
-        {["text", "image", "long"].map((m) => (
-          <a key={m} href={`#/create/${m}`} className={`mode-card mode-${m}`}>
-            <span className="mode-icon" aria-hidden="true">
-              {m === "text" ? "✍️" : m === "image" ? "🖼️" : "🎞️"}
-            </span>
-            <strong>{t(`mode_${m}`)}</strong>
-            <small>{t(`mode_${m}_d`)}</small>
-          </a>
-        ))}
-      </div>
+      <ModeCards />
       <div className="stats">
         <div className="stat">
+          <span><FiActivity aria-hidden="true" /> {t("active_jobs")}</span>
           <strong>{active.length}</strong>
-          <span>{t("active_jobs")}</span>
         </div>
         <div className="stat">
+          <span><FiCheckCircle aria-hidden="true" /> {t("stats_done")}</span>
           <strong>{done}</strong>
-          <span>{t("stats_done")}</span>
         </div>
         <div className="stat">
-          <strong>
-            {health ? (health.worker.alive ? t("ok") : "⚠") : "…"}
-          </strong>
-          <span>Worker</span>
+          <span><FiCpu aria-hidden="true" /> {t("worker")}</span>
+          <strong>{health ? t(health.worker.alive ? "ok" : "offline") : "…"}</strong>
         </div>
         <div className="stat">
+          <span><FiHardDrive aria-hidden="true" /> {t("free_disk")}</span>
           <strong>{health ? `${health.disk.free_gb} GB` : "…"}</strong>
-          <span>Free disk</span>
         </div>
       </div>
       <section className="card">

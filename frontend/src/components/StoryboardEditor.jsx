@@ -1,3 +1,4 @@
+import { FiArrowDown, FiArrowUp, FiMusic, FiX } from "react-icons/fi";
 import { useRef, useState } from "react";
 import { api, fmtTime } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -138,7 +139,7 @@ function CueEditor({ scene, onChange, onClose }) {
                   onClick={() => setCues(cues.filter((_, j) => j !== i))}
                   aria-label={t("remove")}
                 >
-                  ✕
+                  <FiX aria-hidden="true" />
                 </button>
               </td>
             </tr>
@@ -223,7 +224,7 @@ function SceneCard({
       <div className="scene-visual">
         {asset ? (
           asset.kind === "audio" ? (
-            <span>♪</span>
+            <span><FiMusic aria-hidden="true" /></span>
           ) : (
             <img src={`/api/assets/${asset.id}/thumbnail`} alt="" />
           )
@@ -266,7 +267,7 @@ function SceneCard({
               onClick={() => onMove(-1)}
               aria-label={t("move_up")}
             >
-              ↑
+              <FiArrowUp aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -275,7 +276,7 @@ function SceneCard({
               onClick={() => onMove(1)}
               aria-label={t("move_down")}
             >
-              ↓
+              <FiArrowDown aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -284,7 +285,7 @@ function SceneCard({
               onClick={onRemove}
               aria-label={t("remove")}
             >
-              ✕
+              <FiX aria-hidden="true" />
             </button>
           </div>
         </div>

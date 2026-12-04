@@ -1,3 +1,5 @@
+import { FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiPlay, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
+import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
@@ -36,35 +38,25 @@ function CreateChooser() {
       <header className="page-head">
         <h1>{t("nav_create")}</h1>
       </header>
-      <div className="mode-cards">
-        {["text", "image", "long"].map((m) => (
-          <a key={m} href={`#/create/${m}`} className={`mode-card mode-${m}`}>
-            <span className="mode-icon" aria-hidden="true">
-              {m === "text" ? "✍️" : m === "image" ? "🖼️" : "🎞️"}
-            </span>
-            <strong>{t(`mode_${m}`)}</strong>
-            <small>{t(`mode_${m}_d`)}</small>
-          </a>
-        ))}
-      </div>
+      <ModeCards />
     </div>
   );
 }
 
 const NAV = [
-  ["dashboard", "nav_dashboard", "⌂"],
-  ["create", "nav_create", "＋"],
-  ["projects", "nav_projects", "▤"],
-  ["media", "nav_media", "▦"],
-  ["batch", "nav_batch", "≡"],
-  ["calendar", "nav_calendar", "📅"],
-  ["brand", "nav_brand", "◐"],
-  ["system", "nav_system", "⚙"],
+  ["dashboard", "nav_dashboard", FiGrid],
+  ["create", "nav_create", FiPlusSquare],
+  ["projects", "nav_projects", FiFolder],
+  ["media", "nav_media", FiImage],
+  ["batch", "nav_batch", FiLayers],
+  ["calendar", "nav_calendar", FiCalendar],
+  ["brand", "nav_brand", FiDroplet],
+  ["system", "nav_system", FiSettings],
 ];
 
 function Shell() {
   const { t, lang, setLang } = useI18n();
-  const [section, sub, id] = useHashRoute();
+  const [section, sub] = useHashRoute();
   const [menu, setMenu] = useState(false);
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -102,31 +94,32 @@ function Shell() {
     default:
       page = <Dashboard />;
   }
-  void id;
   return (
     <div className={`shell lang-${lang}`}>
-      <a className="skip" href="#main">
-        Skip to content
+      <a className="skip" href="#main" onClick={(event) => {
+        event.preventDefault();
+        document.getElementById("main")?.focus();
+      }}>
+        {t("skip_content")}
       </a>
       <aside className={`sidebar ${menu ? "open" : ""}`}>
         <div className="brand-row">
           <a href="#/dashboard" className="logo" aria-label={t("app")}>
-            <span className="logo-mark">▶</span>
-            <span>
-              TUFU <b>Reel Studio</b>
-            </span>
+            <span className="logo-mark" aria-hidden="true"><FiPlay /></span>
+            <span className="logo-name">{t("app")}</span>
           </a>
           <button
             className="ghost menu-btn"
             onClick={() => setMenu(!menu)}
             aria-expanded={menu}
-            aria-label="Menu"
+            aria-label={t("menu")}
+            aria-controls="studio-nav"
           >
-            ☰
+            {menu ? <FiX aria-hidden="true" /> : <FiMenu aria-hidden="true" />}
           </button>
         </div>
-        <nav aria-label="Main" onClick={() => setMenu(false)}>
-          {NAV.map(([key, label, icon]) => (
+        <nav id="studio-nav" aria-label={t("menu")} onClick={() => setMenu(false)}>
+          {NAV.map(([key, label, Icon]) => (
             <a
               key={key}
               href={`#/${key}`}
@@ -138,16 +131,16 @@ function Shell() {
               }
               aria-current={section === key ? "page" : undefined}
             >
-              <span aria-hidden="true">{icon}</span> {t(label)}
+              <Icon aria-hidden="true" /> <span>{t(label)}</span>
             </a>
           ))}
         </nav>
         <button
           className="ghost lang-toggle"
           onClick={() => setLang(lang === "en" ? "km" : "en")}
-          aria-label="Switch language"
+          aria-label={t("switch_language")}
         >
-          🌐 {t("ui_lang")}
+          <FiGlobe aria-hidden="true" /> {t("ui_lang")}
         </button>
       </aside>
       <main id="main" tabIndex={-1}>

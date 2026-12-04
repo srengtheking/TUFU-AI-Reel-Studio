@@ -320,6 +320,35 @@ class AssetRepo:
                 ).fetchall()
         return [{**dict(r), "has_audio": bool(r["has_audio"])} for r in rows]
 
+    def find_by_origin(self, origin: str) -> dict | None:
+        if not origin:
+            return None
+        with session(self.s) as c:
+            row = c.execute(
+                "SELECT id FROM assets WHERE origin=? ORDER BY created_at DESC LIMIT 1", (origin,)
+            ).fetchone()
+        return self.get(row["id"]) if row else None
+
+    def search(self, words: list[str], kinds: tuple[str, ...] = ("image", "video"), limit: int = 20) -> list[dict]:
+        """Library assets whose name or tags contain any of ``words`` (case-insensitive), best match first."""
+        words = [w.lower() for w in words if len(w) >= 3][:8]
+        if not words:
+            return []
+        rows = [a for a in self.list(limit=2000) if a["kind"] in kinds]
+        scored = []
+        for a in rows:
+            hay = f"{a.get('original_name', '')} {a.get('tags', '')}".lower()
+            score = sum(1 for w in words if w in hay)
+            if score:
+                scored.append((score, a["created_at"], a))
+        scored.sort(key=lambda x: (-x[0], -x[1]))
+        return [a for *_, a in scored[:limit]]
+
+    def update_tags(self, aid: str, tags: str) -> dict | None:
+        with session(self.s) as c:
+            c.execute("UPDATE assets SET tags=? WHERE id=?", (tags[:300], aid))
+        return self.get(aid)
+
     def update_license(
         self, aid: str, source: str | None, license: str | None
     ) -> dict | None:

@@ -1,3 +1,4 @@
+import { FiPlay, FiX } from "react-icons/fi";
 import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, loadLocal, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -298,7 +299,7 @@ export default function CreateLong({ initial }) {
                       className="ghost small"
                       onClick={() => seek(c.start)}
                     >
-                      ▶ {t("play")}
+                      <FiPlay aria-hidden="true" /> {t("play")}
                     </button>
                     <button
                       className="small"
@@ -387,15 +388,15 @@ export default function CreateLong({ initial }) {
               >
                 {(c.end - c.start).toFixed(1)}s
               </span>
-              <button className="ghost small" onClick={() => seek(c.start)}>
-                ▶
+              <button className="ghost small" onClick={() => seek(c.start)} aria-label={t("play")}>
+                <FiPlay aria-hidden="true" />
               </button>
               <button
                 className="ghost small danger-text"
                 onClick={() => setClips(clips.filter((_, j) => j !== i))}
                 aria-label={t("remove")}
               >
-                ✕
+                <FiX aria-hidden="true" />
               </button>
               {dur > 0 && (
                 <div className="clip-bar" aria-hidden="true">

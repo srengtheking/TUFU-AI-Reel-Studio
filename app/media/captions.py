@@ -198,6 +198,7 @@ def to_ass(
     watermark: str = "",
     watermark_pos: str = "top-right",
     overlays: list[Cue] | None = None,
+    animation: str = "none",
 ) -> str:
     w, h = size
     align = {"bottom": 2, "center": 5, "top": 8}[position]
@@ -210,6 +211,9 @@ def to_ass(
     outline = max(2, font_size // 14) if style != "boxed" else max(6, font_size // 6)
     shadow = 0 if style == "boxed" else 1
     primary = highlight_color if style == "highlight" else color
+    secondary = color
+    if animation == "karaoke":  # words fill from `color` to the highlight colour as they are spoken
+        primary, secondary = highlight_color, color
     back = _ass_color(outline_color, 0x60)
     outline_c = (
         _ass_color(outline_color, 0x50)
@@ -229,15 +233,17 @@ YCbCr Matrix: TV.709
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,{font},{font_size},{_ass_color(primary)},{_ass_color(color)},{outline_c},{back},{bold},0,0,0,100,100,0,0,{border_style},{outline},{shadow},{align},{margin_h},{margin_h},{margin_v},1
+Style: Caption,{font},{font_size},{_ass_color(primary)},{_ass_color(secondary)},{outline_c},{back},{bold},0,0,0,100,100,0,0,{border_style},{outline},{shadow},{align},{margin_h},{margin_h},{margin_v},1
 Style: Overlay,{font},{int(font_size * 1.25)},{_ass_color(color)},{_ass_color(color)},{_ass_color(outline_color)},{back},-1,0,0,0,100,100,0,0,1,{outline + 1},1,8,{margin_h},{margin_h},{int(h * 0.16)},1
 Style: Watermark,{font},{max(18, font_size // 2)},{_ass_color(color, 0x40)},{_ass_color(color)},{_ass_color(outline_color, 0x80)},{back},-1,0,0,0,100,100,0,0,1,2,0,{wm_align},{int(w * 0.04)},{int(w * 0.04)},{int(h * 0.03)},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+    anchor_y = {"bottom": h - margin_v, "center": h // 2, "top": margin_v}[position]
     events = [
-        f"Dialogue: 0,{_ass_ts(c.start)},{_ass_ts(c.end)},Caption,,0,0,0,,{_ass_escape(c.text)}"
+        f"Dialogue: 0,{_ass_ts(c.start)},{_ass_ts(c.end)},Caption,,0,0,0,,"
+        f"{animate(c, animation, (w // 2, anchor_y), font_size)}"
         for c in cues
     ]
     for o in overlays or []:
@@ -250,6 +256,66 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             f"Dialogue: 2,{_ass_ts(0)},{_ass_ts(end)},Watermark,,0,0,0,,{_ass_escape(watermark)}"
         )
     return header + "\n".join(events) + "\n"
+
+
+ANIMATIONS = ("none", "fade", "pop", "slide_up", "karaoke")
+NL = "\n"
+
+
+def karaoke_tokens(text: str) -> list[str]:
+    """Split a cue into highlight units: words for spaced text; small grapheme groups for unspaced Khmer.
+
+    Units never split a grapheme cluster, so Khmer subscripts and vowel signs stay shaped.
+    """
+    out: list[str] = []
+    for li, line in enumerate(text.split(NL)):
+        if li:
+            out.append(NL)
+        for word in line.split(" "):
+            if not word:
+                continue
+            sep = " " if out and out[-1] != NL else ""
+            cl = clusters(word)
+            if is_khmer(word) and len(cl) > 6:  # long unspaced Khmer run: groups of 3 clusters
+                parts = ["".join(cl[i : i + 3]) for i in range(0, len(cl), 3)]
+                out.append(sep + parts[0])
+                out.extend(parts[1:])
+            else:
+                out.append(sep + word)
+    return out
+
+
+def animate(c: Cue, animation: str, anchor: tuple[int, int], font_size: int) -> str:
+    """ASS override tags for a caption entrance/highlight preset."""
+    text = _ass_escape(c.text)
+    dur_ms = max(1, int((c.end - c.start) * 1000))
+    if animation == "fade":
+        return r"{\fad(%d,%d)}%s" % (min(150, dur_ms // 4), min(100, dur_ms // 5), text)  # noqa: UP031 (ASS braces)
+    if animation == "pop":
+        return r"{\fscx70\fscy70\t(0,110,\fscx108\fscy108)\t(110,190,\fscx100\fscy100)}" + text
+    if animation == "slide_up":
+        x, y = anchor
+        dy = max(20, font_size // 2)
+        return r"{\move(%d,%d,%d,%d,0,180)\fad(120,0)}%s" % (x, y + dy, x, y, text)  # noqa: UP031
+    if animation == "karaoke":
+        toks = karaoke_tokens(c.text)
+        units = [t for t in toks if t != NL]
+        if not units:
+            return text
+        weights = [max(1, display_len(t.strip())) for t in units]
+        total_cs = max(len(units), int((c.end - c.start) * 100 * 0.92))
+        parts: list[str] = []
+        acc = k = 0
+        for t in toks:
+            if t == NL:
+                parts.append(r"\N")
+                continue
+            k += 1
+            cs = round(total_cs * sum(weights[:k]) / sum(weights)) - acc
+            acc += cs
+            parts.append(r"{\kf%d}%s" % (max(1, cs), _ass_escape(t)))  # noqa: UP031
+        return "".join(parts)
+    return text
 
 
 def write_caption_files(

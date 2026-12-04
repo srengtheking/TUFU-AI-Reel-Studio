@@ -8,22 +8,31 @@ import shutil
 import time
 import zipfile
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, get_args
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
 
 from . import assets as asset_svc
+from . import music, presets
 from .config import VERSION, get_settings
 from .media import captions as cap
 from .media import ffmpeg
-from .providers import ProviderError, ollama, script, transcribe, tts
+from .providers import ProviderError, comfyui, ollama, script, stock, transcribe, tts
 from .providers.visual import TEMPLATE_INFO
 from .repository import AssetRepo, JobRepo
 from .schemas import (
+    AIImageRequest,
     AnalyzeRequest,
+    AutoReelRequest,
+    AutoVisualsRequest,
     BatchRequest,
+    EffectOptions,
+    Motion,
+    StockImportRequest,
+    StockSearchRequest,
+    Transition,
     JobMetaUpdate,
     LongRenderRequest,
     RenderOptions,
@@ -153,17 +162,15 @@ def capabilities() -> dict:
         "ollama": ollama.status(s),
         "transcription": transcribe.status(s),
         "templates": [{"id": k, "label": v} for k, v in TEMPLATE_INFO.items()],
-        "transitions": [
-            "fade",
-            "dissolve",
-            "slideleft",
-            "slideright",
-            "slideup",
-            "wipeleft",
-            "circleopen",
-            "cut",
-        ],
-        "motions": ["zoom_in", "zoom_out", "pan_left", "pan_right", "none"],
+        "transitions": [*[t for t in get_args(Transition) if t != "cut"], "cut"],
+        "motions": list(get_args(Motion)),
+        "caption_animations": list(cap.ANIMATIONS),
+        "grades": list(get_args(EffectOptions.model_fields["grade"].annotation)),
+        "export": ["standard", "high", "small"],
+        "stock": stock.status(s),
+        "comfyui": comfyui.status(s),
+        "presets": presets.list_presets(),
+        "music": music.list_tracks(s),
         "aspects": ["9:16", "1:1", "16:9"],
         "limits": {
             "max_upload_mb": s.max_upload_mb,
@@ -224,11 +231,15 @@ def get_asset(aid: str) -> dict:
 class AssetPatch(BaseModel):
     source: str | None = None
     license: str | None = None
+    tags: str | None = None
 
 
 @router.patch("/api/assets/{aid}")
 def patch_asset(aid: str, body: AssetPatch) -> dict:
-    a = AssetRepo(S()).update_license(aid, body.source, body.license)
+    repo = AssetRepo(S())
+    a = repo.update_license(aid, body.source, body.license)
+    if a and body.tags is not None:
+        a = repo.update_tags(aid, body.tags)
     if not a:
         raise HTTPException(404, "Asset not found")
     return a
@@ -385,6 +396,74 @@ def analyze(req: AnalyzeRequest) -> dict:
             "analyze", req.model_dump(), title=f"Analyze: {a['original_name']}"
         )
     )
+
+
+# ------------------------------------------------------------------ visuals, AI images, one-click
+@router.post("/api/stock/search")
+def stock_search(req: StockSearchRequest) -> dict:
+    try:
+        items = stock.search(S(), req.provider, req.query, req.kind, req.orientation, per_page=18)
+    except ProviderError as e:
+        raise _err(e) from e
+    return {"items": [i.to_dict() for i in items], "provider": req.provider, "query": req.query}
+
+
+@router.post("/api/stock/import", status_code=201)
+def stock_import(req: StockImportRequest) -> dict:
+    """Download a search result into the library. Only items from a recent search are accepted
+    (the server's cached copy is used, so URLs and licence data cannot be supplied by the client)."""
+    it = req.item
+    item = stock.find_listed(S(), str(it.get("provider", "")), str(it.get("id", "")), str(it.get("kind", "")))
+    if not item:
+        raise HTTPException(400, "Search for the item first; only recent search results can be imported")
+    try:
+        return stock.download(S(), item, tags=req.tags)
+    except (ProviderError, UploadError) as e:
+        raise _err(e) from e
+
+
+@router.post("/api/visuals/auto", status_code=202)
+def visuals_auto(req: AutoVisualsRequest) -> dict:
+    _check_assets([sc.asset_id for sc in req.storyboard.scenes])
+    return job_out(JobRepo(S()).create("visuals", req.model_dump(), title=f"Visuals: {req.storyboard.title or 'storyboard'}"))
+
+
+@router.post("/api/ai/image", status_code=202)
+def ai_image(req: AIImageRequest) -> dict:
+    st = comfyui.status(S())
+    if not st.get("ready"):
+        raise HTTPException(503, f"AI image generation unavailable: {st.get('reason', 'not configured')}")
+    return job_out(JobRepo(S()).create("aiimage", req.model_dump(), title=f"AI image: {req.prompt[:60]}"))
+
+
+@router.post("/api/generate", status_code=202)
+def generate_reel(req: AutoReelRequest) -> dict:
+    """One-click reel generation (topic -> finished MP4) as a single background job."""
+    o = req.options
+    _check_assets([o.brand.logo_asset_id, o.music.asset_id, None if req.music in ("auto", "none") else req.music])
+    if o.voice.provider == "upload":
+        raise HTTPException(400, "One-click generation supports Edge TTS or no voice; use the editor for uploaded narration")
+    job = JobRepo(S()).create("auto", req.model_dump(), title=req.title or req.topic[:80],
+                              scheduled_for=req.scheduled_for, notes=req.notes)
+    return job_out(job)
+
+
+@router.get("/api/music")
+def music_list() -> list[dict]:
+    return music.list_tracks(S())
+
+
+@router.post("/api/music/{track_id}", status_code=201)
+def music_ensure(track_id: str) -> dict:
+    try:
+        return music.ensure_track(S(), track_id)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
+
+
+@router.get("/api/presets")
+def presets_list() -> list[dict]:
+    return presets.list_presets()
 
 
 @router.post("/api/batch", status_code=202)

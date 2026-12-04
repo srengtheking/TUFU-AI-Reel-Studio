@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def _bool(name: str, default: bool) -> bool:
@@ -57,6 +57,14 @@ class Settings:
     whisper_compute_type: str = "int8"
     whisper_allow_download: bool = False
     comfyui_url: str = ""
+    comfyui_checkpoint: str = ""  # empty = first checkpoint reported by the server
+    comfyui_workflow: str = ""  # optional path to an API-format workflow JSON with {{placeholders}}
+    comfyui_timeout: int = 600
+    # Stock media (optional, user-supplied free API keys)
+    pexels_api_key: str = ""
+    pixabay_api_key: str = ""
+    openverse_enabled: bool = True  # keyless Creative Commons image search (online)
+    stock_max_download_mb: int = 80
     extra: dict = field(default_factory=dict)
 
     @property
@@ -120,6 +128,13 @@ def get_settings() -> Settings:
         whisper_compute_type=os.getenv("WHISPER_COMPUTE_TYPE", "int8"),
         whisper_allow_download=_bool("WHISPER_ALLOW_DOWNLOAD", False),
         comfyui_url=os.getenv("COMFYUI_URL", "").rstrip("/"),
+        comfyui_checkpoint=os.getenv("COMFYUI_CHECKPOINT", ""),
+        comfyui_workflow=os.getenv("COMFYUI_WORKFLOW", ""),
+        comfyui_timeout=_int("COMFYUI_TIMEOUT", 600),
+        pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
+        pixabay_api_key=os.getenv("PIXABAY_API_KEY", "").strip(),
+        openverse_enabled=_bool("OPENVERSE_ENABLED", True),
+        stock_max_download_mb=_int("STOCK_MAX_DOWNLOAD_MB", 80),
     )
     s.ensure_dirs()
     return s

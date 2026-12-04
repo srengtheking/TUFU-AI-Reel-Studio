@@ -39,7 +39,44 @@ def motion_expr(motion: str, n: int) -> tuple[str, str, str]:
         return "1.15", f"(iw-iw/zoom)*on/{N}", center_y
     if motion == "pan_left":
         return "1.15", f"(iw-iw/zoom)*(1-on/{N})", center_y
+    if motion == "pan_down":
+        return "1.15", center_x, f"(ih-ih/zoom)*on/{N}"
+    if motion == "pan_up":
+        return "1.15", center_x, f"(ih-ih/zoom)*(1-on/{N})"
+    if motion == "ken_burns":  # slow zoom in while drifting from top-left towards centre (eased)
+        e = f"(0.5-0.5*cos(PI*on/{N}))"
+        return f"1.05+0.17*{e}", f"(iw-iw/zoom)*(0.25+0.25*{e})", f"(ih-ih/zoom)*(0.2+0.3*{e})"
     return "1", "0", "0"
+
+
+AUTO_MOTIONS = ["zoom_in", "pan_right", "ken_burns", "zoom_out", "pan_left", "pan_up"]
+
+
+def effects_chain(effects, size: tuple[int, int]) -> str:  # type: ignore[no-untyped-def]
+    """FFmpeg filters for colour grade / vignette / grain / letterbox ("" when nothing is enabled)."""
+    w, h = size
+    f: list[str] = []
+    grades = {
+        "cinematic": "eq=contrast=1.08:saturation=0.9:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04",
+        "warm": "colorbalance=rs=0.06:gs=0.02:bs=-0.05:rm=0.04:bm=-0.04,eq=saturation=1.08",
+        "cool": "colorbalance=rs=-0.05:bs=0.07:rm=-0.03:bm=0.05,eq=saturation=0.95",
+        "vivid": "eq=contrast=1.06:saturation=1.3",
+        "bw": "hue=s=0,eq=contrast=1.12",
+        "vintage": "curves=preset=vintage,eq=saturation=0.85",
+    }
+    if effects.grade in grades:
+        f.append(grades[effects.grade])
+    if effects.vignette:
+        f.append("vignette=angle=PI/5")
+    if effects.grain:
+        f.append("noise=alls=7:allf=t")
+    if effects.letterbox:
+        bar = int(h * 0.045)
+        f.append(f"drawbox=x=0:y=0:w={w}:h={bar}:color=black:t=fill,drawbox=x=0:y={h - bar}:w={w}:h={bar}:color=black:t=fill")
+    return ",".join(f)
+
+
+EXPORT_CRF = {"high": 17, "standard": 20, "small": 25}
 
 
 def image_clip(ctx: JobContext, src: Path, seconds: float, motion: str, size: tuple[int, int], out: Path) -> None:
@@ -176,7 +213,8 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
         (ctx.work / "captions.ass").write_text(
             cap.to_ass(burn_cues, (W, H), font=s.caption_font, font_size=fs, style=co.style, position=co.position,
                        color=co.color, outline_color=co.outline_color, highlight_color=co.highlight_color,
-                       watermark=opts.brand.watermark_text, watermark_pos=opts.brand.position, overlays=overlays),
+                       watermark=opts.brand.watermark_text, watermark_pos=opts.brand.position, overlays=overlays,
+                       animation=co.animation),
             encoding="utf-8",
         )
 
@@ -200,6 +238,10 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             acc_len = off + L
         acc = f"j{k}"
     vlast = acc
+    fx = effects_chain(opts.effects, (W, H))
+    if fx:
+        fc.append(f"[{vlast}]{fx}[vfx]")
+        vlast = "vfx"
     if ass_needed:
         fc.append(f"[{vlast}]{ass_filter(s)}[vsub]")
         vlast = "vsub"
@@ -262,7 +304,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     out_name = "reel.mp4"
     args = [*inputs, "-filter_complex", ";".join(fc), "-map", "[vout]"]
     args += ["-map", "[aout]", *audio_encode_args()] if alast else ["-an"]
-    args += ["-t", f"{total:.3f}", *video_encode_args(crf=20 if opts.quality == "final" else 24), *mp4_args(), str(ctx.out / out_name)]
+    args += ["-t", f"{total:.3f}", *video_encode_args(crf=EXPORT_CRF[opts.export] if opts.quality == "final" else 24), *mp4_args(), str(ctx.out / out_name)]
     ctx.progress(75, "Encoding final video")
     ctx.ffmpeg(args, expected=total, lo=75, hi=97, message="Encoding final video")
 
@@ -284,7 +326,8 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     for aid in assets_used:
         a = ctx.assets.get(aid)
         if a:
-            licenses.append({"asset_id": aid, "name": a["original_name"], "source": a["source"], "license": a["license"]})
+            licenses.append({"asset_id": aid, "name": a["original_name"], "source": a["source"], "license": a["license"],
+                             "attribution": a.get("attribution", ""), "origin": a.get("origin", "")})
     meta = {
         "title": req.title or sb.title, "lang": sb.lang, "mode": req.mode, "aspect": opts.aspect, "quality": opts.quality,
         "duration": verify["duration"], "providers": providers_used, "visuals": _visual_labels(scenes, ctx),
@@ -293,19 +336,35 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     }
     (ctx.out / "metadata.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     outputs.append("metadata.json")
+    credits = [x["attribution"] for x in licenses if x.get("attribution")]
+    if credits:
+        lines = ["Media credits for this video (include where the platform allows):", "", *credits, ""]
+        (ctx.out / "CREDITS.txt").write_text("\n".join(lines), encoding="utf-8")
+        outputs.append("CREDITS.txt")
     return outputs, {"verify": verify, "timeline": timeline, "metadata": meta, "cues": [c.__dict__ for c in cues]}
 
 
+def visual_label(asset: dict | None, motion: str, template: str | None = None) -> str:
+    """Honest description of a scene visual: who made it and whether motion is real or a pan/zoom."""
+    if asset is None:
+        return f"procedural template '{template or 'midnight'}' (not AI-generated)"
+    origin = (asset.get("origin") or "").split(":")[0]
+    still = f"animated still: {motion}"
+    if origin in ("pexels", "pixabay", "openverse"):
+        what = "stock video clip" if asset["kind"] == "video" else f"stock photo ({still})"
+        return f"{what} from {origin.capitalize()}, {asset.get('license', '')}".strip()
+    if origin == "comfyui":
+        return f"AI-generated image via ComfyUI ({still}; motion is not generative)"
+    if origin == "builtin":
+        return "built-in generated asset"
+    return "uploaded video clip" if asset["kind"] == "video" else f"uploaded image ({still})"
+
+
 def _visual_labels(scenes: list[Scene], ctx: JobContext) -> list[str]:
-    labels = []
-    for sc in scenes:
-        if sc.asset_id:
-            a = ctx.assets.get(sc.asset_id)
-            kind = a["kind"] if a else "asset"
-            labels.append("uploaded video clip" if kind == "video" else f"uploaded image (animated still: {sc.motion})")
-        else:
-            labels.append(f"procedural template '{sc.template or 'midnight'}' (not AI-generated)")
-    return labels
+    return [
+        visual_label(ctx.assets.get(sc.asset_id) if sc.asset_id else None, sc.motion, sc.template)
+        for sc in scenes
+    ]
 
 
 def _timing_label(opts: RenderOptions, sentences: list[list], scenes: list[Scene]) -> str:

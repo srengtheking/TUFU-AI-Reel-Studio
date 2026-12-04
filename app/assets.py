@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 import uuid
@@ -72,6 +73,65 @@ async def ingest(
             "source": (source or "user-upload")[:300],
             "license": (license or "user-owned")[:300],
             "sha256": vf.sha256,
+        }
+    )
+
+
+def ingest_file(
+    path: Path,
+    settings: Settings,
+    *,
+    original_name: str,
+    source: str,
+    license: str,
+    origin: str = "",
+    attribution: str = "",
+    tags: str = "",
+    expect: set[str] | None = None,
+) -> dict:
+    """Validate and store a file produced by the app (stock download, AI image, generated music).
+
+    ``path`` is moved into the asset store on success and deleted on failure.
+    """
+    h = hashlib.sha256()
+    size = 0
+    try:
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+                size += len(chunk)
+        if size == 0:
+            raise UploadError(f"'{original_name}' is empty")
+        if size > settings.max_upload_mb * 1024 * 1024:
+            raise UploadError(f"'{original_name}' exceeds {settings.max_upload_mb} MB", 413)
+        vf = validate_file(path, size, h.hexdigest(), settings, expect)
+        aid = uuid.uuid4().hex
+        dest = store_validated(vf, aid, settings)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    try:
+        make_derivatives(vf.kind, dest)
+    except Exception:  # noqa: BLE001
+        pass
+    return AssetRepo(settings).add(
+        {
+            "id": aid,
+            "kind": vf.kind,
+            "filename": dest.name,
+            "original_name": original_name[:200],
+            "mime": vf.mime,
+            "bytes": vf.bytes,
+            "width": vf.width,
+            "height": vf.height,
+            "duration": vf.duration,
+            "has_audio": int(vf.has_audio),
+            "source": source[:300],
+            "license": license[:300],
+            "sha256": vf.sha256,
+            "origin": origin[:200],
+            "attribution": attribution[:600],
+            "tags": tags[:300],
         }
     )
 
