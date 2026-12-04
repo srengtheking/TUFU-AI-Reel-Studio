@@ -138,7 +138,7 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. Next: (approval) download LCM_Dreamshaper_v7 (~4.3 GB) and measure real AI-image speed/quality; then effects/animated captions (task 4), performance, full regression.
+0. Next: professional video effects and animated captions (task 4 of the user's list), then performance, full regression.
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
@@ -246,7 +246,11 @@ Live one-click reel (job `647f567d…`): each 5 s scene had only 2.2–2.6 s of 
 - New tests (simulated service): generate + cache + other models unloaded first, missing-model message, API 503 + capabilities, AI image job + labels. `pytest -q` → **92 passed**; ruff clean; frontend build OK.
 - Real service in Docker with the 8.8 MB test pipeline `hf-internal-testing/tiny-stable-diffusion-torch` (deleted afterwards): SD path (25 steps) and LCM path (4 steps) both returned valid PNGs; studio `/api/capabilities` → `ai_image.ready=true, backend=local`; `/api/ai/image` job → 512x896 asset labelled "AI-generated locally (…, seed 3)". Found + fixed: attention slicing made generation **3x slower** on this CPU (20.4 s vs 6.5 s) → now opt-in (`IMAGEGEN_ATTENTION_SLICING`).
 - Speed of the real model, measured with its exact UNet/VAE configs and random weights (same compute, no download), 4 threads: UNet **3.1 s/step** at 512x512, **6.2 s/step** at 512x896; VAE decode 512x896 **18.3 s** → ~45 s per 9:16 image with 4 LCM steps, plus model load.
-- Not verified: image quality and real RAM/load time with the actual weights (download needs approval); ComfyUI against a real server.
+- **Real model (user approved the download, 2026-12-04):** `python server.py download` fetched 13 files in 10 min 53 s, 4.0 GB on disk (unet 3,438,495,328 B, text encoder 492,265,168 B, VAE 334,643,268 B, matching the Hub sizes).
+- Benchmark (`data/bench/imagegen/`, 512x896, 4 LCM steps, seed 42, 4 threads): 56.5 / 46.3 / 51.9 / 46.4 s per image (the first includes the ~1 s memory-mapped load); RSS 3.6 → 4.4 GB; container 3.5 GiB afterwards (idle unload after 300 s).
+- Visual check (contact sheet): soup and dark bedroom look clean and photographic; rice-field farmer has a duplicated hat and a smeared face; the neon street is painterly with gibberish signs. People, hands and text are the weak spots (typical for SD1.5-class models; LCM ignores negative prompts).
+- Live one-click reel with `visuals.source="ai"` (job `847f42a4…`, "Easy vegetable soup for a rainy day", Edge EN, fit_voice): **230 s** total, 4/4 scenes `ai:local`, 16.4 s 720x1280 h264/aac; frames on-topic (kitchen, chef chopping carrots, soup pots, bowl with bread); the chef's face and hands are distorted. Metadata: "AI-generated locally (SimianLuo/LCM_Dreamshaper_v7, seed 1000…)", licence "MIT (per model card)", visual labels "animated still … motion is not generative".
+- Not verified: ComfyUI against a real server; Khmer visual prompts (keywords are translated to English first, as for stock search).
 
 ## Frontend styling — 2026-12-04
 
