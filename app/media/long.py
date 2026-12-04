@@ -175,6 +175,7 @@ def analyze(ctx: JobContext, req: AnalyzeRequest) -> tuple[list[str], dict]:
             ctx.ffmpeg(["-i", src, "-vn", "-ac", "1", "-ar", "16000", wav])
             tr = transcribe.transcribe(ctx.settings, wav, detected_lang, progress=ctx.span(48, 85, "Transcribing audio"), check=ctx.check)
             segments = tr["segments"]
+            notes.extend(tr.get("notes", []))
             detected_lang = detected_lang or (tr["language"] if tr["language"] in ("en", "km") else None)
             wav.unlink(missing_ok=True)
         else:

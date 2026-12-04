@@ -1,4 +1,5 @@
 """FastAPI application entry point: ``uvicorn app.main:app``."""
+
 from __future__ import annotations
 
 import logging
@@ -39,7 +40,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     app = FastAPI(title="TUFU AI Reel Studio", version=VERSION, lifespan=lifespan)
 
     @app.middleware("http")
@@ -58,7 +61,11 @@ def create_app() -> FastAPI:
     app.include_router(router)
     app.include_router(media_router)
     if FRONTEND.exists():
-        app.mount("/assets", StaticFiles(directory=FRONTEND / "assets", check_dir=False), name="ui-assets")
+        app.mount(
+            "/assets",
+            StaticFiles(directory=FRONTEND / "assets", check_dir=False),
+            name="ui-assets",
+        )
 
         @app.get("/{path:path}", include_in_schema=False)
         def spa(path: str) -> FileResponse:
@@ -67,7 +74,10 @@ def create_app() -> FastAPI:
             f = (FRONTEND / path).resolve()
             if path and f.is_file() and f.is_relative_to(FRONTEND):
                 return FileResponse(f)
-            return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
+            return FileResponse(
+                FRONTEND / "index.html", headers={"Cache-Control": "no-cache"}
+            )
+
     return app
 
 

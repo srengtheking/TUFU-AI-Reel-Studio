@@ -66,6 +66,18 @@ def _local_model_dir(settings: Settings) -> Path | None:
     return None
 
 
+def _read_wav16k(path: Path):  # type: ignore[no-untyped-def]
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(path), "rb") as w:
+        if w.getframerate() != 16000 or w.getnchannels() != 1 or w.getsampwidth() != 2:
+            raise ProviderError("Transcription expects 16 kHz mono 16-bit WAV")
+        data = w.readframes(w.getnframes())
+    return np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
+
+
 def transcribe(
     settings: Settings,
     audio: Path,
@@ -92,7 +104,10 @@ def transcribe(
             local_files_only=not settings.whisper_allow_download,
         )
         _model_cache[key] = model
-    segments, info = model.transcribe(str(audio), language=lang or None, vad_filter=True, word_timestamps=False)  # type: ignore[attr-defined]
+    # Decode the 16 kHz mono WAV ourselves: avoids PyAV version incompatibilities inside faster-whisper.
+    samples = _read_wav16k(audio)
+    segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=False)  # type: ignore[attr-defined]
+    detected = getattr(info, "language", lang)
     out = []
     total = max(1.0, float(getattr(info, "duration", 0) or 1))
     for seg in segments:
@@ -107,4 +122,24 @@ def transcribe(
         )
         if progress:
             progress(min(1.0, seg.end / total))
-    return {"language": getattr(info, "language", lang), "segments": out}
+    notes: list[str] = []
+    if detected == "km" and out and khmer_ratio(" ".join(x["text"] for x in out)) < 0.5:
+        notes.append(
+            f"Whisper '{settings.whisper_model}' returned Khmer speech mostly without Khmer script "
+            "(romanized). Edit the transcript before using it as captions, or try a larger model "
+            "(WHISPER_MODEL=small/medium; larger download)."
+        )
+    return {"language": detected, "segments": out, "notes": notes}
+
+
+def khmer_ratio(text: str) -> float:
+    """Share of letters that are in the Khmer Unicode block (U+1780-U+17FF, U+19E0-U+19FF)."""
+
+    def is_km(c: str) -> bool:
+        return 0x1780 <= ord(c) <= 0x17FF or 0x19E0 <= ord(c) <= 0x19FF
+
+    letters = [c for c in text if c.isalpha() or is_km(c)]
+    if not letters:
+        return 0.0
+    km = sum(1 for c in letters if is_km(c))
+    return km / len(letters)

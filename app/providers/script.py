@@ -48,7 +48,11 @@ def _balanced_groups(sentences: list[str], k: int) -> list[list[str]]:
     for i, sentence in enumerate(sentences):
         remaining_sentences = len(sentences) - i
         remaining_groups = k - len(groups)
-        if groups[-1] and remaining_groups > 0 and (size >= target or remaining_sentences <= remaining_groups):
+        if (
+            groups[-1]
+            and remaining_groups > 0
+            and (size >= target or remaining_sentences <= remaining_groups)
+        ):
             groups.append([])
             size = 0
         groups[-1].append(sentence)
@@ -67,7 +71,9 @@ def from_script(
     scene_count = max(1, min(scene_count, 60))
     n_groups = scene_count if asset_ids else min(scene_count, len(sentences))
     groups = _balanced_groups(sentences, min(n_groups, len(sentences)))
-    groups += [[] for _ in range(n_groups - len(groups))]  # extra image scenes without narration
+    groups += [
+        [] for _ in range(n_groups - len(groups))
+    ]  # extra image scenes without narration
     sep = "" if lang == "km" else " "
     scenes = [
         Scene(id=f"s{i + 1}", narration=sep.join(g).strip())
@@ -197,8 +203,23 @@ def from_ollama(
         )
     _assign_visuals(scenes, asset_ids)
     _fit_durations(scenes, seconds, lang)
-    title = str(data.get("title") or topic)[:200]
-    return Storyboard(title=title, lang=lang, scenes=scenes, source="ollama")  # type: ignore[arg-type]
+    title = str(data.get("title") or topic).strip()
+    if len(title) > 80:
+        title = title[:80].rsplit(" ", 1)[0] or title[:80]
+    warnings: list[str] = []
+    if lang == "km":
+        from .transcribe import khmer_ratio
+
+        text = " ".join(s.narration for s in scenes)
+        warnings.append(
+            f"AI-written Khmer from '{settings.ollama_model}' can be grammatically valid but repetitive or "
+            "off-topic. Read and edit every scene before rendering."
+        )
+        if khmer_ratio(text) < 0.8:
+            warnings.append(
+                "Some narration is not in Khmer script; edit it or switch to a manual script."
+            )
+    return Storyboard(title=title, lang=lang, scenes=scenes, source="ollama", warnings=warnings)  # type: ignore[arg-type]
 
 
 def generate(settings: Settings, req: StoryboardRequest) -> Storyboard:

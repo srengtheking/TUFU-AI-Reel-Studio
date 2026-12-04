@@ -40,7 +40,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
             from .schemas import StoryboardRequest
 
             ctx.progress(1, "Writing script")
-            sb = script.generate(ctx.settings, StoryboardRequest.model_validate(params.pop("storyboard_request")))
+            sb = script.generate(
+                ctx.settings,
+                StoryboardRequest.model_validate(params.pop("storyboard_request")),
+            )
             params["storyboard"] = sb.model_dump()
         return render_story(ctx, StoryRenderRequest.model_validate(params))
     if kind == "long":
@@ -136,7 +139,9 @@ class Worker:
         while not self.stop.is_set():
             self.last_loop = time.time()
             try:
-                (self.s.data_dir / "worker.alive").write_text(f"{time.time()}\n{self.id}\n{self.current or ''}")
+                (self.s.data_dir / "worker.alive").write_text(
+                    f"{time.time()}\n{self.id}\n{self.current or ''}"
+                )
                 if time.time() - last_cleanup > 3600:
                     self.cleanup()
                     last_cleanup = time.time()

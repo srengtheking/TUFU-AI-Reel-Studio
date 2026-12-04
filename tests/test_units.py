@@ -171,6 +171,11 @@ def test_ollama_malformed_and_valid_json(settings, monkeypatch):
     monkeypatch.setattr(ollama.httpx, "post", lambda *a, **k: R("Here you go: " + good))
     sb = script.from_ollama(settings, "cats", "en", 20, [])
     assert sb.source == "ollama" and len(sb.scenes) == 2 and sb.title == "Cats"
+    assert sb.warnings == []
+    km = '{"title":"ឆ្មា","scenes":[{"narration":"ឆ្មាដេកច្រើន។","visual_prompt":"cat","duration":5},{"narration":"Follow us","visual_prompt":"cat","duration":5}]}'
+    monkeypatch.setattr(ollama.httpx, "post", lambda *a, **k: R(km))
+    sb = script.from_ollama(settings, "ឆ្មា", "km", 20, [])
+    assert len(sb.warnings) == 2 and "edit" in sb.warnings[0]
 
 
 def test_highlight_scoring_prefers_loud_section():
@@ -187,3 +192,11 @@ def test_piecewise_crop_expression():
 
     e = piecewise_expr([(0, 0.2), (1, 0.8)], max_x=1000, src_w=2000, out_w=500)
     assert e.startswith("if(lt(t,1.00),150+(1000)") or "if(lt(t,1.00)" in e
+
+
+def test_khmer_ratio_flags_romanized_transcripts():
+    from app.providers.transcribe import khmer_ratio
+
+    assert khmer_ratio("សូមស្វាគមន៍មកកាន់កម្មវិធី") > 0.95
+    assert khmer_ratio("Somswa kum mokkan kambithi") == 0.0
+    assert khmer_ratio("") == 0.0

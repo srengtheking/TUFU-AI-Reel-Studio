@@ -47,6 +47,8 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("WORKER_MODE", os.getenv("TEST_WORKER_MODE", "off"))
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # unreachable unless a test overrides
+    monkeypatch.setenv("WHISPER_MODEL", "")  # transcription off: tests never download models
+    monkeypatch.setenv("WHISPER_ALLOW_DOWNLOAD", "false")
     monkeypatch.setenv("FFMPEG_THREADS", "4")
     monkeypatch.setenv("CAPTION_FONT", os.getenv("TEST_CAPTION_FONT", "Noto Sans Khmer"))
     from app import config

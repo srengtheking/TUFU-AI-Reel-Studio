@@ -65,6 +65,9 @@ class Storyboard(BaseModel):
     lang: Lang = "en"
     scenes: list[Scene] = Field(min_length=1, max_length=60)
     source: str = Field(default="manual", max_length=40)  # manual | ollama | template
+    warnings: list[str] = Field(
+        default_factory=list, max_length=10
+    )  # shown to the user, not rendered
 
     @model_validator(mode="after")
     def _ids(self) -> Storyboard:

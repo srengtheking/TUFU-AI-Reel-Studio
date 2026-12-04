@@ -20,7 +20,7 @@ Last updated: 2026-12-04 (session 1). Resume from **Next action** at the bottom.
 |---|---|---|
 | 1 Stabilize MVP | **Done (native verified; Docker see below)** | Modular backend, validation, durable queue, cancellation, retries, recovery, output verification, tests |
 | 2 Text/Image → Reel | **Mostly done** | Storyboard JSON + editor, Ollama/template/manual scripts, Edge TTS with sentence timing, transitions, overlays, ASS captions (Khmer-safe), music ducking, brand/watermark/logo. Not done: generative image/video providers (ComfyUI/SD), stock search, offline TTS |
-| 3 Long → Reels | **Mostly done** | Scene + audio-energy analysis, heuristic highlight scoring, optional Ollama re-rank, optional faster-whisper transcript, clip editing, center/fit/face-track crop, captions from editable transcript, music. Transcription not tested with a real model (not installed/downloaded) |
+| 3 Long → Reels | **Mostly done** | Scene + audio-energy analysis, heuristic highlight scoring, optional Ollama re-rank, optional faster-whisper transcript, clip editing, center/fit/face-track crop, captions from editable transcript, music. Transcription tested with Whisper `base`: EN exact; KM detected but romanized (note shown, edit transcript) |
 | 4 React studio | **Done (browser-tested core flows)** | Dashboard, wizard for 3 modes, storyboard editor (reorder/drag, timeline, cue editor, SRT import), media library with license fields + upload progress, voice preview, music/caption/brand controls with live caption preview, projects/history with cancel/retry/delete/duplicate/batch ZIP, batch generation, calendar + CSV, system status, EN/KM UI toggle |
 | 5 Release | **In progress** | Compose (studio + worker + ollama, healthchecks, localhost binding, resource limits), GPU override file, `.env.example`, backup/restore/package/dev scripts, CI workflow (not run on GitHub) |
 
@@ -32,14 +32,21 @@ API compatibility: original `POST /api/jobs` multipart, `GET /api/jobs/{id}` (`i
 ## Test evidence (actual runs)
 
 ### Automated — native Windows, Python 3.14.7, FFmpeg 9.1
-Command: `.\.venv\Scripts\python.exe -m pytest -q` → **43 passed** (≈28 s). `ruff check app tests scripts` → clean.
+Command: `.\.venv\Scripts\python.exe -m pytest -q` → **44 passed** (was 43; +Khmer-ratio test) (≈28 s). `ruff check app tests scripts` → clean.
 - Unit (19): Khmer grapheme clusters & wrapping never split COENG/vowel signs; SRT/VTT round-trip; ASS escaping; magic-byte sniffing; queue claim/cancel/retry/stale recovery; 5 threads × 15 jobs claim each job exactly once; storyboard from Khmer script; offline template; Ollama unreachable → clear error; Ollama malformed JSON → clear error; Ollama valid JSON (mocked HTTP); highlight scoring; crop expression.
 - Integration (22, real FFmpeg): health/capabilities; rejects fake JPEG, text file, truncated MP4 (and temp files cleaned); size limit 413; kind mismatch; rotation metadata swaps display size; media path traversal blocked; request validation (422/400); text mode template/no voice 720p; Khmer text + mocked TTS + music ducking + watermark + boxed captions at 1080×1920 with AAC; image mode with transitions (slide/cut), logo overlay, uploaded voice, 1:1; video-as-scene 16:9; long manual split (5 s ×3, AAC); long clips + fit + captions + music; face-track fallback; analyze (scene cut detected at ~6 s, candidates, disclaimer); **cancel during FFmpeg render → cancelled**, retry, delete rules; **restart recovery** (stale heartbeat → re-queued → done, attempts=2, persists across app restart); failed TTS → actionable message; legacy multipart endpoint; ZIP + calendar CSV + metadata patch; per-job size limit (413) and rollback of assets from a failed legacy request; graceful worker shutdown re-queues the running job.
 
 ### Online/provider checks
 - **Edge TTS (real, online)**: `scripts/sample_render.py <out> --tts edge` rendered EN and KM reels at 1080×1920, h264/aac, durations 12.0 s and 12.03 s (verified by ffprobe in-app). Voices `en-US-AriaNeural`, `km-KH-SreymomNeural`.
-- **Ollama**: NOT tested live — no model installed (pull needs approval, ≈2 GB). Code path tested with mocked HTTP only.
-- **faster-whisper**: NOT tested — package not installed natively (Python 3.14) and no model downloaded.
+- **Ollama `qwen2.5:3b`** (pulled with user approval, Docker CPU):
+  - EN storyboard: 200 in ~39 s, 6 coherent scenes (hook, 3 tips, CTA) with usable visual prompts.
+  - KM storyboard: 200 in 80–96 s, valid Khmer script but semantically incoherent/repetitive (e.g. repeated phrases, off-topic sentences) and over-long titles. Mitigation added: titles capped at 80 chars; `Storyboard.warnings` returned for AI Khmer (plus a non-Khmer-script check), shown above the storyboard editor (browser-verified). No model quality claim beyond "rough draft".
+- **faster-whisper 1.2.1 + Whisper `base`** (INSTALL_ML=true image, model 142 MB downloaded with approval into `data/models`):
+  - First run failed: `TypeError: open() got an unexpected keyword argument 'metadata_errors'` (faster-whisper 1.2.1 vs PyAV 15+). Fix: FFmpeg extracts 16 kHz mono WAV, the app decodes it with `wave` and passes a numpy array. (Pinning `av==14.4.0` was tried and dropped — no wheel, needs a compiler.)
+  - EN test video (32 s, known Edge-TTS script): language `en`, 10 segments, **text identical to the source script**, analysis 18 s; top candidate 6.16–21.68 s (score 81.8, hook words, clean boundaries).
+  - KM test video (23 s): language detected `km`, but text returned as **Latin romanization** ("Somswa kum mokkan…"). A Khmer-script `initial_prompt` was tried and produced garbage, so it was removed. Mitigation: `khmer_ratio()` check adds an analysis note telling the user to edit the transcript or try a larger model. Larger models (`small`/`medium`) untested.
+  - Long renders with transcript captions (Docker, `crop=fit`): EN 15.53 s (expected 15.533) and KM 15.0 s, 1080×1920 h264/aac. Frames inspected: EN cue matches speech timing; KM (user-edited Khmer transcript) shaped correctly with Noto Sans Khmer (ខ្ទឹម, ការ៉ុត), inside safe margins.
+  - Test hermeticity fix: the container's `WHISPER_*` env leaked into pytest (one test downloaded a model into a temp dir); the fixture now disables Whisper. Docker suite 44 passed (23.6 s), native 44 passed.
 
 ### Visual inspection
 - Frames extracted from the EN/KM sample renders (native, Khmer OS fallback font): Khmer shaping correct (subscripts in បង្កើត, ផ្ទាល់ render properly), captions inside safe margins, watermark top-right, overlay title. Found and fixed: a cue spanning a Khmer sentence end (`Studio។បង្កើត…`) → cues now never cross sentence boundaries.
@@ -55,7 +62,7 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **43 passed** (≈28 s). 
 - `docker compose config` and `docker compose -f compose.yaml -f compose.gpu.yaml config`: valid.
 - `docker compose up -d --build`: build OK; `studio` and `worker` report **healthy**; `curl.exe http://localhost:8090/api/health` → `status: ok`, worker `external` alive (separate container sharing `./data` SQLite — worked).
 - `fc-list` in image: Noto Sans Khmer Regular/Bold present.
-- **Full pytest suite inside the container**: `docker compose run --rm --no-deps -v <repo>/tests:/studio/tests:ro ... worker python -m pytest -q` → **43 passed** (≈24 s, same suite as native).
+- **Full pytest suite inside the container**: `docker compose run --rm --no-deps -v <repo>/tests:/studio/tests:ro ... worker python -m pytest -q` → **43 passed** (≈24 s); after ML rebuild **44 passed**.
 - `scripts/sample_render.py --tts edge` inside the container: EN 12.73 s and KM 12.67 s, 1080×1920 h264/aac. **Visual check with Noto Sans Khmer**: ស្ត្រីខ្មែរ និងការអប់រំគឺជាគន្លឹះនៃអនាគត។ shaped correctly (stacked coeng), inside safe margins; English caption + overlay title + watermark OK.
 - **Restart recovery**: long render (3 clips, fit) interrupted with `docker compose restart worker`:
   - first build (no graceful handling): job stayed `running` until heartbeat went stale (~45 s), then re-queued and finished on attempt 2;
@@ -72,11 +79,11 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **43 passed** (≈28 s). 
 - Single user, no auth; bind to localhost only.
 
 ## Approvals needed (not done without permission)
-1. `docker compose exec ollama ollama pull qwen2.5:3b` (~2 GB) to test AI script generation live.
-2. Build with `INSTALL_ML=true` and download a Whisper model (`base` ≈150 MB) to test transcription for long videos.
+- Done with approval (2026-12-04): `qwen2.5:3b` pulled; Whisper `base` downloaded.
+- Would need approval: a larger Whisper model (`small` ≈ 480 MB / `medium` ≈ 1.5 GB) to test Khmer-script transcription; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-1. With approval: pull `qwen2.5:3b` and test Ollama storyboard generation live in EN and KM (check Khmer script quality, malformed-output handling).
-2. With approval: build `INSTALL_ML=true`, download Whisper `base`/`small`, test long-video transcription in EN and KM and transcript-driven highlights + captions.
-3. Test face tracking with a real talking-head clip (user-supplied; no face fixture exists).
-4. Optional providers not yet implemented: ComfyUI/Stable Diffusion image generation, licensed stock search (user API key), offline English TTS (e.g. Piper — needs model download approval).
+1. (Approval) Try Whisper `small` for Khmer-script transcription; keep the romanization note if it still fails.
+2. Test face tracking with a real talking-head clip (user-supplied; no face fixture exists).
+3. Optional providers not yet implemented: ComfyUI/Stable Diffusion image generation, licensed stock search (user API key), offline English TTS (e.g. Piper — needs model download approval).
+4. Run the CI workflow once a remote exists (never pushed from here).

@@ -1,4 +1,5 @@
 """HTTP API routes."""
+
 from __future__ import annotations
 
 import csv
@@ -21,8 +22,16 @@ from .providers import ProviderError, ollama, script, transcribe, tts
 from .providers.visual import TEMPLATE_INFO
 from .repository import AssetRepo, JobRepo
 from .schemas import (
-    AnalyzeRequest, BatchRequest, JobMetaUpdate, LongRenderRequest, RenderOptions, Storyboard, StoryboardRequest,
-    StoryRenderRequest, TTSPreviewRequest, VoiceOptions,
+    AnalyzeRequest,
+    BatchRequest,
+    JobMetaUpdate,
+    LongRenderRequest,
+    RenderOptions,
+    Storyboard,
+    StoryboardRequest,
+    StoryRenderRequest,
+    TTSPreviewRequest,
+    VoiceOptions,
 )
 from .validation import UploadError
 
@@ -44,11 +53,36 @@ def _err(e: Exception) -> HTTPException:
 
 
 def job_out(job: dict) -> dict:
-    out = {k: job[k] for k in ("id", "kind", "title", "status", "progress", "message", "error", "attempts", "created_at",
-                               "updated_at", "started_at", "finished_at", "scheduled_for", "notes")}
+    out = {
+        k: job[k]
+        for k in (
+            "id",
+            "kind",
+            "title",
+            "status",
+            "progress",
+            "message",
+            "error",
+            "attempts",
+            "created_at",
+            "updated_at",
+            "started_at",
+            "finished_at",
+            "scheduled_for",
+            "notes",
+        )
+    }
     out["cancel_requested"] = job["cancel_requested"]
     out["files"] = job["outputs"]
-    out["outputs"] = [f"/media/{job['id']}/{name}" for name in job["outputs"] if name.endswith(".mp4")] if job["kind"] != "legacy" else [f"/media/{job['id']}/{n}" for n in job["outputs"]]
+    out["outputs"] = (
+        [
+            f"/media/{job['id']}/{name}"
+            for name in job["outputs"]
+            if name.endswith(".mp4")
+        ]
+        if job["kind"] != "legacy"
+        else [f"/media/{job['id']}/{n}" for n in job["outputs"]]
+    )
     out["downloads"] = {name: f"/media/{job['id']}/{name}" for name in job["outputs"]}
     out["result"] = job["result"]
     p = job["params"]
@@ -66,7 +100,9 @@ def health() -> dict:
     worker_age = None
     if alive_file.exists():
         try:
-            worker_age = round(time.time() - float(alive_file.read_text().split("\n", 1)[0]), 1)
+            worker_age = round(
+                time.time() - float(alive_file.read_text().split("\n", 1)[0]), 1
+            )
         except (ValueError, OSError):
             worker_age = None
     usage = shutil.disk_usage(s.data_dir)
@@ -75,9 +111,16 @@ def health() -> dict:
         "version": VERSION,
         "uptime_s": round(time.time() - _START),
         "ffmpeg": tools,
-        "worker": {"mode": s.worker_mode, "last_seen_s": worker_age, "alive": worker_age is not None and worker_age < 30},
+        "worker": {
+            "mode": s.worker_mode,
+            "last_seen_s": worker_age,
+            "alive": worker_age is not None and worker_age < 30,
+        },
         "jobs": JobRepo(s).counts(),
-        "disk": {"free_gb": round(usage.free / 1024**3, 1), "quota_gb": s.disk_quota_gb},
+        "disk": {
+            "free_gb": round(usage.free / 1024**3, 1),
+            "quota_gb": s.disk_quota_gb,
+        },
     }
 
 
@@ -93,18 +136,46 @@ def capabilities() -> dict:
     return {
         "languages": ["en", "km"],
         "voices": tts.VOICES,
-        "tts": {"edge": {"installed": edge_installed, "enabled": s.edge_tts_enabled, "online": True,
-                         "note": "Unofficial Microsoft Edge online voices; requires internet."},
-                "upload": {"enabled": True}, "none": {"enabled": True},
-                "offline_khmer": {"enabled": False, "note": "No offline Khmer TTS model has been verified."}},
+        "tts": {
+            "edge": {
+                "installed": edge_installed,
+                "enabled": s.edge_tts_enabled,
+                "online": True,
+                "note": "Unofficial Microsoft Edge online voices; requires internet.",
+            },
+            "upload": {"enabled": True},
+            "none": {"enabled": True},
+            "offline_khmer": {
+                "enabled": False,
+                "note": "No offline Khmer TTS model has been verified.",
+            },
+        },
         "ollama": ollama.status(s),
         "transcription": transcribe.status(s),
         "templates": [{"id": k, "label": v} for k, v in TEMPLATE_INFO.items()],
-        "transitions": ["fade", "dissolve", "slideleft", "slideright", "slideup", "wipeleft", "circleopen", "cut"],
+        "transitions": [
+            "fade",
+            "dissolve",
+            "slideleft",
+            "slideright",
+            "slideup",
+            "wipeleft",
+            "circleopen",
+            "cut",
+        ],
         "motions": ["zoom_in", "zoom_out", "pan_left", "pan_right", "none"],
         "aspects": ["9:16", "1:1", "16:9"],
-        "limits": {"max_upload_mb": s.max_upload_mb, "max_images": s.max_images, "max_video_seconds": s.max_video_seconds},
-        "visual_providers": {"upload": True, "template": True, "stock": False, "comfyui": False},
+        "limits": {
+            "max_upload_mb": s.max_upload_mb,
+            "max_images": s.max_images,
+            "max_video_seconds": s.max_video_seconds,
+        },
+        "visual_providers": {
+            "upload": True,
+            "template": True,
+            "stock": False,
+            "comfyui": False,
+        },
         "face_tracking": _cv2_available(),
     }
 
@@ -120,13 +191,19 @@ def _cv2_available() -> bool:
 
 # ------------------------------------------------------------------ assets
 @router.post("/api/assets", status_code=201)
-async def upload_asset(file: UploadFile = File(...), source: str = Form("user-upload"), license: str = Form("user-owned"),
-                       kind: str = Form("")) -> dict:
+async def upload_asset(
+    file: UploadFile = File(...),
+    source: str = Form("user-upload"),
+    license: str = Form("user-owned"),
+    kind: str = Form(""),
+) -> dict:
     s = S()
     expect = {kind} if kind in ("image", "video", "audio") else None
     try:
         asset_svc.check_quota(s, file.size or 0)
-        return await asset_svc.ingest(file, s, expect=expect, source=source, license=license)
+        return await asset_svc.ingest(
+            file, s, expect=expect, source=source, license=license
+        )
     except (UploadError, ValueError) as e:
         raise _err(e) from e
 
@@ -187,7 +264,11 @@ def asset_content(aid: str) -> FileResponse:
     """The user's own original file, served for in-app preview/trim (localhost only)."""
     a = AssetRepo(S()).get(aid)
     p = _asset_file(aid, "original")
-    return FileResponse(p, media_type=(a or {}).get("mime") or None, headers={"Cache-Control": "private, max-age=3600"})
+    return FileResponse(
+        p,
+        media_type=(a or {}).get("mime") or None,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 # ------------------------------------------------------------------ AI helpers
@@ -209,7 +290,9 @@ def tts_preview(req: TTSPreviewRequest) -> FileResponse:
 
 
 @router.post("/api/captions/parse")
-async def parse_captions(file: UploadFile | None = File(None), text: str = Form("")) -> list[dict]:
+async def parse_captions(
+    file: UploadFile | None = File(None), text: str = Form("")
+) -> list[dict]:
     content = text
     if file is not None:
         raw = await file.read(2 * 1024 * 1024 + 1)
@@ -241,19 +324,33 @@ def _check_assets(ids: list[str | None]) -> None:
             raise HTTPException(400, f"Asset {aid} not found")
         total += int(a["bytes"] or 0)
     if total > s.max_job_mb * 1024 * 1024:
-        raise HTTPException(413, f"Media used by this job exceeds the {s.max_job_mb} MB per-job limit")
+        raise HTTPException(
+            413, f"Media used by this job exceeds the {s.max_job_mb} MB per-job limit"
+        )
 
 
 def _story_assets(req: StoryRenderRequest) -> list[str | None]:
     o = req.options
-    return [sc.asset_id for sc in req.storyboard.scenes] + [o.voice.audio_asset_id, o.music.asset_id, o.brand.logo_asset_id]
+    return [sc.asset_id for sc in req.storyboard.scenes] + [
+        o.voice.audio_asset_id,
+        o.music.asset_id,
+        o.brand.logo_asset_id,
+    ]
 
 
 def _enqueue_story(req: StoryRenderRequest) -> dict:
     _check_assets(_story_assets(req))
     if req.options.voice.provider == "upload" and not req.options.voice.audio_asset_id:
-        raise HTTPException(400, "Upload narration audio or choose another voice option")
-    job = JobRepo(S()).create("story", req.model_dump(), title=req.title or req.storyboard.title, scheduled_for=req.scheduled_for, notes=req.notes)
+        raise HTTPException(
+            400, "Upload narration audio or choose another voice option"
+        )
+    job = JobRepo(S()).create(
+        "story",
+        req.model_dump(),
+        title=req.title or req.storyboard.title,
+        scheduled_for=req.scheduled_for,
+        notes=req.notes,
+    )
     return job_out(job)
 
 
@@ -268,8 +365,13 @@ def render_long(req: LongRenderRequest) -> dict:
     a = AssetRepo(S()).get(req.video_asset_id)
     if a and a["kind"] != "video":
         raise HTTPException(400, "Selected asset is not a video")
-    job = JobRepo(S()).create("long", {**req.model_dump(), "mode": "long"}, title=req.title or (a or {}).get("original_name", ""),
-                              scheduled_for=req.scheduled_for, notes=req.notes)
+    job = JobRepo(S()).create(
+        "long",
+        {**req.model_dump(), "mode": "long"},
+        title=req.title or (a or {}).get("original_name", ""),
+        scheduled_for=req.scheduled_for,
+        notes=req.notes,
+    )
     return job_out(job)
 
 
@@ -278,7 +380,11 @@ def analyze(req: AnalyzeRequest) -> dict:
     a = AssetRepo(S()).get(req.video_asset_id)
     if not a or a["kind"] != "video":
         raise HTTPException(400, "Choose an uploaded video")
-    return job_out(JobRepo(S()).create("analyze", req.model_dump(), title=f"Analyze: {a['original_name']}"))
+    return job_out(
+        JobRepo(S()).create(
+            "analyze", req.model_dump(), title=f"Analyze: {a['original_name']}"
+        )
+    )
 
 
 @router.post("/api/batch", status_code=202)
@@ -290,16 +396,32 @@ def batch(req: BatchRequest) -> list[dict]:
 
 @router.post("/api/jobs", status_code=202)
 async def create_job_legacy(
-    mode: str = Form(...), topic: str = Form(""), lang: str = Form("en"), seconds: int = Form(30),
-    generate: bool = Form(False), narrate: bool = Form(True), images: list[UploadFile] = File(default=[]),
-    video: UploadFile | None = File(None), music: UploadFile | None = File(None),
+    mode: str = Form(...),
+    topic: str = Form(""),
+    lang: str = Form("en"),
+    seconds: int = Form(30),
+    generate: bool = Form(False),
+    narrate: bool = Form(True),
+    images: list[UploadFile] = File(default=[]),
+    video: UploadFile | None = File(None),
+    music: UploadFile | None = File(None),
 ) -> dict:
     """Original MVP endpoint (multipart). Kept for compatibility; uploads become library assets."""
     s = S()
     images = [f for f in images if f.filename]
-    if mode not in ("text", "image", "long") or lang not in ("en", "km") or not 5 <= seconds <= 120 or len(images) > s.max_images or len(topic) > 10000:
+    if (
+        mode not in ("text", "image", "long")
+        or lang not in ("en", "km")
+        or not 5 <= seconds <= 120
+        or len(images) > s.max_images
+        or len(topic) > 10000
+    ):
         raise HTTPException(400, "Invalid settings")
-    if (mode == "long" and not video) or (mode == "image" and not images) or (mode == "text" and not topic.strip()):
+    if (
+        (mode == "long" and not video)
+        or (mode == "image" and not images)
+        or (mode == "text" and not topic.strip())
+    ):
         raise HTTPException(400, "Missing required input")
     created: list[str] = []
 
@@ -323,14 +445,28 @@ async def create_job_legacy(
     repo = JobRepo(s)
     if mode == "long":
         req = LongRenderRequest(video_asset_id=vid, split_seconds=seconds, lang=lang, options=opts)  # type: ignore[arg-type]
-        return {"id": repo.create("long", {**req.model_dump(), "mode": "long"}, title=topic[:80])["id"]}
+        return {
+            "id": repo.create(
+                "long", {**req.model_dump(), "mode": "long"}, title=topic[:80]
+            )["id"]
+        }
     sbreq = StoryboardRequest(topic=topic, lang=lang, seconds=seconds, provider="ollama" if generate else "manual", asset_ids=img_ids)  # type: ignore[arg-type]
-    params = {"mode": mode, "title": topic[:80], "options": opts.model_dump(), "storyboard_request": sbreq.model_dump()}
+    params = {
+        "mode": mode,
+        "title": topic[:80],
+        "options": opts.model_dump(),
+        "storyboard_request": sbreq.model_dump(),
+    }
     return {"id": repo.create("story", params, title=topic[:80])["id"]}
 
 
 @router.get("/api/jobs")
-def list_jobs(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), status: str | None = None, kind: str | None = None) -> dict:
+def list_jobs(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    status: str | None = None,
+    kind: str | None = None,
+) -> dict:
     jobs, total = JobRepo(S()).list(limit, offset, status, kind)
     return {"total": total, "items": [job_out(j) for j in jobs]}
 
@@ -393,14 +529,26 @@ def duplicate_job(jid: str) -> dict:
     job = repo.get(jid)
     if not job or job["kind"] not in ("story", "long"):
         raise HTTPException(404, "Job not found")
-    return job_out(repo.create(job["kind"], job["params"], title=job["title"], scheduled_for=job["scheduled_for"], notes=job["notes"]))
+    return job_out(
+        repo.create(
+            job["kind"],
+            job["params"],
+            title=job["title"],
+            scheduled_for=job["scheduled_for"],
+            notes=job["notes"],
+        )
+    )
 
 
 def _output_path(job: dict, name: str) -> Path:
     s = S()
     if name not in job["outputs"]:
         raise HTTPException(404, "File not found")
-    base = Path(job["legacy_dir"]) if job["kind"] == "legacy" and job.get("legacy_dir") else s.jobs_dir / job["id"] / "out"
+    base = (
+        Path(job["legacy_dir"])
+        if job["kind"] == "legacy" and job.get("legacy_dir")
+        else s.jobs_dir / job["id"] / "out"
+    )
     p = (base / name).resolve()
     if not p.is_relative_to(s.data_dir.resolve()) or not p.is_file():
         raise HTTPException(404, "File not found")
@@ -426,7 +574,12 @@ def _zip(ids: list[str]) -> StreamingResponse:
             continue
         for name in job["outputs"]:
             try:
-                files.append((f"{(job['title'] or 'reel')[:40].strip() or 'reel'}-{jid[:8]}/{name}", _output_path(job, name)))
+                files.append(
+                    (
+                        f"{(job['title'] or 'reel')[:40].strip() or 'reel'}-{jid[:8]}/{name}",
+                        _output_path(job, name),
+                    )
+                )
             except HTTPException:
                 continue
     if not files:
@@ -441,7 +594,11 @@ def _zip(ids: list[str]) -> StreamingResponse:
         while chunk := buf.read(1024 * 1024):
             yield chunk
 
-    return StreamingResponse(gen(), media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="tufu-reels.zip"'})
+    return StreamingResponse(
+        gen(),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="tufu-reels.zip"'},
+    )
 
 
 # ------------------------------------------------------------------ calendar
@@ -457,11 +614,28 @@ def calendar_csv() -> StreamingResponse:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["scheduled_for", "title", "status", "mode", "files", "notes", "job_id"])
-    for j in sorted((j for j in jobs if j.get("scheduled_for")), key=lambda j: j["scheduled_for"]):
-        w.writerow([j["scheduled_for"], j["title"], j["status"], j["params"].get("mode", j["kind"]), " ".join(j["outputs"]), j["notes"], j["id"]])
+    for j in sorted(
+        (j for j in jobs if j.get("scheduled_for")), key=lambda j: j["scheduled_for"]
+    ):
+        w.writerow(
+            [
+                j["scheduled_for"],
+                j["title"],
+                j["status"],
+                j["params"].get("mode", j["kind"]),
+                " ".join(j["outputs"]),
+                j["notes"],
+                j["id"],
+            ]
+        )
     data = "﻿" + buf.getvalue()  # BOM so Excel opens Khmer text correctly
-    return StreamingResponse(iter([data.encode("utf-8")]), media_type="text/csv; charset=utf-8",
-                             headers={"Content-Disposition": 'attachment; filename="tufu-content-calendar.csv"'})
+    return StreamingResponse(
+        iter([data.encode("utf-8")]),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="tufu-content-calendar.csv"'
+        },
+    )
 
 
 # ------------------------------------------------------------------ media (outputs only)
@@ -471,7 +645,13 @@ def media(jid: str, name: str) -> FileResponse:
     if not job:
         raise HTTPException(404, "File not found")
     p = _output_path(job, name)
-    types = {".mp4": "video/mp4", ".srt": "application/x-subrip", ".vtt": "text/vtt", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
+    types = {
+        ".mp4": "video/mp4",
+        ".srt": "application/x-subrip",
+        ".vtt": "text/vtt",
+        ".json": "application/json",
+        ".txt": "text/plain; charset=utf-8",
+    }
     return FileResponse(p, media_type=types.get(p.suffix, "application/octet-stream"))
 
 

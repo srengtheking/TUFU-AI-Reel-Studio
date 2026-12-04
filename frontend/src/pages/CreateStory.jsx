@@ -283,6 +283,11 @@ export default function CreateStory({ mode, initial }) {
 
       {step === 1 && storyboard && (
         <section className="card">
+          {(storyboard.warnings || []).map((w) => (
+            <p key={w} className="warn" role="status">
+              ⚠ {w}
+            </p>
+          ))}
           <StoryboardEditor
             storyboard={storyboard}
             assets={assets}

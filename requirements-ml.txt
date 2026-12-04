@@ -1,3 +1,5 @@
 # Optional local transcription (CPU int8 by default). Models are NOT downloaded unless
 # WHISPER_ALLOW_DOWNLOAD=true. Requires Python 3.12 wheels (used inside Docker).
+# Note: faster-whisper 1.2.1's own file decoding is incompatible with PyAV 15+, so the app
+# extracts 16 kHz mono WAV with FFmpeg and passes a numpy array (app/providers/transcribe.py).
 faster-whisper==1.2.1
