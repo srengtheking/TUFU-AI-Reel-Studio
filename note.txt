@@ -1,0 +1,1 @@
+Read CLAUDE.md and PROGRESS.md. Inspect the current implementation and continue from the last unfinished task. Do not repeat completed work. Run tests, fix remaining errors, update PROGRESS.md, and continue implementing the remaining phases.

@@ -1,0 +1,16 @@
+services:
+  studio:
+    build: .
+    ports:
+      - '127.0.0.1:8090:8090'
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen2.5:3b
+    volumes:
+      - ./data:/data
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+volumes:
+  ollama:

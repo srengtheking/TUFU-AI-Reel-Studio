@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"build":"esbuild src.jsx --bundle --minify --outfile=assets.js"},"dependencies":{"react":"18.3.1","react-dom":"18.3.1","esbuild":"0.25.0"}}
