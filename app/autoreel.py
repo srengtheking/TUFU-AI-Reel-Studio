@@ -90,6 +90,10 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
         encoding="utf-8",
     )
 
+    # One-click: scenes follow the narration (no silent stretches) unless the caller chose otherwise
+    if opts.pacing == "auto":
+        opts = opts.model_copy(update={"pacing": "fit_voice"})
+
     # 4. voice, captions, music mix, encode (existing renderer)
     rreq = StoryRenderRequest(
         mode="text",
@@ -101,6 +105,17 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
     )
     with ctx.stage(42, 100):
         outputs, result = render_story(ctx, rreq)
+    # keep the rendered scene lengths in the storyboard, so "open in editor" re-renders the same pacing
+    lengths = {t["id"]: t["duration"] for t in result.get("timeline", [])}
+    sb = sb.model_copy(
+        update={"scenes": [sc.model_copy(update={"duration": round(lengths.get(sc.id, sc.duration), 2)}) for sc in sb.scenes]}
+    )
+    total = float(result.get("verify", {}).get("duration") or 0)
+    if opts.pacing == "fit_voice" and total and total < 0.75 * req.seconds:
+        notes.append(
+            f"Paced to the narration: {total:.1f} s instead of the {req.seconds} s target "
+            "(the script is shorter than planned; write a longer script or use fixed pacing to keep the length)"
+        )
     result["auto"] = {
         "visuals": report,
         "notes": notes,

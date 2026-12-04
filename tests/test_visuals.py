@@ -748,6 +748,10 @@ def test_one_click_generate_offline(client, settings, run_jobs, fake_tts):
     )
     assert "auto-report.json" in j["files"]
     assert any("procedural template" in x for x in res["metadata"]["visuals"])
+    # one-click defaults to speech-fitted pacing; the storyboard keeps the rendered lengths
+    assert res["options"]["pacing"] == "fit_voice"
+    lengths = [t["duration"] for t in res["timeline"]]
+    assert [round(x["duration"], 2) for x in res["storyboard"]["scenes"]] == [round(x, 2) for x in lengths]
 
 
 def test_one_click_with_stock_writes_credits(

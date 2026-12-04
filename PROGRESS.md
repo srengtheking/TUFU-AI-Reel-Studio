@@ -138,12 +138,12 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. Next: one-click pacing (size scenes by speech length; footage per sentence) — task 2 of the user's list.
+0. Next: optional AI image generation (task 3 of the user's list; ComfyUI service exists, a CPU model download needs approval), then effects/animated captions, performance, full regression.
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
 3. (Approval/optional) ComfyUI + a small CPU model (e.g. SD-Turbo) to test AI images end to end.
-4. One-click pacing: short AI narration leaves silent gaps inside equal-length scenes; size scenes by speech length.
+4. ~~One-click pacing~~ done in v0.4.2 (see below). Still open: footage cut per sentence inside a long scene.
 5. Test face tracking with a real talking-head clip; run the CI workflow once a remote exists (never pushed from here).
 
 ## v0.4.0 — VoxCPM2 local voice (2026-12-04)
@@ -213,6 +213,25 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Live in Docker, before `WIKIMEDIA_CONTACT`: Commons answered **403 "Please respect our robot policy"** (and 429 after my burst of test queries); the test reel fell back to Openverse images. After the user set `WIKIMEDIA_CONTACT`: searches worked, but **file downloads still got 403** (download step used the plain User-Agent) → fixed: downloads from Wikimedia use the same contact User-Agent (other providers never receive the contact; tested).
 - Live one-click after the fix (job `647f567d…`, own 4-sentence script, media=video, Edge voice): 20.0 s 720x1280 h264/aac in 47 s; **all 4 scenes real Commons footage**: "Rice field Japan autumn" (CC BY 4.0), "Watering plants" (farmer working a field, CC BY-SA 4.0), NOAA/CIRA satellite storm loop for "monsoon rain" (public domain; on-topic but satellite view, carries a NOAA logo), "Traffic situation in Mango Avenue Cebu City" (CC BY-SA 4.0). Two queries broadened, one unrelated clip skipped; clip starts 0.9-8 s. CREDITS.txt lists all four. Found + fixed: metadata labelled these "uploaded video clip" (label now derives from the stock provider list; test covers every provider).
 - Final: `pytest -q` → **86 passed**; ruff clean.
+
+## v0.4.2 — one-click pacing (2026-12-04)
+
+### Problem (measured)
+Live one-click reel (job `647f567d…`): each 5 s scene had only 2.2–2.6 s of speech (captions at 0.1–2.5, 5.1–7.75, 10.1–12.55, 15.1–17.34 s) — about half of every scene was silence covered by music.
+
+### Implemented
+- `RenderOptions.pacing`: `auto` (default) | `fixed` | `fit_voice`. `auto` = `fit_voice` for one-click (`app/autoreel.py`) and `fixed` in the editor, so existing projects render exactly as before.
+- `fit_voice` (`app/media/render.py`): each narrated scene = end of speech + 0.45 s (`FIT_PAUSE`), last scene + 0.6 s more (`FIT_END_HOLD`), minimum 1.8 s (`FIT_MIN_SCENE`). Unnarrated scenes and voice "none"/upload are unchanged.
+- End of speech = `speech_end()` (`app/media/ffmpeg.py`, silencedetect −40 dB, trailing silence only; ffmpeg's EOF `silence_end` handled) but never earlier than the provider's last word/sentence timing, capped at the file length. Edge MP3s carry ~0.5 s trailing silence, which otherwise doubled the pause.
+- One-click writes the rendered scene lengths back into the returned storyboard ("open in editor" keeps the pacing) and adds a note when the reel ends < 75 % of the requested length.
+- UI: "Pacing" select in render settings (EN/KM).
+
+### Test evidence
+- New tests: `test_fit_voice_pacing_sizes_scenes_to_the_narration`, `test_fixed_pacing_is_the_editor_default`, `test_speech_end_ignores_trailing_silence`, one-click asserts `fit_voice` + storyboard lengths. `pytest -q` → **89 passed**; ruff clean; frontend build OK.
+- Live Docker one-click ("Three tips for better sleep", 20 s, Ollama script, Edge EN voice, auto visuals):
+  - before the trailing-silence fix: 27.4 s, ~1.1 s gap at every scene boundary;
+  - after (job `d5ced82f…`): 18.3 s 720x1280 h264/aac, 6 scenes 2.0–4.6 s, **largest gap between captions 0.21 s**, end hold 0.71 s.
+- Not verified: listening check of the cut points by ear; Khmer + VoxCPM2 under fit_voice (same code path, VoxCPM sentence timings).
 
 ## Frontend styling — 2026-12-04
 

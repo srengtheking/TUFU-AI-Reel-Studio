@@ -355,3 +355,56 @@ def test_word_timed_captions_from_tts(client, settings, run_jobs, monkeypatch):
     assert j["status"] == "done", j
     assert j["result"]["metadata"]["caption_timing"].startswith("Edge TTS word/phrase")
     assert abs(j["result"]["cues"][0]["start"] - 0.1) < 0.01  # first cue starts with the first spoken word
+
+
+# ------------------------------------------------------------------ pacing
+PACING_SB = {"lang": "en", "scenes": [
+    {"duration": 6, "narration": "This sentence is exactly forty five characters"},  # 3.0 s of (fake) speech
+    {"duration": 6, "narration": "Short line."},  # 1.0 s of speech -> minimum scene length
+]}
+
+
+def _render_pacing(client, run_jobs, pacing: str | None) -> dict:
+    opts = {"quality": "preview", "voice": {"provider": "edge"}}
+    if pacing:
+        opts["pacing"] = pacing
+    jid = client.post("/api/render/story", json={"mode": "text", "storyboard": PACING_SB, "options": opts}).json()["id"]
+    run_jobs()
+    job = wait_done(client, jid)
+    assert job["status"] == "done", job
+    return job["result"]
+
+
+def test_fit_voice_pacing_sizes_scenes_to_the_narration(client, run_jobs, fake_tts):
+    from app.media.render import FIT_END_HOLD, FIT_MIN_SCENE, FIT_PAUSE
+
+    res = _render_pacing(client, run_jobs, "fit_voice")
+    d = [t["duration"] for t in res["timeline"]]
+    speech = len(PACING_SB["scenes"][0]["narration"]) / 15
+    assert abs(d[0] - (speech + FIT_PAUSE)) < 0.05, d
+    assert abs(d[1] - max(FIT_MIN_SCENE, 1.0 + FIT_PAUSE + FIT_END_HOLD)) < 0.05, d
+    assert res["verify"]["duration"] < 7, res["verify"]  # vs ~11.5 s with the 6 s scene lengths
+    assert res["metadata"]["providers"]["pacing"] == "fit_voice"
+
+
+def test_fixed_pacing_is_the_editor_default(client, run_jobs, fake_tts):
+    for pacing in (None, "fixed"):
+        res = _render_pacing(client, run_jobs, pacing)
+        assert [round(t["duration"], 1) for t in res["timeline"]] == [6.0, 6.0]
+        assert res["verify"]["duration"] > 11
+
+
+def test_speech_end_ignores_trailing_silence(tmp_path):
+    from app.media.ffmpeg import media_info, speech_end
+
+    from tests.conftest import ff
+
+    talk = tmp_path / "talk.mp3"  # 1.5 s tone + 0.7 s silence, as Edge TTS files end
+    ff("-f", "lavfi", "-i", "sine=f=400:d=1.5", "-af", "apad=pad_dur=0.7", "-c:a", "libmp3lame", str(talk))
+    d = media_info(talk).duration
+    assert d > 2.1
+    assert abs(speech_end(talk, d) - 1.5) < 0.1
+    tone = tmp_path / "tone.mp3"  # no trailing silence -> unchanged
+    ff("-f", "lavfi", "-i", "sine=f=400:d=2", "-c:a", "libmp3lame", str(tone))
+    d2 = media_info(tone).duration
+    assert speech_end(tone, d2) == d2

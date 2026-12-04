@@ -27,6 +27,7 @@ export function defaultOptions() {
     quality: "final",
     export: "standard",
     transition_seconds: 0.5,
+    pacing: "auto",
     effects: { grade: "none", vignette: false, grain: false, letterbox: false },
     voice: { provider: "edge", voice: "", rate: 0, audio_asset_id: null },
     music: {
@@ -508,6 +509,16 @@ export function RenderSettings({
                 options={["standard", "high", "small"].map((v) => ({
                   value: v,
                   label: t(`ex_${v}`),
+                }))}
+              />
+            </Field>
+            <Field label={t("pacing")} hint={t("pacing_hint")}>
+              <Select
+                value={options.pacing || "auto"}
+                onChange={(v) => onChange({ ...options, pacing: v })}
+                options={["auto", "fit_voice", "fixed"].map((v) => ({
+                  value: v,
+                  label: t(`pacing_${v}`),
                 }))}
               />
             </Field>

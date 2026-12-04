@@ -15,7 +15,7 @@ from ..providers import ProviderError, voxcpm
 from ..providers.visual import render_template
 from ..schemas import RenderOptions, Scene, StoryRenderRequest
 from . import captions as cap
-from .ffmpeg import FPS, audio_encode_args, media_info, mp4_args, video_encode_args
+from .ffmpeg import FPS, audio_encode_args, media_info, mp4_args, speech_end, video_encode_args
 
 INTERMEDIATE = [
     "-c:v",
@@ -202,6 +202,11 @@ def build_cues(
     return [c for c in cues if c.end - c.start >= 0.05], overlays
 
 
+FIT_PAUSE = 0.45  # pause after each scene's narration when pacing="fit_voice"
+FIT_END_HOLD = 0.6  # extra hold on the last narrated scene
+FIT_MIN_SCENE = 1.8  # shortest scene, so a visual is on screen long enough to register
+
+
 def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], dict]:
     sb, opts, s = req.storyboard, req.options, ctx.settings
     scenes = sb.scenes
@@ -273,8 +278,21 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             )
             spec = voices.edge_fallback(spec, sb.lang, vo.voice, vo.rate)
             narrate_all(spec)
-        for i in narrated:
-            durs[i] = max(durs[i], float(voice_durs[i] or 0) + 0.35)
+        fit = opts.pacing == "fit_voice"
+        for k, i in enumerate(narrated):
+            speech = float(voice_durs[i] or 0)
+            if fit:
+                if voice_files[i] and speech:
+                    # ignore the TTS file's trailing silence, but never cut before the provider's last word timing
+                    timed = max((float(x[1]) for x in sentences[i] or []), default=0.0)
+                    speech = min(speech, max(speech_end(Path(voice_files[i]), speech), timed))
+                # speech + a breath (+ a longer hold on the final scene so the reel doesn't end mid-word)
+                tail = FIT_PAUSE + (FIT_END_HOLD if k == len(narrated) - 1 else 0.0)
+                durs[i] = max(FIT_MIN_SCENE, speech + tail)
+            else:
+                durs[i] = max(durs[i], speech + 0.35)
+        if fit:
+            providers_used["pacing"] = "fit_voice"
         providers_used["voice"] = spec.label()
         if spec.engine == "voxcpm":
             voice_info = {

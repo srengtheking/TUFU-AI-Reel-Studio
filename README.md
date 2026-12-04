@@ -5,7 +5,7 @@ Runs on Windows 11 with Docker Desktop (Linux containers), CPU-only by default. 
 
 | Mode | What it does |
 |---|---|
-| **One-click reel** | Type a topic, pick English/Khmer and a duration, click **Generate reel**: script → storyboard → automatic visuals → voice → word-timed captions → music → MP4 in one job. Open the result in the editor to change anything. |
+| **One-click reel** | Type a topic, pick English/Khmer and a duration, click **Generate reel**: script → storyboard → automatic visuals → voice → word-timed captions → music → MP4 in one job. Scenes are paced to the narration (no silent gaps; render setting **Pacing**, the editor keeps fixed scene lengths by default). Open the result in the editor to change anything. |
 | **Text → Reel** | Write a script (or draft one with a local Ollama model / offline template), edit the storyboard, add voice, music, captions and branding. Visuals come from your own images/videos or local procedural templates. |
 | **Image → Reel** | Animate your photos (pan / zoom), transitions between scenes, narration, captions, music. |
 | **Long video → Reels** | Analyse a long video (scene changes, audio energy, optional transcript), pick highlight candidates, trim clips, reframe to 9:16 (center crop, blurred fit, or face-follow), add captions and music. Equal-length splitting is available when AI is not. |

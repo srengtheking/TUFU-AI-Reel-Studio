@@ -216,6 +216,40 @@ def media_info(path: Path) -> MediaInfo:
     )
 
 
+def speech_end(path: Path, duration: float, *, noise_db: int = -40, timeout: float = 60) -> float:
+    """Where the audible content of ``path`` ends: ``duration`` minus trailing silence.
+
+    TTS files often carry 0.3-0.8 s of silence after the last word; scene pacing uses the real end.
+    Falls back to ``duration`` if ffmpeg fails or finds no trailing silence.
+    """
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-i", str(path), "-map", "0:a:0",
+           "-af", f"silencedetect=n={noise_db}dB:d=0.15", "-f", "null", "-"]
+    try:
+        err = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=timeout).stderr
+    except (OSError, subprocess.SubprocessError):
+        return duration
+    last_start: float | None = None
+    last_end: float | None = None
+    for line in err.splitlines():
+        for key in ("silence_start:", "silence_end:"):
+            if key in line:
+                try:
+                    val = float(line.rsplit(key, 1)[1].split()[0])
+                except (ValueError, IndexError):
+                    continue
+                if key == "silence_start:":
+                    last_start, last_end = val, None
+                else:
+                    last_end = val
+    # trailing = the last silence never ended, or ended at end of file (ffmpeg reports EOF as silence_end)
+    if last_start is None or last_start <= 0.2:
+        return duration
+    if last_end is not None and last_end < duration - 0.1:
+        return duration
+    return min(duration, last_start)
+
+
 def video_encode_args(crf: int = 21, preset: str = "veryfast") -> list[str]:
     return [
         "-c:v",

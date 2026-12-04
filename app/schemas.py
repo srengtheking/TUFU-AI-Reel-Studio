@@ -185,6 +185,10 @@ class RenderOptions(BaseModel):
     captions: CaptionOptions = Field(default_factory=CaptionOptions)
     brand: BrandOptions = Field(default_factory=BrandOptions)
     transition_seconds: float = Field(default=0.5, ge=0.1, le=2.0)
+    # Scene length vs narration: "fixed" keeps scene durations (only extends when speech is longer);
+    # "fit_voice" sizes each narrated scene to its speech + a short pause (no silent gaps);
+    # "auto" = fit_voice for one-click reels, fixed in the editor.
+    pacing: Literal["auto", "fixed", "fit_voice"] = "auto"
 
     @property
     def size(self) -> tuple[int, int]:
