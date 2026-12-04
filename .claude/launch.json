@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "studio-native",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8091"],
+      "port": 8091,
+      "env": { "DATA_DIR": "data-dev", "WORKER_MODE": "embedded", "CAPTION_FONT": "Khmer OS" }
+    }
+  ]
+}

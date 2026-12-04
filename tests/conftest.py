@@ -1,0 +1,109 @@
+"""Shared fixtures: isolated data dir, generated media fixtures, API client, mocked providers."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def ff(*args: str) -> None:
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True, timeout=120)
+
+
+@pytest.fixture(scope="session")
+def media_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Small generated media files (never user data)."""
+    d = tmp_path_factory.mktemp("fixtures")
+    ff("-f", "lavfi", "-i", "testsrc2=s=640x480:d=1", "-frames:v", "1", str(d / "landscape.jpg"))
+    ff("-f", "lavfi", "-i", "smptebars=s=400x800:d=1", "-frames:v", "1", str(d / "portrait.png"))
+    # 12 s landscape video with a scene change at 6 s and a tone that changes loudness
+    ff("-f", "lavfi", "-i", "testsrc=s=640x360:r=25:d=6", "-f", "lavfi", "-i", "smptebars=s=640x360:r=25:d=6",
+       "-f", "lavfi", "-i", "sine=f=440:d=12:sample_rate=44100",
+       "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v];[2:a]volume='if(lt(t,6),0.2,0.9)':eval=frame[a]",
+       "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(d / "long.mp4"))
+    # rotated phone-style clip (display matrix 90°), no audio
+    ff("-f", "lavfi", "-i", "testsrc=s=480x270:r=30:d=3", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(d / "plain.mp4"))
+    try:  # FFmpeg >= 6: display matrix side data
+        ff("-display_rotation", "90", "-i", str(d / "plain.mp4"), "-c", "copy", str(d / "rotated.mp4"))
+    except subprocess.CalledProcessError:  # older FFmpeg: legacy rotate tag
+        ff("-i", str(d / "plain.mp4"), "-c", "copy", "-metadata:s:v:0", "rotate=90", str(d / "rotated.mp4"))
+    ff("-f", "lavfi", "-i", "sine=f=330:d=4", "-c:a", "libmp3lame", "-b:a", "96k", str(d / "voice.mp3"))
+    ff("-f", "lavfi", "-i", "sine=f=220:d=3", str(d / "music.wav"))
+    (d / "fake.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"not really a jpeg" * 50)
+    (d / "notes.txt").write_text("hello", encoding="utf-8")
+    trunc = (d / "long.mp4").read_bytes()
+    (d / "truncated.mp4").write_bytes(trunc[: len(trunc) // 20])
+    return d
+
+
+@pytest.fixture()
+def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("WORKER_MODE", os.getenv("TEST_WORKER_MODE", "off"))
+    monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # unreachable unless a test overrides
+    monkeypatch.setenv("FFMPEG_THREADS", "4")
+    monkeypatch.setenv("CAPTION_FONT", os.getenv("TEST_CAPTION_FONT", "Noto Sans Khmer"))
+    from app import config
+    from app.providers import ollama
+
+    config.get_settings.cache_clear()
+    ollama._status_cache.update(at=0.0, value=None)
+    s = config.get_settings()
+    from app.db import migrate
+
+    migrate(s)
+    yield s
+    config.get_settings.cache_clear()
+
+
+@pytest.fixture()
+def client(settings):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    with TestClient(create_app()) as c:
+        yield c
+
+
+@pytest.fixture()
+def run_jobs(settings):
+    """Process all queued jobs synchronously with an in-test worker."""
+    from app.worker import Worker
+
+    def _run(max_jobs: int = 20) -> None:
+        w = Worker(settings, worker_id="test-worker")
+        for _ in range(max_jobs):
+            if not w.run_once():
+                break
+
+    return _run
+
+
+def upload(client, path: Path, **form) -> dict:
+    with path.open("rb") as f:
+        r = client.post("/api/assets", files={"file": (path.name, f)}, data=form)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+@pytest.fixture()
+def fake_tts(monkeypatch: pytest.MonkeyPatch):
+    """Replace Edge TTS with a local sine tone whose length depends on the text."""
+    from app.providers import tts
+
+    def synth(settings, text, lang, voice, rate, path):
+        dur = max(1.0, min(8.0, len(text) / 15))
+        ff("-f", "lavfi", "-i", f"sine=f=500:d={dur}", "-c:a", "libmp3lame", str(path))
+        half = round(dur / 2, 2)
+        sentences = [(0.05, half, text[: len(text) // 2]), (half, dur, text[len(text) // 2:])]
+        return tts.TTSResult(path, dur, sentences)
+
+    monkeypatch.setattr(tts, "synthesize", synth)
+    return synth

@@ -1,0 +1,189 @@
+"""Fast unit tests (no rendering)."""
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from app.media import captions as cap
+from app.validation import sniff
+
+KHMER = "សួស្តីពិភពលោក ការអប់រំគឺជាគន្លឹះនៃអនាគត។ ស្ត្រីខ្មែរមានភាពក្លាហាន។"
+
+
+def test_clusters_keep_khmer_coeng_and_vowels_together():
+    cl = cap.clusters("ស្ត្រី")
+    # ស + ្ត + ្រ + ី must stay as a single cluster
+    assert cl == ["ស្ត្រី"]
+    for c in cap.clusters(KHMER):
+        assert not c.startswith("្"), "cluster must not start with COENG"
+        assert not c.endswith("្"), "cluster must not end with COENG"
+
+
+@pytest.mark.parametrize("width", [5, 8, 12, 20])
+def test_wrap_khmer_never_splits_clusters(width):
+    lines = cap.wrap(KHMER, width)
+    assert "".join(lines).replace(" ", "") == KHMER.replace(" ", "")
+    for ln in lines:
+        assert cap.display_len(ln) <= width
+        assert not ln.startswith("្") and ln[0] not in "ាិីឹេំ"
+
+
+def test_wrap_english_on_spaces():
+    lines = cap.wrap("The quick brown fox jumps over the lazy dog again and again", 16)
+    assert all(len(ln) <= 16 for ln in lines)
+    assert " ".join(lines) == "The quick brown fox jumps over the lazy dog again and again"
+
+
+def test_sentence_split_khmer_and_english():
+    assert cap.split_sentences("Hello there. How are you? Fine!") == ["Hello there.", "How are you?", "Fine!"]
+    parts = cap.split_sentences(KHMER)
+    assert len(parts) == 2 and parts[0].endswith("។")
+
+
+def test_chunk_cues_cover_span():
+    cues = cap.chunk_cues("one two three four five six seven eight nine ten", 2.0, 6.0, 10)
+    assert cues[0].start == 2.0 and cues[-1].end == 6.0
+    assert all(a.end <= b.start + 1e-6 for a, b in zip(cues, cues[1:]))
+
+
+def test_srt_vtt_roundtrip():
+    cues = [cap.Cue(0.0, 1.5, "Hello"), cap.Cue(1.5, 3.25, "សួស្តី\nline two")]
+    for text in (cap.to_srt(cues), cap.to_vtt(cues)):
+        back = cap.parse_subtitles(text)
+        assert [(c.start, c.end, c.text) for c in back] == [(c.start, c.end, c.text) for c in cues]
+
+
+def test_ass_escapes_braces_and_newlines():
+    ass = cap.to_ass([cap.Cue(0, 1, "a {b}\nc")], (1080, 1920), font="Noto Sans Khmer", font_size=60)
+    assert "PlayResX: 1080" in ass and "a (b)\\Nc" in ass
+
+
+def test_sniff_signatures():
+    assert sniff(b"\xff\xd8\xff\xe0" + b"0" * 20) == ("image", "jpeg")
+    assert sniff(b"\x89PNG\r\n\x1a\n" + b"0" * 20) == ("image", "png")
+    assert sniff(b"RIFF1234WEBP" + b"0" * 20) == ("image", "webp")
+    assert sniff(b"RIFF1234WAVE" + b"0" * 20) == ("audio", "wav")
+    assert sniff(b"\x00\x00\x00\x18ftypisom" + b"0" * 20) == ("container", "mp4")
+    assert sniff(b"ID3\x04" + b"0" * 20) == ("audio", "mp3")
+    assert sniff(b"MZ\x90\x00" + b"0" * 20) is None
+    assert sniff(b"<html>" + b"0" * 20) is None
+
+
+def test_job_queue_claim_cancel_retry_recover(settings):
+    from app.repository import JobRepo
+
+    repo = JobRepo(settings)
+    a = repo.create("story", {"x": 1}, title="A")
+    time.sleep(0.01)
+    b = repo.create("story", {"x": 2}, title="B")
+    first = repo.claim_next("w1")
+    assert first["id"] == a["id"] and first["status"] == "running" and first["attempts"] == 1
+    second = repo.claim_next("w2")
+    assert second["id"] == b["id"]
+    assert repo.claim_next("w3") is None  # nothing left: no duplicate claims
+    # cancellation of running job sets flag; of queued job cancels immediately
+    repo.request_cancel(a["id"])
+    assert repo.is_cancel_requested(a["id"])
+    c = repo.create("story", {}, title="C")
+    assert repo.request_cancel(c["id"])["status"] == "cancelled"
+    assert repo.retry(c["id"])["status"] == "queued"
+    # stale running job b is re-queued (attempts 1 < max 2), then failed after max attempts
+    repo.recover_stale(-1)
+    assert repo.get(b["id"])["status"] == "queued"
+    assert repo.get(a["id"])["status"] == "cancelled"
+    repo.claim_next("w4")  # c (older) or b
+    repo.claim_next("w4")
+    repo.recover_stale(-1)
+    assert repo.get(b["id"])["status"] == "failed"
+
+
+def test_concurrent_claims_are_unique(settings):
+    import threading
+
+    from app.repository import JobRepo
+
+    repo = JobRepo(settings)
+    ids = {repo.create("story", {})["id"] for _ in range(15)}
+    got: list[str] = []
+    lock = threading.Lock()
+
+    def worker(n: int) -> None:
+        r = JobRepo(settings)
+        while (j := r.claim_next(f"w{n}")) is not None:
+            with lock:
+                got.append(j["id"])
+
+    ts = [threading.Thread(target=worker, args=(i,)) for i in range(5)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert sorted(got) == sorted(ids) and len(got) == len(set(got))
+
+
+def test_storyboard_from_script_khmer(settings):
+    from app.providers import script
+    from app.schemas import StoryboardRequest
+
+    sb = script.generate(settings, StoryboardRequest(topic=KHMER, lang="km", seconds=20, provider="manual"))
+    assert sb.lang == "km" and sb.scenes
+    assert "".join(s.narration for s in sb.scenes).replace(" ", "") == KHMER.replace(" ", "")
+    assert sb.total_duration >= 10
+
+
+def test_template_storyboard_offline(settings):
+    from app.providers import script
+    from app.schemas import StoryboardRequest
+
+    sb = script.generate(settings, StoryboardRequest(topic="healthy sleep", lang="en", seconds=24, provider="template"))
+    assert sb.source == "template" and len(sb.scenes) >= 2
+    assert all(s.template for s in sb.scenes)
+
+
+def test_ollama_unavailable_is_clear_error(settings):
+    from app.providers import ProviderError, script
+    from app.schemas import StoryboardRequest
+
+    with pytest.raises(ProviderError, match="not reachable"):
+        script.generate(settings, StoryboardRequest(topic="x", provider="ollama"))
+
+
+def test_ollama_malformed_and_valid_json(settings, monkeypatch):
+    from app.providers import ProviderError, ollama, script
+
+    monkeypatch.setattr(ollama, "status", lambda s, max_age=0: {"reachable": True, "model_available": True})
+
+    class R:
+        def __init__(self, content):
+            self.content = content
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": self.content}}
+
+    monkeypatch.setattr(ollama.httpx, "post", lambda *a, **k: R("sorry, no json here"))
+    with pytest.raises(ProviderError, match="malformed"):
+        script.from_ollama(settings, "cats", "en", 20, [])
+    good = '{"title":"Cats","scenes":[{"narration":"Cats sleep a lot.","visual_prompt":"cat","duration":5},{"narration":"Follow for more.","visual_prompt":"cat","duration":"bad"}]}'
+    monkeypatch.setattr(ollama.httpx, "post", lambda *a, **k: R("Here you go: " + good))
+    sb = script.from_ollama(settings, "cats", "en", 20, [])
+    assert sb.source == "ollama" and len(sb.scenes) == 2 and sb.title == "Cats"
+
+
+def test_highlight_scoring_prefers_loud_section():
+    from app.media.long import candidates
+
+    energy = [-40.0] * 30 + [-10.0] * 30 + [-40.0] * 30
+    cands = candidates(90, 20, energy, [30.0, 60.0], [], "en", 3)
+    assert cands and 28 <= cands[0]["start"] <= 42
+    assert all(cands[i]["score"] >= cands[i + 1]["score"] for i in range(len(cands) - 1))
+
+
+def test_piecewise_crop_expression():
+    from app.media.long import piecewise_expr
+
+    e = piecewise_expr([(0, 0.2), (1, 0.8)], max_x=1000, src_w=2000, out_w=500)
+    assert e.startswith("if(lt(t,1.00),150+(1000)") or "if(lt(t,1.00)" in e

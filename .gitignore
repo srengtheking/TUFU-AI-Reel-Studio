@@ -1,0 +1,19 @@
+# local data, secrets, generated media and environments
+data/
+.env
+*.env.local
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/assets.js
+release/
+*.mp4
+*.mp3
+*.wav
+models/
+data-dev/

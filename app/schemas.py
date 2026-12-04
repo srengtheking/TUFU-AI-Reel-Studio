@@ -1,0 +1,221 @@
+"""Validated request / storyboard models."""
+
+from __future__ import annotations
+
+import re
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+Lang = Literal["en", "km"]
+Aspect = Literal["9:16", "1:1", "16:9"]
+Quality = Literal["final", "preview"]
+Motion = Literal["zoom_in", "zoom_out", "pan_left", "pan_right", "none"]
+Transition = Literal[
+    "cut",
+    "fade",
+    "dissolve",
+    "slideleft",
+    "slideright",
+    "slideup",
+    "wipeleft",
+    "circleopen",
+]
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+RESOLUTIONS: dict[tuple[str, str], tuple[int, int]] = {
+    ("9:16", "final"): (1080, 1920),
+    ("9:16", "preview"): (720, 1280),
+    ("1:1", "final"): (1080, 1080),
+    ("1:1", "preview"): (720, 720),
+    ("16:9", "final"): (1920, 1080),
+    ("16:9", "preview"): (1280, 720),
+}
+
+
+class CaptionCue(BaseModel):
+    start: float = Field(ge=0, le=3600)
+    end: float = Field(ge=0, le=3600)
+    text: str = Field(max_length=500)
+
+    @model_validator(mode="after")
+    def _order(self) -> CaptionCue:
+        if self.end <= self.start:
+            raise ValueError("caption cue end must be after start")
+        return self
+
+
+class Scene(BaseModel):
+    id: str = Field(default="", max_length=40)
+    narration: str = Field(default="", max_length=3000)
+    visual_prompt: str = Field(default="", max_length=1000)
+    duration: float = Field(default=5.0, ge=1.0, le=120.0)
+    asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    template: str | None = Field(default=None, max_length=40)
+    motion: Motion = "zoom_in"
+    transition: Transition = "fade"
+    overlay_text: str = Field(default="", max_length=200)
+    caption_cues: list[CaptionCue] = Field(default_factory=list, max_length=200)
+    # Optional trim for video assets used as scene visuals
+    trim_start: float = Field(default=0.0, ge=0)
+
+
+class Storyboard(BaseModel):
+    title: str = Field(default="", max_length=200)
+    lang: Lang = "en"
+    scenes: list[Scene] = Field(min_length=1, max_length=60)
+    source: str = Field(default="manual", max_length=40)  # manual | ollama | template
+
+    @model_validator(mode="after")
+    def _ids(self) -> Storyboard:
+        seen: set[str] = set()
+        for i, s in enumerate(self.scenes):
+            if not s.id or s.id in seen:
+                s.id = f"s{i + 1}"
+            seen.add(s.id)
+        return self
+
+    @property
+    def total_duration(self) -> float:
+        return sum(s.duration for s in self.scenes)
+
+
+class VoiceOptions(BaseModel):
+    provider: Literal["edge", "upload", "none"] = "edge"
+    voice: str = Field(default="", max_length=80)
+    rate: int = Field(default=0, ge=-50, le=50)  # percent
+    audio_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
+class MusicOptions(BaseModel):
+    asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    volume: float = Field(default=0.15, ge=0, le=1)
+    ducking: bool = True
+    fade_in: float = Field(default=1.0, ge=0, le=10)
+    fade_out: float = Field(default=2.0, ge=0, le=10)
+
+
+class CaptionOptions(BaseModel):
+    enabled: bool = True
+    style: Literal["clean", "bold", "boxed", "highlight"] = "bold"
+    position: Literal["bottom", "center", "top"] = "bottom"
+    font_size: int = Field(default=0, ge=0, le=200)  # 0 = automatic for resolution
+    color: str = "#FFFFFF"
+    outline_color: str = "#000000"
+    highlight_color: str = "#FFD400"
+    max_chars: int = Field(default=0, ge=0, le=80)  # 0 = automatic per language
+
+    @field_validator("color", "outline_color", "highlight_color")
+    @classmethod
+    def _hex(cls, v: str) -> str:
+        if not HEX.match(v):
+            raise ValueError("colour must be #RRGGBB")
+        return v
+
+
+class BrandOptions(BaseModel):
+    primary: str = "#14283F"
+    accent: str = "#A5B4FC"
+    watermark_text: str = Field(default="", max_length=60)
+    logo_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    position: Literal["top-left", "top-right", "bottom-left", "bottom-right"] = (
+        "top-right"
+    )
+
+    @field_validator("primary", "accent")
+    @classmethod
+    def _hex(cls, v: str) -> str:
+        if not HEX.match(v):
+            raise ValueError("colour must be #RRGGBB")
+        return v
+
+
+class RenderOptions(BaseModel):
+    aspect: Aspect = "9:16"
+    quality: Quality = "final"
+    voice: VoiceOptions = Field(default_factory=VoiceOptions)
+    music: MusicOptions = Field(default_factory=MusicOptions)
+    captions: CaptionOptions = Field(default_factory=CaptionOptions)
+    brand: BrandOptions = Field(default_factory=BrandOptions)
+    transition_seconds: float = Field(default=0.5, ge=0.1, le=2.0)
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return RESOLUTIONS[(self.aspect, self.quality)]
+
+
+class StoryRenderRequest(BaseModel):
+    mode: Literal["text", "image"] = "text"
+    title: str = Field(default="", max_length=200)
+    storyboard: Storyboard
+    options: RenderOptions = Field(default_factory=RenderOptions)
+    scheduled_for: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=2000)
+
+
+class TranscriptSegment(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+    text: str = Field(max_length=2000)
+
+
+class Clip(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+    title: str = Field(default="", max_length=200)
+
+    @model_validator(mode="after")
+    def _order(self) -> Clip:
+        if self.end - self.start < 1.0:
+            raise ValueError("clip must be at least 1 second long")
+        if self.end - self.start > 180:
+            raise ValueError("clip must be at most 180 seconds long")
+        return self
+
+
+class LongRenderRequest(BaseModel):
+    title: str = Field(default="", max_length=200)
+    video_asset_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    clips: list[Clip] = Field(default_factory=list, max_length=30)
+    split_seconds: int = Field(default=30, ge=5, le=180)  # used when clips is empty
+    crop: Literal["center", "fit", "track"] = "center"
+    transcript: list[TranscriptSegment] = Field(default_factory=list, max_length=20000)
+    lang: Lang = "en"
+    options: RenderOptions = Field(default_factory=RenderOptions)
+    scheduled_for: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=2000)
+
+
+class AnalyzeRequest(BaseModel):
+    video_asset_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    lang: Lang | Literal["auto"] = "auto"
+    target_seconds: int = Field(default=30, ge=10, le=180)
+    max_candidates: int = Field(default=8, ge=1, le=20)
+    transcribe: bool = True
+    use_llm: bool = False
+
+
+class StoryboardRequest(BaseModel):
+    topic: str = Field(default="", max_length=10000)
+    lang: Lang = "en"
+    seconds: int = Field(default=30, ge=5, le=300)
+    provider: Literal["ollama", "template", "manual"] = "manual"
+    asset_ids: list[str] = Field(default_factory=list, max_length=60)
+    scenes: int = Field(default=0, ge=0, le=30)  # 0 = automatic
+
+
+class TTSPreviewRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    lang: Lang = "en"
+    voice: str = Field(default="", max_length=80)
+    rate: int = Field(default=0, ge=-50, le=50)
+
+
+class JobMetaUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=200)
+    scheduled_for: str | None = Field(default=None, max_length=40)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class BatchRequest(BaseModel):
+    items: list[StoryRenderRequest] = Field(min_length=1, max_length=20)

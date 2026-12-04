@@ -1,0 +1,113 @@
+"""Text-to-speech adapters.
+
+* ``edge`` — Microsoft Edge online voices through the unofficial ``edge-tts`` package (internet required,
+  not a guaranteed service). Provides sentence boundary timing used for caption sync.
+* ``upload`` — user supplied narration audio (handled by the renderer).
+* ``none`` — no narration.
+No offline Khmer TTS is bundled: none has been verified for this project.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ..config import Settings
+from . import ProviderError
+
+VOICES: dict[str, list[dict[str, str]]] = {
+    "en": [
+        {"id": "en-US-AriaNeural", "label": "Aria (US, female)"},
+        {"id": "en-US-GuyNeural", "label": "Guy (US, male)"},
+        {"id": "en-US-JennyNeural", "label": "Jenny (US, female)"},
+        {"id": "en-US-AndrewNeural", "label": "Andrew (US, male)"},
+        {"id": "en-GB-SoniaNeural", "label": "Sonia (UK, female)"},
+        {"id": "en-GB-RyanNeural", "label": "Ryan (UK, male)"},
+        {"id": "en-AU-NatashaNeural", "label": "Natasha (AU, female)"},
+    ],
+    "km": [
+        {"id": "km-KH-SreymomNeural", "label": "ស្រីមុំ Sreymom (female)"},
+        {"id": "km-KH-PisethNeural", "label": "ពិសិដ្ឋ Piseth (male)"},
+    ],
+}
+
+
+def default_voice(lang: str) -> str:
+    return VOICES.get(lang, VOICES["en"])[0]["id"]
+
+
+def valid_voice(voice: str, lang: str) -> str:
+    ids = {v["id"] for v in VOICES.get(lang, [])}
+    return voice if voice in ids else default_voice(lang)
+
+
+@dataclass
+class TTSResult:
+    path: Path
+    duration: float
+    sentences: list[tuple[float, float, str]] = field(
+        default_factory=list
+    )  # (start, end, text) seconds
+
+
+async def _edge(
+    text: str, voice: str, rate: int, path: Path
+) -> list[tuple[float, float, str]]:
+    import edge_tts
+
+    comm = edge_tts.Communicate(
+        text, voice, rate=f"{rate:+d}%", boundary="SentenceBoundary"
+    )
+    sentences: list[tuple[float, float, str]] = []
+    with path.open("wb") as f:
+        async for chunk in comm.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] in ("SentenceBoundary", "WordBoundary"):
+                start = chunk["offset"] / 1e7
+                sentences.append(
+                    (start, start + chunk["duration"] / 1e7, chunk["text"])
+                )
+    return sentences
+
+
+def synthesize(
+    settings: Settings, text: str, lang: str, voice: str, rate: int, path: Path
+) -> TTSResult:
+    if not settings.edge_tts_enabled:
+        raise ProviderError(
+            "Online Edge TTS is disabled (EDGE_TTS_ENABLED=false). Choose 'No voice' or upload narration audio."
+        )
+    voice = valid_voice(voice, lang)
+    try:
+        sentences = asyncio.run(_edge(text, voice, rate, path))
+    except ImportError as e:
+        raise ProviderError("edge-tts is not installed") from e
+    except Exception as e:  # noqa: BLE001 - network/service errors vary
+        path.unlink(missing_ok=True)
+        raise ProviderError(
+            f"Edge TTS failed ({type(e).__name__}: {str(e)[:150]}). It needs internet access and is an unofficial service. "
+            "Retry, choose 'No voice', or upload your own narration audio."
+        ) from e
+    if not path.exists() or path.stat().st_size < 500:
+        path.unlink(missing_ok=True)
+        raise ProviderError(
+            "Edge TTS returned no audio. Retry or upload narration audio."
+        )
+    from ..media.ffmpeg import media_info
+
+    duration = media_info(path).duration
+    return TTSResult(path, duration, sentences)
+
+
+def preview(settings: Settings, text: str, lang: str, voice: str, rate: int) -> Path:
+    voice = valid_voice(voice, lang)
+    key = hashlib.sha256(f"{voice}|{rate}|{text}".encode()).hexdigest()[:32]
+    out = settings.cache_dir / f"tts-{key}.mp3"
+    if not out.exists():
+        tmp = out.with_suffix(".part")
+        synthesize(settings, text, lang, voice, rate, tmp)
+        tmp.replace(out)
+    return out

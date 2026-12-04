@@ -1,16 +1,52 @@
+# TUFU AI Reel Studio — CPU default. GPU: docker compose -f compose.yaml -f compose.gpu.yaml up -d
+name: tufu-reel-studio
+x-studio: &studio
+  build:
+    context: .
+    args:
+      INSTALL_ML: ${INSTALL_ML:-false}
+  image: tufu-reel-studio:local
+  env_file:
+    - path: .env
+      required: false
+  environment: &env
+    DATA_DIR: /data
+    OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+    OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+  volumes:
+    - ./data:/data
+  restart: unless-stopped
+
 services:
   studio:
-    build: .
-    ports:
-      - '127.0.0.1:8090:8090'
+    <<: *studio
     environment:
-      OLLAMA_URL: http://ollama:11434
-      OLLAMA_MODEL: qwen2.5:3b
-    volumes:
-      - ./data:/data
+      <<: *env
+      WORKER_MODE: external
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8090}:8090"
+    mem_limit: 2g
+
+  worker:
+    <<: *studio
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *env
+      WORKER_MODE: external
+    healthcheck:
+      test: ["CMD", "python", "-c", "import time,sys; sys.exit(0 if time.time()-float(open('/data/worker.alive').read().split()[0])<60 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: ${WORKER_MEM_LIMIT:-6g}
+    cpus: ${WORKER_CPUS:-4}
+
   ollama:
     image: ollama/ollama:latest
     volumes:
       - ollama:/root/.ollama
+    restart: unless-stopped
+    mem_limit: ${OLLAMA_MEM_LIMIT:-6g}
+
 volumes:
   ollama:

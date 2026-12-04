@@ -1,0 +1,3 @@
+# Optional local transcription (CPU int8 by default). Models are NOT downloaded unless
+# WHISPER_ALLOW_DOWNLOAD=true. Requires Python 3.12 wheels (used inside Docker).
+faster-whisper==1.2.1

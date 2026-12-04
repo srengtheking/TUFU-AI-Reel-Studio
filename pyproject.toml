@@ -1,0 +1,23 @@
+[project]
+name = "tufu-ai-reel-studio"
+version = "0.2.0"
+description = "Local-first AI reel creation studio (English / Khmer)"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 160
+target-version = "py312"
+extend-exclude = ["frontend", "data", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = ["E501", "B905", "B008", "UP035"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: real FFmpeg rendering tests",
+    "online: needs internet (Edge TTS)",
+    "ollama: needs a running Ollama with the configured model",
+]
+addopts = "-ra"

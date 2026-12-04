@@ -1,0 +1,125 @@
+"""Runtime configuration read from environment variables (see .env.example)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+VERSION = "0.2.0"
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or raw == "":
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    try:
+        return int(raw) if raw not in (None, "") else default
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Settings:
+    data_dir: Path
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "qwen2.5:3b"
+    ollama_timeout: int = 240
+    # Upload limits
+    max_upload_mb: int = 500
+    max_images: int = 20
+    max_job_mb: int = 2000
+    max_image_pixels: int = 50_000_000
+    max_video_seconds: int = 4 * 3600
+    max_audio_seconds: int = 3600
+    disk_quota_gb: int = 50
+    # Jobs
+    job_timeout_s: int = 3600
+    max_attempts: int = 2
+    heartbeat_stale_s: int = 45
+    worker_mode: str = "embedded"  # embedded | external | off
+    ffmpeg_threads: int = 2
+    retention_days: int = (
+        0  # 0 disables automatic cleanup of failed/cancelled work dirs
+    )
+    # Providers
+    edge_tts_enabled: bool = True
+    caption_font: str = "Noto Sans Khmer"
+    fonts_dir: str = ""
+    whisper_model: str = ""  # e.g. "base" / "small"; empty disables transcription
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
+    whisper_allow_download: bool = False
+    comfyui_url: str = ""
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "studio.db"
+
+    @property
+    def jobs_dir(self) -> Path:
+        return self.data_dir / "jobs"
+
+    @property
+    def assets_dir(self) -> Path:
+        return self.data_dir / "assets"
+
+    @property
+    def tmp_dir(self) -> Path:
+        return self.data_dir / "tmp"
+
+    @property
+    def cache_dir(self) -> Path:
+        return self.data_dir / "cache"
+
+    @property
+    def models_dir(self) -> Path:
+        return self.data_dir / "models"
+
+    def ensure_dirs(self) -> None:
+        for d in (
+            self.data_dir,
+            self.jobs_dir,
+            self.assets_dir,
+            self.tmp_dir,
+            self.cache_dir,
+            self.models_dir,
+        ):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    s = Settings(
+        data_dir=Path(os.getenv("DATA_DIR", "data")).resolve(),
+        ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
+        ollama_model=os.getenv("OLLAMA_MODEL", "qwen2.5:3b"),
+        ollama_timeout=_int("OLLAMA_TIMEOUT", 240),
+        max_upload_mb=_int("MAX_UPLOAD_MB", 500),
+        max_images=_int("MAX_IMAGES", 20),
+        max_job_mb=_int("MAX_JOB_MB", 2000),
+        max_video_seconds=_int("MAX_VIDEO_SECONDS", 4 * 3600),
+        disk_quota_gb=_int("DISK_QUOTA_GB", 50),
+        job_timeout_s=_int("JOB_TIMEOUT_S", 3600),
+        max_attempts=_int("MAX_ATTEMPTS", 2),
+        worker_mode=os.getenv("WORKER_MODE", "embedded"),
+        ffmpeg_threads=_int("FFMPEG_THREADS", 2),
+        retention_days=_int("RETENTION_DAYS", 0),
+        edge_tts_enabled=_bool("EDGE_TTS_ENABLED", True),
+        caption_font=os.getenv("CAPTION_FONT", "Noto Sans Khmer"),
+        fonts_dir=os.getenv("FONTS_DIR", ""),
+        whisper_model=os.getenv("WHISPER_MODEL", ""),
+        whisper_device=os.getenv("WHISPER_DEVICE", "cpu"),
+        whisper_compute_type=os.getenv("WHISPER_COMPUTE_TYPE", "int8"),
+        whisper_allow_download=_bool("WHISPER_ALLOW_DOWNLOAD", False),
+        comfyui_url=os.getenv("COMFYUI_URL", "").rstrip("/"),
+    )
+    s.ensure_dirs()
+    return s
