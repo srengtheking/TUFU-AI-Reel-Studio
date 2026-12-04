@@ -145,6 +145,20 @@ STORYBOARD_SCHEMA = {
     "required": ["title", "scenes"],
 }
 
+# Khmer narration constrained at decode time: Khmer letters, digits, spaces and basic punctuation only.
+# Small models otherwise leak Thai/Telugu/Latin words into Khmer sentences (seen with gemma3:4b).
+KHMER_TEXT_PATTERN = "^[ក-៿᧠-᧿0-9 ,.!?%​-]+$"
+
+
+def _khmer_schema() -> dict:
+    import copy
+
+    schema = copy.deepcopy(STORYBOARD_SCHEMA)
+    props = schema["properties"]["scenes"]["items"]["properties"]
+    props["narration"]["pattern"] = KHMER_TEXT_PATTERN
+    props["overlay_text"]["pattern"] = KHMER_TEXT_PATTERN.replace("]+$", "]*$")  # on-screen text, may be empty
+    return schema
+
 
 def from_ollama(
     settings: Settings,
@@ -158,19 +172,35 @@ def from_ollama(
         len(asset_ids) if asset_ids else max(2, min(10, math.ceil(seconds / 6)))
     )
     language = "Khmer (ភាសាខ្មែរ, Khmer script only)" if lang == "km" else "English"
+    # Speaking-length budget so the voice-over fits the requested duration (~2.3 English words/s).
+    budget = (
+        f"Keep each scene's narration to one short sentence; the whole narration must be speakable in {seconds} seconds. "
+        "As in normal written Khmer, put a space between phrases (captions break lines at those spaces). "
+        "overlay_text must also be Khmer. "
+        if lang == "km"
+        else f"The whole narration must total at most {int(seconds * 2.3)} words (speakable in {seconds} seconds). "
+    )
     prompt = (
         f"Create a {seconds}-second vertical short video storyboard about: {topic}\n"
         f"Write exactly {n} scenes. Narration must be natural spoken {language}, no hashtags, no emojis, no markdown. "
         f"The first scene is a strong hook. The last scene is a short call to action. "
         f"visual_prompt is a short English description of the image to show. overlay_text is at most 6 words (optional). "
-        f"Durations are seconds and should sum to about {seconds}."
+        f"Durations are seconds and should sum to about {seconds}. " + budget
     )
-    data = ollama.generate_json(
-        settings,
-        prompt,
-        STORYBOARD_SCHEMA,
-        system="You are a concise short-form video scriptwriter. Reply with JSON only.",
-    )
+    system = "You are a concise short-form video scriptwriter. Reply with JSON only."
+    constrained_note = ""
+    if lang == "km" and settings.ollama_km_constrained:
+        try:
+            # Repeat penalty: without it the constrained grammar often loops ("token repeat limit reached").
+            data = ollama.generate_json(
+                settings, prompt, _khmer_schema(), system=system, temperature=0.7,
+                extra_options={"repeat_penalty": 1.25, "repeat_last_n": 128},
+            )
+        except ProviderError as e:
+            constrained_note = f"Khmer-only decoding failed ({str(e)[:80]}); used unconstrained output."
+            data = ollama.generate_json(settings, prompt, STORYBOARD_SCHEMA, system=system)
+    else:
+        data = ollama.generate_json(settings, prompt, STORYBOARD_SCHEMA, system=system)
     raw_scenes = data.get("scenes") if isinstance(data, dict) else None
     if not isinstance(raw_scenes, list) or not raw_scenes:
         raise ProviderError(
@@ -210,6 +240,16 @@ def from_ollama(
     if lang == "km":
         from .transcribe import khmer_ratio
 
+        if constrained_note:
+            warnings.append(constrained_note)
+        fixed = khmer_cleanup(settings, scenes)
+        if fixed:
+            warnings.append(f"{fixed} scene(s) contained non-Khmer words or letters and were rewritten in Khmer.")
+        left = [i + 1 for i, s in enumerate(scenes) if foreign_letters(s.narration)]
+        if left:
+            warnings.append(
+                "Scene(s) " + ", ".join(map(str, left)) + " still contain non-Khmer words; edit them before rendering."
+            )
         text = " ".join(s.narration for s in scenes)
         warnings.append(
             f"AI-written Khmer from '{settings.ollama_model}' can be grammatically valid but repetitive or "
@@ -219,9 +259,56 @@ def from_ollama(
             warnings.append(
                 "Some narration is not in Khmer script; edit it or switch to a manual script."
             )
+    spoken = sum(estimate_seconds(s.narration, lang) for s in scenes)
+    if spoken > seconds * 1.3:
+        warnings.append(
+            f"The narration needs about {spoken:.0f} s to speak, longer than the {seconds:.0f} s target; "
+            "the video will be longer unless you shorten scenes."
+        )
     if repetition(s.narration for s in scenes) > 0.35:
         warnings.append("The AI script repeats itself a lot; regenerate or edit the repeated scenes.")
     return Storyboard(title=title, lang=lang, scenes=scenes, source="ollama", warnings=warnings)  # type: ignore[arg-type]
+
+
+def foreign_letters(text: str) -> str:
+    """Letters in a Khmer narration that are not Khmer script (English words, Thai, Telugu, ...)."""
+    return "".join(
+        c for c in text if c.isalpha() and not (0x1780 <= ord(c) <= 0x17FF or 0x19E0 <= ord(c) <= 0x19FF)
+    )
+
+
+def khmer_cleanup(settings: Settings, scenes: list[Scene]) -> int:
+    """Ask the LLM to rewrite Khmer lines that contain foreign words/scripts; keep a rewrite only if it is
+    more Khmer than the original and of similar length. Returns how many scenes were replaced."""
+    from .transcribe import khmer_ratio
+
+    bad = [i for i, sc in enumerate(scenes) if foreign_letters(sc.narration)]
+    if not bad:
+        return 0
+    lines = [scenes[i].narration for i in bad]
+    numbered = "\n".join(f"{k + 1}. {t}" for k, t in enumerate(lines))
+    try:
+        data = ollama.generate_json(
+            settings,
+            f"Rewrite each numbered line as natural spoken Khmer using ONLY Khmer script. Replace every English, "
+            f"Thai or other foreign word with the Khmer word that has the same meaning. Keep the meaning and length. "
+            f"Return exactly {len(lines)} lines in the same order, without the numbers.\n{numbered}",
+            TRANSLATE_SCHEMA,
+            system="You are a careful Khmer copy editor. Reply with JSON only.",
+            temperature=0.3,
+        )
+    except ProviderError:
+        return 0
+    out = data.get("lines") if isinstance(data, dict) else None
+    if not isinstance(out, list) or len(out) != len(lines):
+        return 0
+    fixed = 0
+    for i, old, new in zip(bad, lines, out):
+        new = str(new).strip()[:3000]
+        if new and khmer_ratio(new) > khmer_ratio(old) and 0.5 <= len(new) / max(1, len(old)) <= 1.8:
+            scenes[i].narration = new
+            fixed += 1
+    return fixed
 
 
 def repetition(texts) -> float:  # type: ignore[no-untyped-def]
@@ -297,7 +384,20 @@ def from_ollama_translated(
     return sb.model_copy(update={"warnings": warnings})
 
 
+def khmer_settings(settings: Settings) -> Settings:
+    """Use the dedicated Khmer model (OLLAMA_MODEL_KM) when it is installed; qwen2.5:3b wrote
+    incoherent Khmer in our benchmark while gemma3:4b stayed on topic."""
+    from dataclasses import replace
+
+    km = settings.ollama_model_km
+    if km and km != settings.ollama_model and ollama.status(settings).get("model_km_available"):
+        return replace(settings, ollama_model=km)
+    return settings
+
+
 def generate(settings: Settings, req: StoryboardRequest) -> Storyboard:
+    if req.provider == "ollama" and req.lang == "km" and req.khmer_strategy != "translate":
+        settings = khmer_settings(settings)
     if req.provider == "ollama":
         if not req.topic.strip():
             raise ProviderError("Enter a topic for Ollama to write about.")

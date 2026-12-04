@@ -30,6 +30,8 @@ class Settings:
     data_dir: Path
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:3b"
+    ollama_model_km: str = "gemma3:4b"  # used for Khmer scripts when installed (benchmarked 2026-12-04)
+    ollama_km_constrained: bool = True  # Khmer-only JSON pattern for narration (see script.py)
     ollama_timeout: int = 240
     # Upload limits
     max_upload_mb: int = 500
@@ -54,6 +56,7 @@ class Settings:
     fonts_dir: str = ""
     whisper_model: str = ""  # e.g. "base" / "small"; empty disables transcription
     whisper_model_km: str = ""  # optional Khmer fine-tuned CTranslate2 model (folder or HF repo id)
+    whisper_km_chunk: int = 6  # seconds per decoding window for the Khmer model (see transcribe.py)
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     whisper_allow_download: bool = False
@@ -110,6 +113,8 @@ def get_settings() -> Settings:
         data_dir=Path(os.getenv("DATA_DIR", "data")).resolve(),
         ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
         ollama_model=os.getenv("OLLAMA_MODEL", "qwen2.5:3b"),
+        ollama_model_km=os.getenv("OLLAMA_MODEL_KM", "gemma3:4b").strip(),
+        ollama_km_constrained=os.getenv("OLLAMA_KM_CONSTRAINED", "true").strip().lower() in ("1", "true", "yes"),
         ollama_timeout=_int("OLLAMA_TIMEOUT", 240),
         max_upload_mb=_int("MAX_UPLOAD_MB", 500),
         max_images=_int("MAX_IMAGES", 20),
@@ -126,6 +131,7 @@ def get_settings() -> Settings:
         fonts_dir=os.getenv("FONTS_DIR", ""),
         whisper_model=os.getenv("WHISPER_MODEL", ""),
         whisper_model_km=os.getenv("WHISPER_MODEL_KM", "").strip(),
+        whisper_km_chunk=max(3, min(30, int(os.getenv("WHISPER_KM_CHUNK", "6") or 6))),
         whisper_device=os.getenv("WHISPER_DEVICE", "cpu"),
         whisper_compute_type=os.getenv("WHISPER_COMPUTE_TYPE", "int8"),
         whisper_allow_download=_bool("WHISPER_ALLOW_DOWNLOAD", False),

@@ -155,6 +155,8 @@ def test_ollama_malformed_and_valid_json(settings, monkeypatch):
     monkeypatch.setattr(ollama, "status", lambda s, max_age=0: {"reachable": True, "model_available": True})
 
     class R:
+        status_code = 200
+
         def __init__(self, content):
             self.content = content
 
@@ -175,7 +177,48 @@ def test_ollama_malformed_and_valid_json(settings, monkeypatch):
     km = '{"title":"ឆ្មា","scenes":[{"narration":"ឆ្មាដេកច្រើន។","visual_prompt":"cat","duration":5},{"narration":"Follow us","visual_prompt":"cat","duration":5}]}'
     monkeypatch.setattr(ollama.httpx, "post", lambda *a, **k: R(km))
     sb = script.from_ollama(settings, "ឆ្មា", "km", 20, [])
-    assert len(sb.warnings) == 2 and "edit" in sb.warnings[0]
+    assert any("Scene(s) 2" in w for w in sb.warnings)
+    assert any("Read and edit" in w for w in sb.warnings)
+
+
+def test_khmer_cleanup_and_ollama_retry(settings, monkeypatch):
+    import json as _json
+
+    from app.providers import ollama, script
+
+    assert script.foreign_letters("ធ្វើម្ហូបខ្លួនឯង! 100 រៀល") == ""
+    assert "T" in script.foreign_letters("មិនត្រូវThrow Away")
+    monkeypatch.setattr(ollama, "status", lambda s, max_age=0: {"reachable": True, "model_available": True})
+    calls = []
+
+    class R:
+        def __init__(self, content, code=200):
+            self.content, self.status_code = content, code
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise ollama.httpx.HTTPStatusError("boom", request=None, response=None)  # type: ignore[arg-type]
+
+        def json(self):
+            return {"message": {"content": self.content}}
+
+    sb_json = _json.dumps({"title": "សន្សំ", "scenes": [
+        {"narration": "ធ្វើម្ហូបខ្លួនឯង។", "visual_prompt": "cooking", "duration": 5},
+        {"narration": "កុំ Throw Away វត្ថុចាស់។", "visual_prompt": "old things", "duration": 5},
+    ]}, ensure_ascii=False)
+    fix_json = _json.dumps({"lines": ["កុំបោះចោលវត្ថុចាស់។"]}, ensure_ascii=False)
+    replies = [R("", 500), R(sb_json), R(fix_json)]
+
+    def post(*a, **k):
+        calls.append(k["json"]["options"]["temperature"])
+        return replies.pop(0)
+
+    monkeypatch.setattr(ollama.httpx, "post", post)
+    sb = script.from_ollama(settings, "សន្សំលុយ", "km", 20, [])
+    assert len(calls) == 3 and calls[1] > calls[0]  # 500 -> one retry at a different temperature
+    assert sb.scenes[1].narration == "កុំបោះចោលវត្ថុចាស់។"
+    assert any("rewritten in Khmer" in w for w in sb.warnings)
+    assert not any("still contain" in w for w in sb.warnings)
 
 
 def test_highlight_scoring_prefers_loud_section():
@@ -269,6 +312,7 @@ def test_khmer_audio_routes_to_khmer_whisper_model(settings, monkeypatch, tmp_pa
     from app.providers import transcribe
 
     loaded = []
+    calls = []
 
     class Seg:
         def __init__(self, a, b, t):
@@ -280,6 +324,7 @@ def test_khmer_audio_routes_to_khmer_whisper_model(settings, monkeypatch, tmp_pa
             loaded.append(src)
 
         def transcribe(self, samples, language=None, **kw):
+            calls.append((self.src, kw.get("chunk_length")))
             info = types.SimpleNamespace(language="km", duration=2.0)
             text = "សួស្តី ពិភពលោក" if "khmer" in self.src else "Suosdei piphup lok"
             return iter([Seg(0.0, 2.0, text)]), info
@@ -300,8 +345,15 @@ def test_khmer_audio_routes_to_khmer_whisper_model(settings, monkeypatch, tmp_pa
     monkeypatch.setenv("WHISPER_MODEL_KM", "someone/whisper-small-khmer-ct2")
     config.get_settings.cache_clear()
     r = transcribe.transcribe(config.get_settings(), wav, None)
-    assert r["segments"][0]["text"] == "សួស្តី ពិភពលោក" and not r["notes"]
+    # word spaces between Khmer letters become zero-width spaces; a review note is shown
+    assert r["segments"][0]["text"] == "សួស្តី​ពិភពលោក"
+    assert len(r["notes"]) == 1 and "review" in r["notes"][0]
     assert r["model"] == "someone/whisper-small-khmer-ct2" and loaded[-1] == "someone/whisper-small-khmer-ct2"
+    assert calls[-1] == ("someone/whisper-small-khmer-ct2", 6)  # short windows for the Khmer model
+    calls.clear()
+    transcribe.transcribe(config.get_settings(), wav, "km")  # Khmer chosen: general model not used
+    assert [c[0] for c in calls] == ["someone/whisper-small-khmer-ct2"]
+    assert transcribe.khmer_unspace("Hello world ក ខ�") == "Hello world ក​ខ"
 
 
 def test_realign_corrected_khmer_script_to_whisper_timing():
@@ -316,3 +368,41 @@ def test_realign_corrected_khmer_script_to_whisper_timing():
     assert cues[0].text.endswith("សំខាន់?") and cues[1].text.startswith("ព្រោះដុំតូចៗ")
     assert "".join(c.text for c in cues).replace(" ", "") == km.replace(" ", "")
     assert realign_text([(0, 1), (1, 2), (2, 3)], "one")[0].text == "one"
+
+
+def test_khmer_scripts_use_khmer_model_when_installed(settings, monkeypatch):
+    from dataclasses import replace
+
+    from app.providers import ollama, script
+
+    s = replace(settings, ollama_model="qwen2.5:3b", ollama_model_km="gemma3:4b")
+
+    class R:
+        def __init__(self, names):
+            self.names = names
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"models": [{"name": n} for n in self.names]}
+
+    monkeypatch.setattr(ollama, "_status_cache", {"at": 0.0, "value": None})
+    monkeypatch.setattr(ollama.httpx, "get", lambda *a, **k: R(["qwen2.5:3b"]))
+    assert script.khmer_settings(s).ollama_model == "qwen2.5:3b"  # not installed -> unchanged
+    st = ollama.status(s, max_age=0)
+    assert st["model_available"] and not st["model_km_available"]
+    monkeypatch.setattr(ollama.httpx, "get", lambda *a, **k: R(["qwen2.5:3b", "gemma3:4b"]))
+    ollama.status(s, max_age=0)
+    assert script.khmer_settings(s).ollama_model == "gemma3:4b"
+
+
+def test_khmer_wrap_prefers_break_before_joining_word():
+    from app.media.captions import clusters, wrap
+
+    t = "ការផឹកទឹកគ្រប់គ្រាន់អាចធ្វើឲ្យរាង្គឌីសើមល្អនិងបង្កើនមុខងាររំលាយអាហារ"
+    lines = wrap(t, 22)
+    assert lines[1].startswith("និង") and "".join(lines) == t
+    # no joining word nearby: falls back to a cluster boundary, never splitting a cluster
+    plain = "សួស្តី" * 10
+    assert all(len(clusters(x)) <= 8 for x in wrap(plain, 8)) and "".join(wrap(plain, 8)) == plain

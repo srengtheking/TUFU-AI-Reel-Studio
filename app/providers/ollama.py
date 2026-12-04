@@ -14,29 +14,30 @@ from . import ProviderError
 _status_cache: dict[str, Any] = {"at": 0.0, "value": None}
 
 
+def has_model(names: list[str], want: str) -> bool:
+    return any(n == want or n == want + ":latest" or n.split(":")[0] == want for n in names)
+
+
 def status(settings: Settings, max_age: float = 20.0) -> dict:
+    """Reachability and installed models. Only the tag list is cached, so callers asking about
+    different models (e.g. a separate Khmer model) get correct ``model_available`` values."""
     now = time.time()
-    if _status_cache["value"] is not None and now - _status_cache["at"] < max_age:
-        return _status_cache["value"]
-    value: dict[str, Any] = {
-        "url": settings.ollama_url,
-        "model": settings.ollama_model,
-        "reachable": False,
-        "model_available": False,
-    }
-    try:
-        r = httpx.get(settings.ollama_url + "/api/tags", timeout=2.0)
-        r.raise_for_status()
-        names = [m.get("name", "") for m in r.json().get("models", [])]
-        value["reachable"] = True
-        value["models"] = names
-        want = settings.ollama_model
-        value["model_available"] = any(
-            n == want or n == want + ":latest" or n.split(":")[0] == want for n in names
-        )
-    except (httpx.HTTPError, ValueError) as e:
-        value["error"] = f"{type(e).__name__}: {str(e)[:120]}"
-    _status_cache.update(at=now, value=value)
+    cached = _status_cache["value"]
+    if cached is None or now - _status_cache["at"] >= max_age or cached.get("url") != settings.ollama_url:
+        cached = {"url": settings.ollama_url, "reachable": False, "models": []}
+        try:
+            r = httpx.get(settings.ollama_url + "/api/tags", timeout=2.0)
+            r.raise_for_status()
+            cached["models"] = [m.get("name", "") for m in r.json().get("models", [])]
+            cached["reachable"] = True
+        except (httpx.HTTPError, ValueError) as e:
+            cached["error"] = f"{type(e).__name__}: {str(e)[:120]}"
+        _status_cache.update(at=now, value=cached)
+    value: dict[str, Any] = {**cached, "model": settings.ollama_model}
+    value["model_available"] = has_model(cached["models"], settings.ollama_model)
+    if settings.ollama_model_km:
+        value["model_km"] = settings.ollama_model_km
+        value["model_km_available"] = has_model(cached["models"], settings.ollama_model_km)
     return value
 
 
@@ -46,6 +47,7 @@ def generate_json(
     schema: dict,
     system: str = "",
     temperature: float = 0.6,
+    extra_options: dict | None = None,
 ) -> dict:
     st = status(settings, max_age=0)
     if not st["reachable"]:
@@ -62,14 +64,21 @@ def generate_json(
         + [{"role": "user", "content": prompt}],
         "stream": False,
         "format": schema,
-        "options": {"temperature": temperature},
+        "options": {"temperature": temperature, **(extra_options or {})},
     }
     try:
-        r = httpx.post(
-            settings.ollama_url + "/api/chat",
-            json=body,
-            timeout=settings.ollama_timeout,
-        )
+        for attempt in range(2):
+            r = httpx.post(
+                settings.ollama_url + "/api/chat",
+                json=body,
+                timeout=settings.ollama_timeout,
+            )
+            # Ollama sometimes answers 500 mid-generation under a JSON grammar (sampling failure);
+            # one retry with a different temperature usually succeeds.
+            if r.status_code >= 500 and attempt == 0:
+                body["options"] = {**body["options"], "temperature": min(1.0, temperature + 0.15)}
+                continue
+            break
         r.raise_for_status()
         content = r.json()["message"]["content"]
     except httpx.TimeoutException as e:

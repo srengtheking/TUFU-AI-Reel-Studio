@@ -63,6 +63,38 @@ def display_len(text: str) -> int:
     return len([c for c in clusters(text) if c not in (ZWSP,)])
 
 
+# Khmer is written without spaces between words and we have no word-segmentation dictionary, so long
+# runs are broken before these frequent conjunctions/prepositions when possible (a heuristic; a line
+# can still end inside a word when none of them appears near the line end).
+KHMER_BREAK_BEFORE = (
+    "ដើម្បី", "សម្រាប់", "ប៉ុន្តែ", "ដូចជា", "ជាមួយ", "ក្នុង", "ព្រោះ", "ហើយ",
+    "និង", "ដែល", "របស់", "នូវ", "ដល់", "នៅ", "ក៏", "គឺ",
+)
+
+
+def _joins_at(cl: list[str], i: int) -> bool:
+    rest = "".join(cl[i : i + 8])
+    return any(rest.startswith(w) for w in KHMER_BREAK_BEFORE)
+
+
+def khmer_soft_break(cl: list[str], width: int) -> int:
+    """Index (in clusters) at which to cut a long run.
+
+    If the run fits on two lines, the cut keeps both lines within ``width`` and avoids an orphan
+    (e.g. a lone "ត!"): a joining word closest to the middle, otherwise the middle. Longer runs are
+    cut before a joining word within the last ~45% of the line, otherwise exactly at ``width``."""
+    n = len(cl)
+    if n <= 2 * width:
+        lo, hi = max(1, n - width), min(width, n - 1)
+        mid = (n + 1) // 2
+        cands = [i for i in range(lo, hi + 1) if _joins_at(cl, i)]
+        return min(cands, key=lambda i: abs(i - mid)) if cands else mid
+    for i in range(min(width, n - 1), max(1, int(width * 0.55)) - 1, -1):
+        if _joins_at(cl, i):
+            return i
+    return width
+
+
 def wrap(text: str, width: int) -> list[str]:
     """Wrap to lines of at most ``width`` clusters; splits long tokens only on cluster boundaries."""
     text = " ".join(text.split())
@@ -78,11 +110,13 @@ def wrap(text: str, width: int) -> list[str]:
         if cur.strip():
             lines.append(cur.rstrip(" " + ZWSP))
             cur = ""
-        # token longer than width: split by clusters
+        # token longer than width: split by clusters, preferring a break before a common Khmer
+        # joining word so lines do not end in the middle of a word
         cl = clusters(tok)
         while display_len("".join(cl).rstrip(" " + ZWSP)) > width:
-            lines.append("".join(cl[:width]))
-            cl = cl[width:]
+            k = khmer_soft_break(cl, width)
+            lines.append("".join(cl[:k]))
+            cl = cl[k:]
         cur = "".join(cl)
     if cur.strip(" " + ZWSP):
         lines.append(cur.rstrip(" " + ZWSP))

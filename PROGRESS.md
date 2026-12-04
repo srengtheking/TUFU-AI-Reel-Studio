@@ -1,6 +1,6 @@
 # TUFU AI Reel Studio — Progress
 
-Last updated: 2026-12-04 (session 2, v0.3.0). Resume from **Next action** at the bottom.
+Last updated: 2026-12-04 (session 2, v0.3.1 Khmer models). Resume from **Next action** at the bottom.
 
 ## Environment (inspected 2026-12-04)
 - Windows 11 Pro, 16 logical CPUs, 15.5 GB RAM, **no NVIDIA GPU** (`nvidia-smi` absent). Free disk: C 249 GB, D 89 GB.
@@ -73,7 +73,8 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **45 passed** (was 43; +K
 ## Known limitations / blockers
 - AI images need an external ComfyUI server (adapter tested only against a fake ComfyUI HTTP server in tests; no real ComfyUI/SD model on this machine). No image-to-video. Templates and stock are labelled as such, never as AI.
 - Pexels/Pixabay need free user API keys (not tested live: no keys). Openverse (keyless) tested live; some Flickr-hosted originals fail (HTTP 403/424) and are skipped with a note.
-- Khmer AI scripts with `qwen2.5:3b` are poor (see v0.3 benchmark); Khmer ASR with Whisper base/small is unusable.
+- Khmer AI scripts: gemma3:4b with Khmer-only decoding is on-topic and pure Khmer but still contains odd/invented words — a draft to edit. Khmer ASR with the converted Khmer Whisper: ~18 % character errors on clean TTS speech; real recordings untested.
+- Khmer caption line breaks: no word-segmentation dictionary; breaks prefer common joining words, otherwise the middle of a run (can split a word).
 - No offline TTS; Khmer narration needs internet (Edge TTS, unofficial) or user audio.
 - Caption timing: Edge TTS word boundaries (EN word-level, KM phrase-level). Uploaded narration timing is still approximate per scene.
 - Face tracking uses OpenCV Haar cascades (frontal faces only); falls back to center crop.
@@ -104,15 +105,43 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **45 passed** (was 43; +K
 - ASR: `seanghay/whisper-small-khmer-v2` (Apache-2.0), `Thareah/Tha-ASR` (MIT) — need CTranslate2 conversion for faster-whisper; then set `WHISPER_MODEL_KM`.
 - LLM: `gemma3:4b` (~3.3 GB) or a Khmer fine-tune such as `VANNVISAL/gemma-3-4b-khmer` — untested; benchmark before changing the default.
 
+## v0.3.1 — Khmer models (approved downloads, 2026-12-04)
+
+Downloads (user approved "Yes, download both"):
+- `gemma3:4b` pulled into the Ollama volume (~3.3 GB).
+- `seanghay/whisper-small-khmer-v2` (Apache-2.0, 967 MB safetensors) downloaded and converted to CTranslate2 int8 in a throw-away container (torch/transformers only inside it): `data/models/whisper-small-khmer-v2-ct2` (248 MB, `PROVENANCE.txt` + source model card). Enabled locally via `.env` `WHISPER_MODEL_KM=whisper-small-khmer-v2-ct2`.
+
+### Khmer ASR benchmark (`scripts/bench_khmer_asr.py`, `data/bench/asr`: 2 Edge-TTS Khmer clips, 23 s male / 14 s female, known text; CER ignores spaces/punctuation)
+| Model / setting | km.wav CER | km2.wav CER | Notes |
+|---|---|---|---|
+| Whisper base | 1.000 | 1.000 | Latin romanization only |
+| Khmer v2, 30 s windows (faster-whisper default) | 0.727 | 0.397 | Output **cut off** (~115 chars per window, ends in a split byte) |
+| Khmer v2, 10 s / 8 s windows | 0.416 / 0.283 | 0.291 / 0.175 | |
+| **Khmer v2, 6 s windows (new default)** | **0.177** | **0.180** | 53 s / 31 s on CPU |
+| Khmer v2, 5 s windows | 0.335 | 0.222 | |
+| no_repeat_ngram / repetition penalty | worse (0.85 / 0.60) | | produced garbage |
+
+Root cause of the truncation: the fine-tune spends roughly one token per byte of Khmer, so a 30 s window exceeds Whisper's 448-token limit. App changes: `WHISPER_KM_CHUNK=6`; Khmer chosen → Khmer model directly (no general-model pass); auto-detected Khmer → routed; word spaces → zero-width spaces (Khmer has no inter-word spaces, captions still get break points); split-byte U+FFFD removed; a review note on every Khmer transcript. Live Docker analyze of `speech-km.mp4` with `lang=auto`: detected km, routed to the Khmer model, Khmer-script transcript, 57 s. Clean synthetic speech only — real recordings (noise, accents, music) untested.
+
+### Khmer script benchmark (`scripts/bench_khmer_script.py`, 3 Khmer topics, 30 s)
+- qwen2.5:3b: valid Khmer letters but incoherent; the water topic became "water pollution" with one line repeated (repetition 0.72).
+- gemma3:4b, unconstrained: on topic, but 9 of 15 scenes mixed in Thai/Telugu/Latin/Korean letters, and one script came out entirely in English; one run hit an Ollama 500.
+- **gemma3:4b + Khmer-only JSON pattern + repeat penalty (new default)**: 3/3 pure Khmer, on topic, 44–57 s each; still some odd or invented words (e.g. ពារ៉ាវិស័យ). Without the repeat penalty the constrained grammar failed 3/4 times ("token repeat limit reached").
+- App changes: `OLLAMA_MODEL_KM=gemma3:4b` (used for Khmer only if installed; English stays on qwen2.5:3b); `OLLAMA_KM_CONSTRAINED=true` (narration and overlay must be Khmer script; falls back to unconstrained output with a note if decoding fails); one automatic retry on Ollama 5xx; a Khmer clean-up pass (LLM rewrite of lines with foreign letters, kept only if more Khmer); per-scene warnings for remaining foreign letters; a speaking-length budget in the prompt plus a warning when narration exceeds the target by 30 %.
+- Live one-click KM (Docker, karaoke, Sreymom voice): water topic 30.03 s and Siem Reap topic 30.0 s, both 1080×1920 h264/aac. Frames checked: Khmer overlay and captions are shaped correctly; karaoke highlight works. Found and fixed: (1) an English overlay in a Khmer reel → overlay constrained too; (2) mid-word line breaks and a lone "ត!" orphan line → breaks before common joining words (និង, ដែល, ដើម្បី…) and balanced two-line splits. One stock image was off-topic (a Kraków church for a Siem Reap temple).
+
+### Tests
+- Native `pytest -q` → **72 passed**; Docker worker container → **72 passed** (after isolating `WHISPER_MODEL_KM` from the host `.env` in `tests/conftest.py`). `ruff check app tests scripts` → clean.
+
 ## Approvals needed (not done without permission)
 - Done with approval (2026-12-04): `qwen2.5:3b` pulled; Whisper `base` downloaded.
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
-2. (Approval) Khmer: download + convert `seanghay/whisper-small-khmer-v2` and benchmark against base; try `gemma3:4b` for Khmer scripts with the 3-topic benchmark.
+2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
 3. (Approval/optional) ComfyUI + a small CPU model (e.g. SD-Turbo) to test AI images end to end.
-4. Make one-click respect the target duration more tightly (trim AI narration to the requested seconds).
+4. One-click pacing: short AI narration leaves silent gaps inside equal-length scenes; size scenes by speech length.
 5. Test face tracking with a real talking-head clip; run the CI workflow once a remote exists (never pushed from here).
 
 ## Frontend styling — 2026-12-04

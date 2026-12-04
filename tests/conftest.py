@@ -49,6 +49,10 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # unreachable unless a test overrides
     monkeypatch.setenv("WHISPER_MODEL", "")  # transcription off: tests never download models
     monkeypatch.setenv("WHISPER_ALLOW_DOWNLOAD", "false")
+    monkeypatch.setenv("WHISPER_MODEL_KM", "")  # the host .env may enable a Khmer model
+    monkeypatch.setenv("WHISPER_KM_CHUNK", "6")
+    monkeypatch.setenv("OLLAMA_MODEL_KM", "gemma3:4b")
+    monkeypatch.setenv("OLLAMA_KM_CONSTRAINED", "true")
     for k in ("PEXELS_API_KEY", "PIXABAY_API_KEY", "COMFYUI_URL", "COMFYUI_WORKFLOW", "COMFYUI_CHECKPOINT"):
         monkeypatch.setenv(k, "")  # no online providers unless a test mocks them
     monkeypatch.setenv("OPENVERSE_ENABLED", "false")

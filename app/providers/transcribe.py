@@ -20,6 +20,7 @@ def status(settings: Settings) -> dict:
     info: dict = {
         "model": settings.whisper_model or None,
         "khmer_model": settings.whisper_model_km or None,
+        "khmer_model_local": bool(settings.whisper_model_km and (settings.models_dir / settings.whisper_model_km).is_dir()),
         "installed": False,
         "enabled": bool(settings.whisper_model),
     }
@@ -120,33 +121,50 @@ def transcribe(
         raise ProviderError(
             f"Transcription unavailable: {st.get('reason', 'not configured')}"
         )
-    model = _load(settings, settings.whisper_model)
     # Decode the 16 kHz mono WAV ourselves: avoids PyAV version incompatibilities inside faster-whisper.
     samples = _read_wav16k(audio)
-    segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=False)  # type: ignore[attr-defined]
-    detected = getattr(info, "language", lang)
+    km_ref = _km_model_ref(settings)
+    if lang == "km" and km_ref:
+        segments, info, detected = None, None, "km"  # user chose Khmer: skip the general model
+    else:
+        model = _load(settings, settings.whisper_model)
+        segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=False)  # type: ignore[attr-defined]
+        detected = getattr(info, "language", lang)
     used_model = settings.whisper_model
-    if detected == "km" and settings.whisper_model_km:
-        # A Khmer fine-tuned Whisper (CTranslate2 format) writes Khmer script; the general model often
-        # romanises. ``segments`` from the first call is lazy, so detection cost nothing extra.
-        km_model = _load(settings, settings.whisper_model_km)
-        segments, info = km_model.transcribe(samples, language="km", vad_filter=True, word_timestamps=False)  # type: ignore[attr-defined]
+    if detected == "km" and km_ref:
+        # A Khmer fine-tuned Whisper (CTranslate2 format) writes Khmer script; the general model romanises.
+        # ``segments`` from the first call is lazy, so detection cost nothing extra. The fine-tune spends
+        # roughly one token per byte of Khmer, so 30 s windows hit Whisper's 448-token limit and the text
+        # is cut off; 6 s windows were best in our benchmark (CER 0.18 vs 0.73 at 30 s).
+        km_model = _load(settings, km_ref)
+        segments, info = km_model.transcribe(  # type: ignore[attr-defined]
+            samples, language="km", vad_filter=True, word_timestamps=False,
+            chunk_length=settings.whisper_km_chunk,
+        )
         used_model = settings.whisper_model_km
     out = []
     total = max(1.0, float(getattr(info, "duration", 0) or 1))
     for seg in segments:
         if check:
             check()
+        text = seg.text.strip()
+        if used_model == settings.whisper_model_km and used_model:
+            text = khmer_unspace(text)
         out.append(
             {
                 "start": round(seg.start, 2),
                 "end": round(seg.end, 2),
-                "text": seg.text.strip(),
+                "text": text,
             }
         )
         if progress:
             progress(min(1.0, seg.end / total))
     notes: list[str] = []
+    if used_model and used_model == settings.whisper_model_km:
+        notes.append(
+            f"Khmer transcript from '{used_model}'. In our test about 1 in 5 characters was wrong "
+            "(similar-sounding spellings); review it, or paste the correct script to keep the timing."
+        )
     if detected == "km" and out and khmer_ratio(" ".join(x["text"] for x in out)) < 0.5:
         notes.append(
             f"Whisper '{used_model}' returned Khmer speech mostly without Khmer script "
@@ -154,6 +172,28 @@ def transcribe(
             "(Whisper base and small were tested on Khmer and neither produced Khmer script.)"
         )
     return {"language": detected, "segments": out, "notes": notes, "model": used_model}
+
+
+def _km_model_ref(settings: Settings) -> str:
+    """WHISPER_MODEL_KM as a loadable reference: a folder under data/models, a path, or a HF repo id."""
+    name = settings.whisper_model_km
+    if not name:
+        return ""
+    local = settings.models_dir / name
+    return str(local) if local.is_dir() else name
+
+
+_KM = "[ក-៿᧠-᧿]"
+
+
+def khmer_unspace(text: str) -> str:
+    """Khmer is written without spaces between words. Word-spaced model output becomes zero-width
+    spaces (invisible, but still line-break points for captions)."""
+    import re
+
+    # U+FFFD appears when a character's bytes are split across two decoding windows; drop it.
+    text = text.replace("�", "")
+    return re.sub(rf"(?<={_KM}) +(?={_KM})", "​", text)
 
 
 def khmer_ratio(text: str) -> float:
