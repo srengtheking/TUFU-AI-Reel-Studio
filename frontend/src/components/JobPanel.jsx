@@ -61,6 +61,11 @@ export function JobActions({ job, onChange, onOpenEditor }) {
           {t("download_zip")}
         </a>
       )}
+      {job.status === "done" && (job.files || []).some((f) => f.endsWith(".mp4")) && (
+        <a className="button ghost" href={`#/publisher/new/${job.id}`}>
+          {t("prepare_publish")}
+        </a>
+      )}
       {job.status === "done" &&
         (job.kind === "story" || job.kind === "long" || job.kind === "auto") && (
           <button

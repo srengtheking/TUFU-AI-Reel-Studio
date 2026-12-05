@@ -1450,3 +1450,67 @@ details summary {
 .table-wrap {
   overflow-x: auto;
 }
+.account-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.account-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--panel-2);
+  display: inline-block;
+  object-fit: cover;
+}
+.target {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.preview-video {
+  width: 100%;
+  max-height: 560px;
+  border-radius: 10px;
+  background: #000;
+}
+.thumb-preview {
+  max-width: 160px;
+  border-radius: 8px;
+}
+.pub-group + .pub-group {
+  margin-top: 12px;
+}
+.cal-day h3 {
+  margin: 10px 0 4px;
+  font-size: 0.95rem;
+}
+.cal-day ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cal-time {
+  font-variant-numeric: tabular-nums;
+  min-width: 3.5em;
+  font-weight: 600;
+}
+button.small,
+.button.small {
+  padding: 5px 10px;
+  font-size: 0.85rem;
+}

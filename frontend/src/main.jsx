@@ -1,4 +1,4 @@
-import { FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
+import { FiBarChart2, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,6 +20,8 @@ import {
 import Voices from "./pages/Voices.jsx";
 import AIVideo, { AIProviders } from "./pages/AIVideo.jsx";
 import AIImage from "./pages/AIImage.jsx";
+import { Analytics, AutoPublisher, PublishForm, PublishHistory, Settings, SocialAccounts } from "./pages/Publisher.jsx";
+import ContentCalendar from "./pages/Schedule.jsx";
 
 function useHashRoute() {
   const get = () =>
@@ -74,13 +76,17 @@ const NAV = [
   ["voices", "nav_tts", FiVolume2],
   ["create/long", "nav_long", FiScissors],
   ["create/text", "nav_editor", FiEdit3],
-  ["create", "nav_create", FiPlusSquare],
   ["media", "nav_media", FiLayers],
   ["projects", "nav_projects", FiFolder],
-  ["batch", "nav_batch", FiLayers],
-  ["calendar", "nav_calendar", FiCalendar],
+  ["publisher", "nav_publisher", FiShare2],
+  ["accounts", "nav_accounts", FiUsers],
+  ["calendar", "nav_content_calendar", FiCalendar],
+  ["history", "nav_history", FiClock],
+  ["analytics", "nav_analytics", FiBarChart2],
   ["providers", "nav_providers", FiCpu],
+  ["batch", "nav_batch", FiPlusSquare],
   ["brand", "nav_brand", FiDroplet],
+  ["settings", "nav_settings", FiSliders],
   ["system", "nav_system", FiSettings],
 ];
 
@@ -128,7 +134,22 @@ function Shell() {
       page = <Batch />;
       break;
     case "calendar":
-      page = <Calendar />;
+      page = sub === "jobs" ? <Calendar /> : <ContentCalendar />;
+      break;
+    case "publisher":
+      page = sub === "new" ? <PublishForm key={location.hash} videoJobId={location.hash.split("/")[3]} /> : <AutoPublisher />;
+      break;
+    case "accounts":
+      page = <SocialAccounts />;
+      break;
+    case "history":
+      page = <PublishHistory />;
+      break;
+    case "analytics":
+      page = <Analytics />;
+      break;
+    case "settings":
+      page = <Settings />;
       break;
     case "voices":
       page = <Voices />;
