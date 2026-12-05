@@ -67,8 +67,22 @@ def display_len(text: str) -> int:
 # runs are broken before these frequent conjunctions/prepositions when possible (a heuristic; a line
 # can still end inside a word when none of them appears near the line end).
 KHMER_BREAK_BEFORE = (
-    "ដើម្បី", "សម្រាប់", "ប៉ុន្តែ", "ដូចជា", "ជាមួយ", "ក្នុង", "ព្រោះ", "ហើយ",
-    "និង", "ដែល", "របស់", "នូវ", "ដល់", "នៅ", "ក៏", "គឺ",
+    "ដើម្បី",
+    "សម្រាប់",
+    "ប៉ុន្តែ",
+    "ដូចជា",
+    "ជាមួយ",
+    "ក្នុង",
+    "ព្រោះ",
+    "ហើយ",
+    "និង",
+    "ដែល",
+    "របស់",
+    "នូវ",
+    "ដល់",
+    "នៅ",
+    "ក៏",
+    "គឺ",
 )
 
 
@@ -82,7 +96,8 @@ def khmer_soft_break(cl: list[str], width: int) -> int:
 
     If the run fits on two lines, the cut keeps both lines within ``width`` and avoids an orphan
     (e.g. a lone "ត!"): a joining word closest to the middle, otherwise the middle. Longer runs are
-    cut before a joining word within the last ~45% of the line, otherwise exactly at ``width``."""
+    cut before a joining word within the last ~45% of the line, otherwise exactly at ``width``.
+    """
     n = len(cl)
     if n <= 2 * width:
         lo, hi = max(1, n - width), min(width, n - 1)
@@ -143,7 +158,10 @@ def chunk_cues(
     groups: list[str] = []
     for sentence in split_sentences(text) or [text]:  # a cue never spans a sentence end
         lines = wrap(sentence, width)
-        groups += ["\n".join(lines[i : i + lines_per_cue]) for i in range(0, len(lines), lines_per_cue)]
+        groups += [
+            "\n".join(lines[i : i + lines_per_cue])
+            for i in range(0, len(lines), lines_per_cue)
+        ]
     if not groups:
         return []
     weights = [max(1, display_len(g.replace("\n", ""))) for g in groups]
@@ -161,7 +179,9 @@ def chunk_cues(
 SENTENCE_END = (".", "!", "?", "។", "៕", "…")
 
 
-def align_words(text: str, words: list[tuple[float, float, str]]) -> list[tuple[float, float, str]] | None:
+def align_words(
+    text: str, words: list[tuple[float, float, str]]
+) -> list[tuple[float, float, str]] | None:
     """Map TTS word boundaries back onto the original text so punctuation is kept.
 
     Each returned item covers the original text from its word up to the next word (e.g. "week." rather
@@ -177,7 +197,9 @@ def align_words(text: str, words: list[tuple[float, float, str]]) -> list[tuple[
         if not w:
             return None
         i = text.find(w, cursor)
-        if i < 0 or (starts and text[cursor:i].strip(" ,;:​\n\"'()-–—") and i - cursor > 3):
+        if i < 0 or (
+            starts and text[cursor:i].strip(" ,;:​\n\"'()-–—") and i - cursor > 3
+        ):
             return None
         starts.append(i)
         cursor = i + len(w)
@@ -185,14 +207,19 @@ def align_words(text: str, words: list[tuple[float, float, str]]) -> list[tuple[
     for k, (a, b, _) in enumerate(words):
         seg_end = starts[k + 1] if k + 1 < len(starts) else len(text)
         seg = text[starts[k] : seg_end].strip()
-        if k == 0 and text[: starts[0]].strip():  # leading text the service skipped (e.g. a quote mark)
+        if (
+            k == 0 and text[: starts[0]].strip()
+        ):  # leading text the service skipped (e.g. a quote mark)
             seg = text[: starts[0]].strip() + seg
         out.append((a, b, " ".join(seg.split())))
     return out
 
 
 def cues_from_words(
-    words: list[tuple[float, float, str]], width: int, scene_end: float, lines_per_cue: int = 2,
+    words: list[tuple[float, float, str]],
+    width: int,
+    scene_end: float,
+    lines_per_cue: int = 2,
     hold: float = 0.35,
 ) -> list[Cue]:
     """Group word-timed text into cues of at most ``lines_per_cue`` wrapped lines.
@@ -220,7 +247,9 @@ def cues_from_words(
         else:
             end = nxt
         text = "\n".join(wrap(" ".join(x[2] for x in g), width))
-        cues.append(Cue(round(start, 3), round(max(end, start + 0.2), 3), text, words=list(g)))
+        cues.append(
+            Cue(round(start, 3), round(max(end, start + 0.2), 3), text, words=list(g))
+        )
     return cues
 
 
@@ -314,7 +343,9 @@ def to_ass(
     shadow = 0 if style == "boxed" else 1
     primary = highlight_color if style == "highlight" else color
     secondary = color
-    if animation == "karaoke":  # words fill from `color` to the highlight colour as they are spoken
+    if (
+        animation == "karaoke"
+    ):  # words fill from `color` to the highlight colour as they are spoken
         primary, secondary = highlight_color, color
     back = _ass_color(outline_color, 0x60)
     outline_c = (
@@ -343,11 +374,18 @@ Style: Watermark,{font},{max(18, font_size // 2)},{_ass_color(color, 0x40)},{_as
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     anchor_y = {"bottom": h - margin_v, "center": h // 2, "top": margin_v}[position]
-    events = [
-        f"Dialogue: 0,{_ass_ts(c.start)},{_ass_ts(c.end)},Caption,,0,0,0,,"
-        f"{animate(c, animation, (w // 2, anchor_y), font_size)}"
-        for c in cues
-    ]
+    if animation == "word_pop" and style == "boxed":
+        animation = "typewriter"  # a scaling word inside per-piece boxes looks jumpy (checked visually)
+    events: list[str] = []
+    for c in cues:
+        if animation in WORD_ANIMATIONS:
+            for a, b, text in word_events(c, animation, highlight_color):
+                events.append(f"Dialogue: 0,{_ass_ts(a)},{_ass_ts(b)},Caption,,0,0,0,,{text}")
+        else:
+            events.append(
+                f"Dialogue: 0,{_ass_ts(c.start)},{_ass_ts(c.end)},Caption,,0,0,0,,"
+                f"{animate(c, animation, (w // 2, anchor_y), font_size)}"
+            )
     for o in overlays or []:
         events.append(
             f"Dialogue: 1,{_ass_ts(o.start)},{_ass_ts(o.end)},Overlay,,0,0,0,,{{\\fad(250,250)}}{_ass_escape(o.text)}"
@@ -360,8 +398,77 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return header + "\n".join(events) + "\n"
 
 
-ANIMATIONS = ("none", "fade", "pop", "slide_up", "karaoke")
+ANIMATIONS = ("none", "fade", "pop", "slide_up", "karaoke", "word_highlight", "typewriter", "word_pop")
+# Animations rendered as one ASS event per spoken unit (word, or a small Khmer grapheme group)
+WORD_ANIMATIONS = ("word_highlight", "typewriter", "word_pop")
 NL = "\n"
+HIDDEN = r"{\alpha&HFF&}"  # invisible but still laid out, so lines never reflow while words appear
+POP_IN = r"{\fscx60\fscy60\t(0,90,\fscx112\fscy112)\t(90,160,\fscx100\fscy100)}"
+
+
+def unit_times(c: Cue) -> tuple[list[str], list[tuple[float, float]]]:
+    """Tokens of a cue (``karaoke_tokens``, NL for line breaks) and (start, end) for each non-NL unit.
+
+    Uses real word timings when there is one per unit (spaced text with provider word boundaries); otherwise
+    spreads the cue over its units by displayed length. Units never split a grapheme cluster.
+    """
+    toks = karaoke_tokens(c.text)
+    units = [t for t in toks if t != NL]
+    if not units:
+        return toks, []
+    words = c.words or []
+    if words and len(words) == len(units):
+        starts = [min(max(c.start, float(wd[0])), c.end) for wd in words]
+        starts[0] = c.start  # show the line from the cue start
+        for i in range(1, len(starts)):
+            starts[i] = max(starts[i], starts[i - 1])
+    else:
+        weights = [max(1, display_len(t.strip())) for t in units]
+        span = (c.end - c.start) * 0.92
+        total = sum(weights)
+        starts = [c.start + span * sum(weights[:i]) / total for i in range(len(units))]
+    ends = [*starts[1:], c.end]
+    return toks, list(zip(starts, ends))
+
+
+def word_events(c: Cue, animation: str, highlight_color: str = "#FFD400") -> list[tuple[float, float, str]]:
+    """ASS events for word-level animations: one event per unit, each showing the whole cue layout.
+
+    * ``word_highlight``: all words visible; the spoken one in the highlight colour, slightly larger.
+    * ``typewriter``: words appear as they are spoken (later words are laid out but invisible).
+    * ``word_pop``: like typewriter, and each new word pops in with a short scale bounce.
+    """
+    toks, times = unit_times(c)
+    if not times:
+        return [(c.start, c.end, _ass_escape(c.text))]
+    hl = _ass_color(highlight_color)[4:]  # "&H00BBGGRR" -> "BBGGRR" for an inline colour tag
+    out: list[tuple[float, float, str]] = []
+    for i, (a, b) in enumerate(times):
+        if b - a < 0.01:
+            continue
+        parts: list[str] = []
+        k = -1
+        hidden = False
+        for t in toks:
+            if t == NL:
+                parts.append(r"\N")
+                continue
+            k += 1
+            lead = " " if t.startswith(" ") else ""
+            body = _ass_escape(t[len(lead):])
+            if animation == "word_highlight":
+                if k == i:
+                    body = r"{\c&H" + hl + r"&\fscx110\fscy110}" + body + r"{\r}"
+                parts.append(lead + body)
+                continue
+            if k > i and not hidden:
+                parts.append(HIDDEN)
+                hidden = True
+            if k == i and animation == "word_pop":
+                body = POP_IN + body + r"{\fscx100\fscy100}"
+            parts.append(lead + body)
+        out.append((a, b, "".join(parts)))
+    return out
 
 
 def karaoke_tokens(text: str) -> list[str]:
@@ -378,7 +485,9 @@ def karaoke_tokens(text: str) -> list[str]:
                 continue
             sep = " " if out and out[-1] != NL else ""
             cl = clusters(word)
-            if is_khmer(word) and len(cl) > 6:  # long unspaced Khmer run: groups of 3 clusters
+            if (
+                is_khmer(word) and len(cl) > 6
+            ):  # long unspaced Khmer run: groups of 3 clusters
                 parts = ["".join(cl[i : i + 3]) for i in range(0, len(cl), 3)]
                 out.append(sep + parts[0])
                 out.extend(parts[1:])
@@ -392,13 +501,26 @@ def animate(c: Cue, animation: str, anchor: tuple[int, int], font_size: int) -> 
     text = _ass_escape(c.text)
     dur_ms = max(1, int((c.end - c.start) * 1000))
     if animation == "fade":
-        return r"{\fad(%d,%d)}%s" % (min(150, dur_ms // 4), min(100, dur_ms // 5), text)  # noqa: UP031 (ASS braces)
+        return r"{\fad(%d,%d)}%s" % (
+            min(150, dur_ms // 4),
+            min(100, dur_ms // 5),
+            text,
+        )  # noqa: UP031 (ASS braces)
     if animation == "pop":
-        return r"{\fscx70\fscy70\t(0,110,\fscx108\fscy108)\t(110,190,\fscx100\fscy100)}" + text
+        return (
+            r"{\fscx70\fscy70\t(0,110,\fscx108\fscy108)\t(110,190,\fscx100\fscy100)}"
+            + text
+        )
     if animation == "slide_up":
         x, y = anchor
         dy = max(20, font_size // 2)
-        return r"{\move(%d,%d,%d,%d,0,180)\fad(120,0)}%s" % (x, y + dy, x, y, text)  # noqa: UP031
+        return r"{\move(%d,%d,%d,%d,0,180)\fad(120,0)}%s" % (
+            x,
+            y + dy,
+            x,
+            y,
+            text,
+        )  # noqa: UP031
     if animation == "karaoke":
         if c.words:
             timed = karaoke_from_words(c)
@@ -436,7 +558,9 @@ def karaoke_from_words(c: Cue) -> str | None:
     parts: list[str] = []
     lead = round((words[0][0] - c.start) * 100) if words else 0
     if lead > 0:
-        parts.append(r"{\k%d}" % lead)  # noqa: UP031 - silent lead-in before the first word
+        parts.append(
+            r"{\k%d}" % lead
+        )  # noqa: UP031 - silent lead-in before the first word
     for k, (a, _b, w) in enumerate(words):
         nxt = words[k + 1][0] if k + 1 < len(words) else c.end
         piece: list[str] = []
@@ -494,4 +618,8 @@ def realign_text(segments: list[tuple[float, float]], text: str) -> list[Cue]:
         while j < len(bounds) - 1 and mid > bounds[j]:
             j += 1
         buckets[j].append(t)
-    return [Cue(a, b, "".join(bk).strip()) for (a, b), bk in zip(segs, buckets) if "".join(bk).strip()]
+    return [
+        Cue(a, b, "".join(bk).strip())
+        for (a, b), bk in zip(segs, buckets)
+        if "".join(bk).strip()
+    ]

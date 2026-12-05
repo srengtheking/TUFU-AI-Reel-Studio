@@ -131,7 +131,9 @@ class MusicOptions(BaseModel):
 class CaptionOptions(BaseModel):
     enabled: bool = True
     style: Literal["clean", "bold", "boxed", "highlight"] = "bold"
-    animation: Literal["none", "fade", "pop", "slide_up", "karaoke"] = "none"
+    animation: Literal[
+        "none", "fade", "pop", "slide_up", "karaoke", "word_highlight", "typewriter", "word_pop"
+    ] = "none"
     position: Literal["bottom", "center", "top"] = "bottom"
     font_size: int = Field(default=0, ge=0, le=200)  # 0 = automatic for resolution
     color: str = "#FFFFFF"
@@ -171,6 +173,7 @@ class EffectOptions(BaseModel):
     vignette: bool = False
     grain: bool = False
     letterbox: bool = False  # thin cinematic bars top/bottom
+    progress_bar: bool = False  # thin bar along the bottom edge that fills over the video (brand accent colour)
 
 
 class RenderOptions(BaseModel):

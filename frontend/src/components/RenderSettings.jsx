@@ -28,7 +28,7 @@ export function defaultOptions() {
     export: "standard",
     transition_seconds: 0.5,
     pacing: "auto",
-    effects: { grade: "none", vignette: false, grain: false, letterbox: false },
+    effects: { grade: "none", vignette: false, grain: false, letterbox: false, progress_bar: false },
     voice: { provider: "edge", voice: "", rate: 0, audio_asset_id: null },
     music: {
       asset_id: null,
@@ -136,6 +136,7 @@ export function CaptionPreview({ options, sample, aspect }) {
       }}
       aria-hidden="true"
     >
+      {fx.progress_bar && <span className="pbar" style={{ background: options.brand.accent }} />}
       {options.brand.watermark_text && (
         <span className={`wm ${options.brand.position}`}>
           {options.brand.watermark_text}
@@ -554,6 +555,7 @@ export function RenderSettings({
             <Toggle checked={!!fx.vignette} onChange={(v) => set("effects", "vignette", v)} label={t("vignette")} />
             <Toggle checked={!!fx.grain} onChange={(v) => set("effects", "grain", v)} label={t("grain")} />
             <Toggle checked={!!fx.letterbox} onChange={(v) => set("effects", "letterbox", v)} label={t("letterbox")} />
+            <Toggle checked={!!fx.progress_bar} onChange={(v) => set("effects", "progress_bar", v)} label={t("progress_bar")} />
           </div>
         </fieldset>
       </div>
@@ -577,7 +579,7 @@ export function RenderSettings({
               <Select
                 value={options.captions.animation || "none"}
                 onChange={(v) => set("captions", "animation", v)}
-                options={["none", "fade", "pop", "slide_up", "karaoke"].map((v) => ({
+                options={["none", "fade", "pop", "slide_up", "karaoke", "word_highlight", "typewriter", "word_pop"].map((v) => ({
                   value: v,
                   label: t(`anim_${v}`),
                 }))}

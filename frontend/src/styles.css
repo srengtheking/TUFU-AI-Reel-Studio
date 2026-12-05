@@ -1267,12 +1267,25 @@ details summary {
   animation: cap-slide 1.6s ease-out infinite;
 }
 .phone .cap.anim-karaoke {
-  background-image: linear-gradient(90deg, #facc15 50%, currentColor 50%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
   animation: cap-karaoke 2.4s linear infinite;
+}
+/* rough previews of the word-level animations (the video uses exact per-word timing) */
+.phone .cap.anim-word_highlight {
+  animation: cap-word 0.8s steps(1) infinite;
+}
+.phone .cap.anim-typewriter {
+  animation: cap-type 2.4s steps(5) infinite;
+}
+.phone .cap.anim-word_pop {
+  animation: cap-type 2.4s steps(5) infinite, cap-pop 0.48s ease-out infinite;
+}
+@keyframes cap-word {
+  0% { color: #fff; }
+  50% { color: #facc15; }
+}
+@keyframes cap-type {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 @keyframes cap-fade {
   from { opacity: 0.15; }
@@ -1288,8 +1301,8 @@ details summary {
   35%, 100% { transform: translateY(0); opacity: 1; }
 }
 @keyframes cap-karaoke {
-  from { background-position: 100% 0; }
-  to { background-position: 0 0; }
+  0%, 15% { color: #fff; }
+  85%, 100% { color: #facc15; }
 }
 @media (prefers-reduced-motion: reduce) {
   .phone .cap[class*="anim-"] {
@@ -1379,4 +1392,18 @@ details summary {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+.phone .pbar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 4px;
+  width: 60%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  animation: pbar-grow 4s linear infinite;
+}
+@keyframes pbar-grow {
+  from { width: 0; }
+  to { width: 100%; }
 }

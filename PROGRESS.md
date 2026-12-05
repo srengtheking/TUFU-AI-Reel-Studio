@@ -138,7 +138,7 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. Next: professional video effects and animated captions (task 4 of the user's list), then performance, full regression.
+0. Next: performance optimization (task 5 of the user's list), then full regression (task 6).
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
@@ -251,6 +251,19 @@ Live one-click reel (job `647f567d…`): each 5 s scene had only 2.2–2.6 s of 
 - Visual check (contact sheet): soup and dark bedroom look clean and photographic; rice-field farmer has a duplicated hat and a smeared face; the neon street is painterly with gibberish signs. People, hands and text are the weak spots (typical for SD1.5-class models; LCM ignores negative prompts).
 - Live one-click reel with `visuals.source="ai"` (job `847f42a4…`, "Easy vegetable soup for a rainy day", Edge EN, fit_voice): **230 s** total, 4/4 scenes `ai:local`, 16.4 s 720x1280 h264/aac; frames on-topic (kitchen, chef chopping carrots, soup pots, bowl with bread); the chef's face and hands are distorted. Metadata: "AI-generated locally (SimianLuo/LCM_Dreamshaper_v7, seed 1000…)", licence "MIT (per model card)", visual labels "animated still … motion is not generative".
 - Not verified: ComfyUI against a real server; Khmer visual prompts (keywords are translated to English first, as for stock search).
+
+## v0.4.4 — animated word captions + progress bar (2026-12-05)
+
+### Implemented
+- Caption animations `word_highlight` (spoken unit in the highlight colour, 110 %), `typewriter` (later words laid out but invisible via alpha, so lines never reflow) and `word_pop` (typewriter + scale bounce). One ASS event per unit; timing from provider word boundaries when there is one per unit, else spread by displayed length (`captions.unit_times`). Units come from `karaoke_tokens`: words for spaced text, groups of 3 grapheme clusters for unspaced Khmer. `word_pop` with the boxed style falls back to typewriter (popping words inside per-piece boxes looked jumpy).
+- Effect `progress_bar` (`EffectOptions`): accent-coloured strip along the bottom, full at the end. `drawbox` cannot animate size over time (FFmpeg rejects `t` in its width), so a colour source is overlaid with a time-based x (`render.progress_bar_graph`).
+- UI: new animation options + progress-bar toggle, live preview (EN/KM labels). Fixed a pre-existing preview bug: the karaoke preview used a transparent text fill, so only the black outline was visible; previews now animate the text colour.
+
+### Test evidence
+- `tests/test_effects.py` (5): word timings + one highlighted word per event + line breaks kept; typewriter/pop hide later words without reflow; Khmer units never start with a COENG or dependent vowel for all three animations; `to_ass` event count; real render with progress bar measured by pixels (bar 15–35 % wide at 25 % of the video, 65–85 % at 75 %). `pytest -q` → **97 passed** (wall clock 8 h 33 min because the PC slept during the run; normally ~100 s); ruff clean; frontend build OK.
+- Docker renders checked by eye (`data/bench/effects/`): EN `word_highlight` follows Edge word timing ("a" → "water" → "up."); KM `word_highlight` highlights cluster groups with correct shaping (e.g. ភ្លាម subscripts intact); KM `word_pop` + boxed reveals progressively (this is what led to the boxed fallback). Progress bar visible in all.
+- Browser (localhost:8090, One-click → Voice, captions, look and export): the three new animations are listed, the progress-bar toggle shows a bar in the preview, and the caption preview is readable.
+- Not verified: Khmer highlight at real word boundaries (needs a Khmer word segmenter); VoxCPM2 sentence-level timing with word animations (falls back to proportional timing).
 
 ## Frontend styling — 2026-12-04
 

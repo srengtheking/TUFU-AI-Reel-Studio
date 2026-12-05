@@ -96,6 +96,20 @@ def effects_chain(effects, size: tuple[int, int]) -> str:  # type: ignore[no-unt
     return ",".join(f)
 
 
+def progress_bar_graph(src: str, dst: str, size: tuple[int, int], total: float, color: str) -> str:
+    """Filtergraph snippet: a bar along the bottom edge sliding in from the left, full at the end of the video.
+
+    (drawbox cannot animate its size over time, so a solid-colour strip is overlaid at a time-based x.)
+    """
+    w, h = size
+    bh = max(6, round(h * 0.006))
+    c = "0x" + color.lstrip("#")
+    return (
+        f"color=c={c}:s={w}x{bh}:r={FPS}:d={total:.3f}[pbar];"
+        f"[{src}][pbar]overlay=x='-w+w*min(t/{total:.3f},1)':y=H-h:eval=frame:format=auto[{dst}]"
+    )
+
+
 EXPORT_CRF = {"high": 17, "standard": 20, "small": 25}
 
 
@@ -411,6 +425,9 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     if ass_needed:
         fc.append(f"[{vlast}]{ass_filter(s)}[vsub]")
         vlast = "vsub"
+    if opts.effects.progress_bar and total > 0:
+        fc.append(progress_bar_graph(vlast, "vpb", (W, H), total, opts.brand.accent))
+        vlast = "vpb"
     if opts.brand.logo_asset_id:
         _, logo = ctx.asset_path(opts.brand.logo_asset_id, "image")
         inputs += ["-i", logo]
