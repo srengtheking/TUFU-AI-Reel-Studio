@@ -116,6 +116,8 @@ powershell -ExecutionPolicy Bypass -File scripts\restore.ps1 -Archive backups\tu
 
 Resource limits (compose): studio 2 GB, worker 6 GB / 4 CPUs, ollama 6 GB — override with `WORKER_MEM_LIMIT`, `WORKER_CPUS`, `OLLAMA_MEM_LIMIT`. See `.env.example` for upload limits, disk quota, job timeout and retention.
 
+Render speed (measured in the Docker worker, 4 vCPUs, 24 s reel with 6 scenes, transitions, warm grade, word captions and progress bar): **~16 s at 1080x1920, ~7.5 s for the 720x1280 preview** (was ~28–33 s / ~14 s before v0.4.5). Scene clips render two at a time (`RENDER_PARALLEL`, default 2) and colour grades are applied once per still instead of on every frame. Each finished job lists its step timings (`result.timings`: script, visuals, narration, every clip, final encode), and one-click reports show seconds per scene for visual search. In a full one-click reel the slow parts are usually the local AI script (~30 s with qwen2.5:3b on CPU, ~13 tokens/s) and stock search/downloads (network-dependent). Benchmark: `docker compose run --rm -v ${PWD}/scripts:/studio/scripts:ro worker python scripts/bench_render.py /tmp/bench`.
+
 ## Native development (without Docker)
 
 Requires Python 3.12+ (3.14 tested), Node 22+ (24 tested), FFmpeg/ffprobe on PATH. Noto Sans Khmer is recommended; on Windows `CAPTION_FONT="Khmer OS"` works with the system Khmer fonts.

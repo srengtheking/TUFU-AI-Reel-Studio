@@ -10,6 +10,7 @@ see where it came from and replace it like any other scene visual.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Callable
 
 from .config import Settings
@@ -174,6 +175,7 @@ def auto_visuals(
         if progress:
             progress(i / n, f"Choosing visual {i + 1}/{n}")
         entry: dict = {"scene": sc.id, "notes": []}
+        t_scene = time.monotonic()
         if sc.asset_id and not opts.replace_existing:
             entry.update(source="kept", asset_id=sc.asset_id)
             report.append(entry)
@@ -277,6 +279,7 @@ def auto_visuals(
             entry.update(source="template", template=sc.template)
         if opts.motion == "auto":
             sc.motion = AUTO_MOTIONS[i % len(AUTO_MOTIONS)]  # type: ignore[assignment]
+        entry["seconds"] = round(time.monotonic() - t_scene, 1)
         report.append(entry)
     if progress:
         progress(1.0, "Visuals ready")

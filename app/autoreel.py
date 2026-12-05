@@ -44,20 +44,21 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
         provider=provider,  # type: ignore[arg-type]
         khmer_strategy=req.khmer_strategy,
     )
-    try:
-        sb = script.generate(s, sreq)
-    except ProviderError as e:
-        if provider != "ollama":
-            raise
-        notes.append(f"AI script failed ({e}); used the offline template script")
-        sb = script.generate(s, sreq.model_copy(update={"provider": "template"}))
+    with ctx.timed("script"):
+        try:
+            sb = script.generate(s, sreq)
+        except ProviderError as e:
+            if provider != "ollama":
+                raise
+            notes.append(f"AI script failed ({e}); used the offline template script")
+            sb = script.generate(s, sreq.model_copy(update={"provider": "template"}))
     if not sb.title:
         sb = sb.model_copy(update={"title": req.title or req.topic[:80]})
     notes += sb.warnings
     ctx.progress(12, f"Script ready ({len(sb.scenes)} scenes, source: {sb.source})")
 
     # 2. visuals
-    with ctx.stage(12, 40):
+    with ctx.stage(12, 40), ctx.timed("visuals"):
         sb, report = auto_visuals(
             s,
             sb,
@@ -103,7 +104,7 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
         scheduled_for=req.scheduled_for,
         notes=req.notes,
     )
-    with ctx.stage(42, 100):
+    with ctx.stage(42, 100), ctx.timed("render (voice, clips, captions, encode)"):
         outputs, result = render_story(ctx, rreq)
     # keep the rendered scene lengths in the storyboard, so "open in editor" re-renders the same pacing
     lengths = {t["id"]: t["duration"] for t in result.get("timeline", [])}

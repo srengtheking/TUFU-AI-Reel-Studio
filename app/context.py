@@ -39,6 +39,7 @@ class JobContext:
         self._last_progress = (0.0, -1)
         self.stop_event = stop_event
         self._range = (0.0, 100.0)  # nested stages map their 0-100 % into this window
+        self.timings: list[dict] = []  # wall-clock seconds per ffmpeg step (reported in job results)
 
     def _map(self, pct: float) -> float:
         lo, hi = self._range
@@ -84,6 +85,15 @@ class JobContext:
 
         return cb
 
+    @contextmanager
+    def timed(self, step: str) -> Iterator[None]:
+        """Record the wall time of a pipeline stage in ``self.timings`` (shown in job results)."""
+        t0 = time.monotonic()
+        try:
+            yield
+        finally:
+            self.timings.append({"step": step, "seconds": round(time.monotonic() - t0, 2)})
+
     def ffmpeg(
         self,
         args: Sequence[object],
@@ -94,6 +104,7 @@ class JobContext:
         message: str = "",
         cwd: Path | None = None,
     ) -> None:
+        t0 = time.monotonic()
         ffmpeg.run(
             args,
             cwd=cwd or self.work,
@@ -103,6 +114,7 @@ class JobContext:
             expected=expected,
             timeout=max(30.0, self.deadline - time.monotonic()),
         )
+        self.timings.append({"step": Path(str(args[-1])).name if args else "ffmpeg", "seconds": round(time.monotonic() - t0, 2)})
 
     def asset_path(self, asset_id: str, expect: str | None = None) -> tuple[dict, Path]:
         a = self.assets.get(asset_id)

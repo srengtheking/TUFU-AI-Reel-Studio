@@ -557,13 +557,18 @@ def _check_public_url(url: str) -> None:
             raise ProviderError("Refusing to download from a private network address")
 
 
+# A stalled host must not hold a scene for minutes: give up after 10 s to connect or 30 s without data,
+# then the next candidate / Openverse's cached copy is tried.
+FETCH_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+
+
 def _fetch(url: str, dest: Path, limit: int, check: Callable[[], None] | None, ua: str = UA) -> None:
     """Stream ``url`` to ``dest``; every redirect hop is checked against private addresses."""
     size = 0
     for _ in range(5):
         _check_public_url(url)
         try:
-            with httpx.stream("GET", url, headers={"User-Agent": ua}, timeout=60, follow_redirects=False) as r:
+            with httpx.stream("GET", url, headers={"User-Agent": ua}, timeout=FETCH_TIMEOUT, follow_redirects=False) as r:
                 if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
                     url = str(httpx.URL(url).join(r.headers["location"]))
                     continue

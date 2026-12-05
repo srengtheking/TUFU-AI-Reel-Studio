@@ -8,7 +8,10 @@ voice + music (with optional ducking) into an H.264/AAC faststart MP4.
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import partial
 from pathlib import Path
+from typing import Callable
 
 from ..context import JobContext
 from ..providers import ProviderError, voxcpm
@@ -70,20 +73,48 @@ def motion_expr(motion: str, n: int) -> tuple[str, str, str]:
 AUTO_MOTIONS = ["zoom_in", "pan_right", "ken_burns", "zoom_out", "pan_left", "pan_up"]
 
 
-def effects_chain(effects, size: tuple[int, int]) -> str:  # type: ignore[no-untyped-def]
-    """FFmpeg filters for colour grade / vignette / grain / letterbox ("" when nothing is enabled)."""
+def _rgb_grade(curves: list[list[float]], matrix: list[list[float]]) -> str:
+    """RGB look as per-channel cubic curves (lutrgb: a 256-entry table per channel) then a 3x3 colour matrix."""
+
+    def expr(c: list[float]) -> str:
+        a, b, k, d = c
+        x = "(val/255)"
+        return f"clip(255*({a}*{x}*{x}*{x}+{b}*{x}*{x}+{k}*{x}+{d}),0,255)"  # quoted: commas need no escaping
+
+    r, g, b = (expr(c) for c in curves)
+    m = ":".join(f"{o}{i}={matrix['rgb'.index(o)]['rgb'.index(i)]}" for o in "rgb" for i in "rgb")
+    return f"format=rgb24,lutrgb=r='{r}':g='{g}':b='{b}',colorchannelmixer={m},format=yuv420p"
+
+
+# Colour grades. The tints were defined with FFmpeg's colorbalance, which measured ~0.4 s per second of
+# 1080x1920 video (most of the final pass). They are now curves + a colour matrix fitted to colorbalance's
+# output on real frames and the whole colour cube (mean error ~1/255; scripts/fit_grades.py, PROGRESS.md),
+# about 4-5x cheaper.
+GRADE_FIT = {"cinematic": {"curves": [[-0.29501, 0.33475, 0.99499, -0.019], [0.0, -0.0, 1.0, 0.0], [-0.05054, 0.14229, 0.83021, 0.03503]], "matrix": [[0.95958, 0.01912, 0.03804], [0.0, 1.0, -0.0], [-0.03644, -0.02325, 1.05859]]}, "warm": {"curves": [[0.07216, -0.04797, 0.93355, 0.04393], [-0.07605, 0.14437, 0.91149, 0.01735], [-0.22087, 0.31598, 0.9319, -0.02459]], "matrix": [[1.03108, -0.0166, -0.02501], [-0.00489, 1.00902, -0.006], [0.02571, 0.01421, 0.96206]]}, "cool": {"curves": [[-0.25336, 0.34671, 0.91656, -0.02046], [0.0, -0.0, 1.0, 0.0], [0.01348, 0.02315, 0.9012, 0.0506]], "matrix": [[0.98059, 0.00711, 0.01835], [-0.0, 1.0, -0.0], [-0.03418, -0.01936, 1.04823]]}}
+GRADES = {
+    "cinematic": "eq=contrast=1.08:saturation=0.9:gamma=0.97," + _rgb_grade(**GRADE_FIT["cinematic"]),
+    "warm": _rgb_grade(**GRADE_FIT["warm"]) + ",eq=saturation=1.08",
+    "cool": _rgb_grade(**GRADE_FIT["cool"]) + ",eq=saturation=0.95",
+    "vivid": "eq=contrast=1.06:saturation=1.3",
+    "bw": "hue=s=0,eq=contrast=1.12",
+    "vintage": "curves=preset=vintage,eq=saturation=0.85",
+}
+LEGACY_GRADES = {  # the original definitions, kept for comparison tests
+    "cinematic": "eq=contrast=1.08:saturation=0.9:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04",
+    "warm": "colorbalance=rs=0.06:gs=0.02:bs=-0.05:rm=0.04:bm=-0.04,eq=saturation=1.08",
+    "cool": "colorbalance=rs=-0.05:bs=0.07:rm=-0.03:bm=0.05,eq=saturation=0.95",
+}
+
+
+def effects_chain(effects, size: tuple[int, int], *, grade: bool = True) -> str:  # type: ignore[no-untyped-def]
+    """FFmpeg filters for colour grade / vignette / grain / letterbox ("" when nothing is enabled).
+
+    ``grade=False`` leaves the grade out: the story renderer grades each scene clip instead (once per still).
+    """
     w, h = size
     f: list[str] = []
-    grades = {
-        "cinematic": "eq=contrast=1.08:saturation=0.9:gamma=0.97,colorbalance=rs=-0.04:bs=0.05:rh=0.05:bh=-0.04",
-        "warm": "colorbalance=rs=0.06:gs=0.02:bs=-0.05:rm=0.04:bm=-0.04,eq=saturation=1.08",
-        "cool": "colorbalance=rs=-0.05:bs=0.07:rm=-0.03:bm=0.05,eq=saturation=0.95",
-        "vivid": "eq=contrast=1.06:saturation=1.3",
-        "bw": "hue=s=0,eq=contrast=1.12",
-        "vintage": "curves=preset=vintage,eq=saturation=0.85",
-    }
-    if effects.grade in grades:
-        f.append(grades[effects.grade])
+    if grade and effects.grade in GRADES:
+        f.append(GRADES[effects.grade])
     if effects.vignette:
         f.append("vignette=angle=PI/5")
     if effects.grain:
@@ -105,8 +136,8 @@ def progress_bar_graph(src: str, dst: str, size: tuple[int, int], total: float, 
     bh = max(6, round(h * 0.006))
     c = "0x" + color.lstrip("#")
     return (
-        f"color=c={c}:s={w}x{bh}:r={FPS}:d={total:.3f}[pbar];"
-        f"[{src}][pbar]overlay=x='-w+w*min(t/{total:.3f},1)':y=H-h:eval=frame:format=auto[{dst}]"
+        f"color=c={c}:s={w}x{bh}:r={FPS}:d={total:.3f},format=yuv420p[pbar];"  # YUV strip: no RGB conversion
+        f"[{src}][pbar]overlay=x='-w+w*min(t/{total:.3f},1)':y=H-h:eval=frame:format=yuv420[{dst}]"
     )
 
 
@@ -120,12 +151,15 @@ def image_clip(
     motion: str,
     size: tuple[int, int],
     out: Path,
+    grade: str = "",
 ) -> None:
     w, h = size
     n = frames(seconds)
     z, x, y = motion_expr(motion, n)
     sw, sh = w * 2, h * 2  # oversample to reduce zoompan jitter
-    vf = f"{cover(sw, sh)},zoompan=z='{z}':x='{x}':y='{y}':d={n}:s={w}x{h}:fps={FPS},setsar=1,format=yuv420p"
+    # the grade runs before zoompan, i.e. once on the still instead of on every output frame
+    pre = f"{grade}," if grade else ""
+    vf = f"{pre}{cover(sw, sh)},zoompan=z='{z}':x='{x}':y='{y}':d={n}:s={w}x{h}:fps={FPS},setsar=1,format=yuv420p"
     ctx.ffmpeg(["-i", src, "-vf", vf, "-frames:v", n, "-an", *INTERMEDIATE, out])
 
 
@@ -136,9 +170,11 @@ def video_clip(
     trim_start: float,
     size: tuple[int, int],
     out: Path,
+    grade: str = "",
 ) -> None:
     w, h = size
     n = frames(seconds)
+    post = f",{grade}" if grade else ""
     ctx.ffmpeg(
         [
             "-stream_loop",
@@ -149,13 +185,36 @@ def video_clip(
             src,
             "-an",
             "-vf",
-            f"{cover(w, h)},fps={FPS},format=yuv420p",
+            f"{cover(w, h)}{post},fps={FPS},format=yuv420p",
             "-frames:v",
             n,
             *INTERMEDIATE,
             out,
         ]
     )
+
+
+def run_parallel(
+    ctx: JobContext, tasks: list[Callable[[], None]], workers: int, done: Callable[[int], None] | None = None
+) -> None:
+    """Run independent ffmpeg steps on a few threads; the first failure (or cancellation) is raised."""
+    if workers <= 1 or len(tasks) <= 1:
+        for k, t in enumerate(tasks):
+            t()
+            if done:
+                done(k + 1)
+        return
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="clip") as pool:
+        futures = [pool.submit(t) for t in tasks]
+        try:
+            for k, f in enumerate(as_completed(futures)):
+                f.result()
+                if done:
+                    done(k + 1)
+        except BaseException:
+            for f in futures:
+                f.cancel()
+            raise
 
 
 def caption_font_size(opts: RenderOptions) -> int:
@@ -283,7 +342,8 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
                 words[i] = list(getattr(res, "words", []) or [])
 
         try:
-            narrate_all(spec)
+            with ctx.timed("narration"):
+                narrate_all(spec)
         except ProviderError as e:
             if spec.engine != "voxcpm" or not vo.fallback:
                 raise
@@ -338,10 +398,12 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             f"Total duration {total:.0f}s exceeds the 15 minute limit; shorten the script"
         )
 
-    # 2. scene clips
+    # 2. scene clips (graded here; rendered in parallel, each ffmpeg with its own threads)
+    grade = GRADES.get(opts.effects.grade, "")
     clips: list[Path] = []
+    tasks: list[Callable[[], None]] = []
     for i, sc in enumerate(scenes):
-        ctx.progress(35 + 35 * i / n, f"Rendering scene {i + 1}/{n}")
+        ctx.check()
         length = durs[i] + ext[i]
         clip = ctx.work / f"clip{i}.mp4"
         if sc.asset_id:
@@ -358,12 +420,13 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             )
             kind = "image"
         if kind == "image":
-            image_clip(ctx, path, length, sc.motion, (W, H), clip)
+            tasks.append(partial(image_clip, ctx, path, length, sc.motion, (W, H), clip, grade))
         elif kind == "video":
-            video_clip(ctx, path, length, sc.trim_start, (W, H), clip)
+            tasks.append(partial(video_clip, ctx, path, length, sc.trim_start, (W, H), clip, grade))
         else:
             raise ValueError(f"Scene {i + 1}: audio files cannot be used as visuals")
         clips.append(clip)
+    run_parallel(ctx, tasks, s.render_parallel, lambda k: ctx.progress(35 + 35 * k / n, f"Rendering scenes ({k}/{n} done)"))
 
     # 3. captions
     ctx.progress(72, "Preparing captions")
@@ -418,7 +481,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             acc_len = off + L
         acc = f"j{k}"
     vlast = acc
-    fx = effects_chain(opts.effects, (W, H))
+    fx = effects_chain(opts.effects, (W, H), grade=False)  # grade already applied per scene clip
     if fx:
         fc.append(f"[{vlast}]{fx}[vfx]")
         vlast = "vfx"
@@ -595,6 +658,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
         outputs.append("CREDITS.txt")
     return outputs, {
         "verify": verify,
+        "timings": ctx.timings,
         "timeline": timeline,
         "metadata": meta,
         "notes": voice_notes,

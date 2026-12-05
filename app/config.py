@@ -58,6 +58,7 @@ class Settings:
     heartbeat_stale_s: int = 45
     worker_mode: str = "embedded"  # embedded | external | off
     ffmpeg_threads: int = 2
+    render_parallel: int = 2  # scene clips rendered at the same time (each ffmpeg uses ffmpeg_threads)
     retention_days: int = (
         0  # 0 disables automatic cleanup of failed/cancelled work dirs
     )
@@ -154,6 +155,7 @@ def get_settings() -> Settings:
         max_attempts=_int("MAX_ATTEMPTS", 2),
         worker_mode=os.getenv("WORKER_MODE", "embedded"),
         ffmpeg_threads=_int("FFMPEG_THREADS", 2),
+        render_parallel=max(1, min(8, _int("RENDER_PARALLEL", 2))),
         retention_days=_int("RETENTION_DAYS", 0),
         edge_tts_enabled=_bool("EDGE_TTS_ENABLED", True),
         caption_font=os.getenv("CAPTION_FONT", "Noto Sans Khmer"),

@@ -138,7 +138,7 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. Next: performance optimization (task 5 of the user's list), then full regression (task 6).
+0. Next: full regression testing (task 6 of the user's list). Follow-up found: explicit titles of skipped stock results appear in visual notes (no explicit-content filter for Wikimedia/Openverse).
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
@@ -264,6 +264,27 @@ Live one-click reel (job `647f567d…`): each 5 s scene had only 2.2–2.6 s of 
 - Docker renders checked by eye (`data/bench/effects/`): EN `word_highlight` follows Edge word timing ("a" → "water" → "up."); KM `word_highlight` highlights cluster groups with correct shaping (e.g. ភ្លាម subscripts intact); KM `word_pop` + boxed reveals progressively (this is what led to the boxed fallback). Progress bar visible in all.
 - Browser (localhost:8090, One-click → Voice, captions, look and export): the three new animations are listed, the progress-bar toggle shows a bar in the preview, and the caption preview is readable.
 - Not verified: Khmer highlight at real word boundaries (needs a Khmer word segmenter); VoxCPM2 sentence-level timing with word animations (falls back to proportional timing).
+
+## v0.4.5 — render performance (2026-12-05)
+
+### Measured first (`scripts/bench_render.py`, Docker worker, 4 vCPUs, 24 s 1080x1920 reel: 6 scenes = stills, video clip, templates; transitions; warm grade; word-highlight captions; progress bar)
+- Baseline 46.5 / 31–33 s (noisy: the PC runs other apps). Scene clips ~6–8 s, final pass ~25–37 s.
+- Final pass ablation (best of 2): transitions only 3.1 s; **+ warm grade 13.7 s** (colorbalance: ~0.4 s per second of 1080x1920 video); + captions 14.3 s; + progress bar 16.1 s; + x264 encode 20.6 s. `FFMPEG_THREADS` changes were within noise.
+- Rejected: Hald CLUT / lut3d (1.7–3.7 s per 8 s: no better); per-channel YUV curves (only half of the look reproduced); per-channel RGB curves alone (shadow tint missed in cinematic/cool, visible side by side).
+
+### Implemented
+- Grades `cinematic`/`warm`/`cool`: per-channel cubic RGB curves (`lutrgb`) + 3x3 matrix (`colorchannelmixer`) fitted to colorbalance output on real frames + the full colour cube (`scripts/fit_grades.py`; held-out error 0.9–1.2/255 in the fit, ~2/255 through the full YUV pipeline, grades themselves change pixels by 3.8–7.8). 3.0–3.7 s → 1.25–1.3 s per 8 s of 1080x1920. Originals kept as `LEGACY_GRADES` for tests.
+- Grade applied per scene clip: before zoompan on stills/templates (once per image, not per frame), after downscaling on video clips; the final pass keeps vignette/grain/letterbox/captions/progress bar.
+- Scene clips rendered in parallel (`RENDER_PARALLEL`, default 2; 1–4 measured 16.6/15.1/14.6/14.6 s, so 2 keeps memory low). Cancellation/errors propagate from the threads.
+- Progress-bar strip generated in YUV (no RGB conversion).
+- Timings: every job result has `timings` (each ffmpeg step; one-click adds script / visuals / narration / render stages); visual reports have seconds per scene.
+- Stock downloads: 10 s connect / 30 s read timeout (was 60 s each) so a stalled host can't hold a scene for minutes.
+
+### Test evidence
+- Same container, old (HEAD) vs new code alternating: final **27.9–33.5 s → 15.6–17.6 s**, preview **13.6–13.9 s → 7.3–7.8 s** (~1.8x). Frames old vs new side by side identical by eye (`data/bench/perf/old-vs-new.jpg`), also mid-transition; real-photo grade comparison in `data/bench/grades/`.
+- One-click 20 s reel, final 1080x1920, Edge voice, warm grade (live): 109 s total = script 31.9 s (Ollama, 12.9 tok/s measured), visuals 51.6 s (Openverse/Wikimedia searches incl. failed downloads HTTP 403/424 and broadened queries), narration 6.3 s, clips 1.3–3.1 s each, final encode 6.9 s. A cold re-run of the same visual search took 11.4 s and downloads 3.4 s, so the 51.6 s was network-dependent (not reproduced).
+- New `tests/test_performance.py` (5): fast grades within 3.5/255 of colorbalance on a deterministic colourful frame; grade in clip commands (before zoompan for stills) and not in the final graph; timings present; parallel runner overlaps 2 tasks, raises the first error, runs serially with 1. `pytest -q` → **102 passed** (1 min 56 s); ruff clean.
+- Not done: Ollama script speed (bound by the 3B model on CPU); GPU encoding (no NVIDIA; Intel Quick Sync inside Docker/WSL not tried).
 
 ## Frontend styling — 2026-12-04
 
