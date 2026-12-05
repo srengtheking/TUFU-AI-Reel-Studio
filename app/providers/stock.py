@@ -162,11 +162,13 @@ def search(
     if provider not in enabled(settings, kind):
         st = next(p for p in status(settings) if p["name"] == provider)
         raise ProviderError(st["reason"] or f"{provider} does not provide {kind}s")
+    if settings.stock_safe_search and EXPLICIT.search(query):
+        raise ProviderError("Search blocked by the safe-search filter (STOCK_SAFE_SEARCH)")
     key = json.dumps([provider, kind, query.lower(), orientation, per_page])
     cp = _cache_path(settings, key)
     if cp.exists() and time.time() - cp.stat().st_mtime < CACHE_TTL:
         try:
-            return [StockItem(**x) for x in json.loads(cp.read_text(encoding="utf-8"))]
+            return _safe(settings, [StockItem(**x) for x in json.loads(cp.read_text(encoding="utf-8"))])
         except (ValueError, TypeError):
             pass
     fn = {"pexels": _pexels, "pixabay": _pixabay, "openverse": _openverse, "wikimedia": _wikimedia}[provider]
@@ -174,7 +176,28 @@ def search(
     cp.write_text(
         json.dumps([asdict(i) for i in items], ensure_ascii=False), encoding="utf-8"
     )
-    return items
+    return _safe(settings, items)
+
+
+# Local explicit-content filter (on top of provider safe-search, which Openverse/Wikimedia tags miss):
+# sexual/pornographic terms, slurs and graphic violence, matched as whole words in title, tags,
+# categories and description. Deliberately conservative: a false positive only hides one result.
+EXPLICIT = re.compile(
+    r"\b(?:porn\w*|xxx|nsfw|nud(?:e|es|ity|ist\w*)|naked|topless|nipples?|genital\w*|penis\w*|vagina\w*|"
+    r"vulva|erotic\w*|sex|sexual\w*|sexy|intercourse|masturbat\w*|orgasm\w*|anal|anus|fetish\w*|bdsm|"
+    r"bondage|hentai|strip(?:per|pers|tease)|prostitut\w*|hookers?|lingerie|onlyfans|"
+    r"fag(?:s|got\w*)?|nigg\w*|kikes?|spics?|chinks?|trann(?:y|ies)|retards?|whores?|sluts?|cunts?|rap(?:e|ed|ist)|"
+    r"beheading\w*|decapitat\w*|gore|corpses?)\b",
+    re.I,
+)
+
+
+def is_explicit(item: StockItem) -> bool:
+    return bool(EXPLICIT.search(f"{item.title} {item.keywords}"))
+
+
+def _safe(settings: Settings, items: list[StockItem]) -> list[StockItem]:
+    return [i for i in items if not is_explicit(i)] if settings.stock_safe_search else items
 
 
 def _pexels(
@@ -248,7 +271,7 @@ def _pixabay(
     params: dict = {
         "key": settings.pixabay_api_key,
         "q": q,
-        "safesearch": "true",
+        "safesearch": "true" if settings.stock_safe_search else "false",
         "per_page": max(3, n),
     }
     out: list[StockItem] = []
@@ -318,13 +341,15 @@ def _openverse(
         "q": q,
         "license_type": "commercial,modification",
         "page_size": n,
-        "mature": "false",
+        "mature": "false" if settings.stock_safe_search else "true",
     }
     if orientation == "portrait":
         params["aspect_ratio"] = "tall"
     data = _get_json("https://api.openverse.org/v1/images/", params)
     out: list[StockItem] = []
     for r in data.get("results", []):
+        if settings.stock_safe_search and r.get("mature"):
+            continue
         lic = f"CC {str(r.get('license') or '').upper()} {r.get('license_version') or ''}".strip()
         if (r.get("license") or "").lower() in ("pdm", "cc0"):
             lic = (r.get("license") or "").upper()

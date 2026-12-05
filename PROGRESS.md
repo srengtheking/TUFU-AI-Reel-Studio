@@ -297,3 +297,10 @@ Live one-click reel (job `647f567d…`): each 5 s scene had only 2.2–2.6 s of 
 - Applied a zinc palette with one indigo accent, 1 px borders, system typography with Khmer fallbacks, and Feather SVG icons. Removed frontend gradients and shadows. Brand colors appear as solid samples in the brand and caption previews.
 - `cd frontend; npm.cmd run build` and `git diff --check` passed. A source scan of `frontend/src` and `frontend/public` found no gradient functions, shadow declarations, or emoji glyphs.
 - Next check is a visual review of light and dark mode on desktop and at 375 px, including Khmer labels and the updated previews.
+
+## v0.4.6 Stock safe search — 2026-12-05
+
+- Why: one-click job notes quoted explicit Openverse/Wikimedia titles (a slur; porn videos found by "smiling man" through Commons search), even though they were skipped as unrelated.
+- `STOCK_SAFE_SEARCH` (default true): Pixabay `safesearch=true`, Openverse `mature=false` plus results flagged `mature` dropped, and a local whole-word filter (`stock.EXPLICIT`: sexual terms, slurs, graphic violence) on title + tags/alt text + Commons categories/description. Applied in `stock.search()` to fresh and cached results, so blocked items never reach the UI, rankings or notes; explicit search queries are refused with a clear error. `false` restores provider defaults.
+- Tests: `test_stock_safe_search_filters_explicit_results` (`pytest -q` → **103 passed**, ruff clean; explicit title/tag/mature items dropped, cache still filtered, whole words only e.g. "Analysis"/"Essex" kept, query blocked, params sent, opt-out). Live in the Docker worker: Wikimedia "smiling man" 12 raw → 4 kept (all 8 dropped were porn-category clips), Openverse "smiling stretching" 12 → 4 (fetish/lingerie tags), "man putting away" 12 → 11 (the slur title), "drinking water" 12 → 12. No false positives seen in these samples.
+- Limit: a word list, not image classification; untagged explicit media can still appear. No NSFW image model is used (none bundled; would be a download).

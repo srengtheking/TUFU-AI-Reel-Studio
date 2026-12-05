@@ -1099,3 +1099,42 @@ def test_local_ai_image_job_and_label(imagegen_srv, client, run_jobs):
     from app.media.render import visual_label
 
     assert visual_label(a, "zoom_in").startswith("AI-generated image via local model")
+
+
+def test_stock_safe_search_filters_explicit_results(stock_settings, monkeypatch, settings):
+    import copy
+
+    from app.providers import stock
+
+    ov = copy.deepcopy(OPENVERSE)
+    base = ov["results"][0]
+    ov["results"] = [
+        dict(base, id="ok", title="Morning water glass", tags=[{"name": "drink"}]),
+        dict(base, id="bad1", title="Bad word title Faggot."),
+        dict(base, id="bad2", title="Beach", tags=[{"name": "nude"}]),
+        dict(base, id="bad3", title="Glass", mature=True),
+        dict(base, id="ok2", title="Analysis of Essex grapes"),  # whole words only: no false positive
+    ]
+    sent = []
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        sent.append(params)
+        return FakeResp(PIXABAY if "pixabay" in url else ov)
+
+    monkeypatch.setattr(stock.httpx, "get", fake_get)
+    s = stock_settings
+    assert [i.id for i in stock.search(s, "openverse", "water glass", "image")] == ["ok", "ok2"]
+    assert sent[-1]["mature"] == "false"
+    # served from the cache: still filtered
+    assert [i.id for i in stock.search(s, "openverse", "water glass", "image")] == ["ok", "ok2"]
+    stock.search(s, "pixabay", "water", "image")
+    assert sent[-1]["safesearch"] == "true"
+    with pytest.raises(stock.ProviderError, match="safe-search"):
+        stock.search(s, "openverse", "sexy beach", "image")
+    item = stock.StockItem("wikimedia", "1", "video", "Clip", "", "u", 1, 1, 3, "", "", "", "CC0", "",
+                           "Category:Anal sex Videos")
+    assert stock.is_explicit(item)
+    # opt-out restores the provider defaults (explicit content allowed by the user's choice)
+    off = reload_settings(monkeypatch, STOCK_SAFE_SEARCH="false")
+    ids = [i.id for i in stock.search(off, "openverse", "water glass 2", "image")]
+    assert sent[-1]["mature"] == "true" and "bad1" in ids and "bad3" in ids

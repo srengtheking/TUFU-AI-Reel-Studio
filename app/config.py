@@ -91,6 +91,7 @@ class Settings:
     wikimedia_enabled: bool = True  # keyless Wikimedia Commons video search (free licences, online)
     wikimedia_contact: str = ""  # your email or website for the User-Agent (Wikimedia robot policy)
     stock_max_download_mb: int = 80
+    stock_safe_search: bool = True  # provider safe-search + local explicit-content filter on results
     extra: dict = field(default_factory=dict)
 
     @property
@@ -178,6 +179,7 @@ def get_settings() -> Settings:
         wikimedia_enabled=_bool("WIKIMEDIA_ENABLED", True),
         wikimedia_contact=os.getenv("WIKIMEDIA_CONTACT", "").strip()[:120],
         stock_max_download_mb=_int("STOCK_MAX_DOWNLOAD_MB", 80),
+        stock_safe_search=_bool("STOCK_SAFE_SEARCH", True),
     )
     s.ensure_dirs()
     return s
