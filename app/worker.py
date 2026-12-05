@@ -230,8 +230,28 @@ class Worker:
                             self.s.jobs_dir / j["id"] / "work", ignore_errors=True
                         )
 
+    def background_once(self) -> None:
+        """Publishing uploads/status polls and the content scheduler (independent of render jobs)."""
+        from .publish import service as publisher
+
+        try:
+            publisher.tick(self.s, self.id)
+        except Exception:  # noqa: BLE001 - keep the loop alive
+            log.exception("publisher tick failed")
+        try:
+            from . import scheduler
+
+            scheduler.tick(self.s)
+        except Exception:  # noqa: BLE001
+            log.exception("scheduler tick failed")
+
+    def _background_loop(self, every: float = 10.0) -> None:
+        while not self.stop.wait(every):
+            self.background_once()
+
     def run_forever(self, poll: float = 1.0) -> None:
         log.info("worker %s started", self.id)
+        threading.Thread(target=self._background_loop, name="tufu-publisher", daemon=True).start()
         last_cleanup = 0.0
         while not self.stop.is_set():
             self.last_loop = time.time()
