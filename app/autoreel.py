@@ -57,7 +57,13 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
     notes += sb.warnings
     ctx.progress(12, f"Script ready ({len(sb.scenes)} scenes, source: {sb.source})")
 
-    # 2. visuals
+    # 2a. generative AI video clips (only when requested; every scene is labelled with its real source)
+    ai_report: list[dict] = []
+    if req.ai_video != "off" and not req.image_to_video:
+        with ctx.timed("ai video"):
+            sb = _ai_scenes(ctx, req, sb, ai_report, notes, image_mode=False)
+
+    # 2b. visuals for the remaining scenes
     with ctx.stage(12, 40), ctx.timed("visuals"):
         sb, report = auto_visuals(
             s,
@@ -69,6 +75,9 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
         )
     for r in report:
         notes += [f"Scene {r['scene']}: {n}" for n in r.get("notes", [])[:2]]
+    if req.image_to_video and req.ai_video != "off":
+        with ctx.timed("ai image-to-video"):
+            sb = _ai_scenes(ctx, req, sb, ai_report, notes, image_mode=True)
 
     # 3. template preset + music
     opts = req.options
@@ -87,7 +96,7 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
             update={"music": opts.music.model_copy(update={"asset_id": req.music})}
         )
     (ctx.out / "auto-report.json").write_text(
-        json.dumps({"visuals": report, "notes": notes}, ensure_ascii=False, indent=2),
+        json.dumps({"visuals": report, "ai_video": ai_report, "notes": notes}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
 
@@ -119,6 +128,7 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
         )
     result["auto"] = {
         "visuals": report,
+        "ai_video": ai_report,
         "notes": notes,
         "script_source": sb.source,
         "template": req.template or None,
@@ -126,3 +136,51 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
     result["storyboard"] = sb.model_dump()
     result["options"] = opts.model_dump()
     return [*outputs, "auto-report.json"], result
+
+
+def _ai_scenes(ctx: JobContext, req: AutoReelRequest, sb, report: list[dict], notes: list[str], *, image_mode: bool):  # type: ignore[no-untyped-def]
+    """Replace scene visuals with generated AI video clips, up to ``ai_video_scenes`` (quota guard).
+
+    ``prefer``: a scene that cannot get a clip keeps/gets other visuals and the note says so.
+    ``only``: the job fails with the provider's reason instead of silently using something else."""
+    from . import videogen
+    from .videogen.base import VideoRequest
+
+    scenes = list(sb.scenes)
+    done = 0
+    for i, sc in enumerate(scenes):
+        if done >= req.ai_video_scenes:
+            if req.ai_video == "only":
+                raise ProviderError(f"AI video 'only' mode: the reel has {len(scenes)} scenes but at most "
+                                    f"{req.ai_video_scenes} AI clips are allowed per reel; shorten it or raise the limit")
+            break
+        image_path, sha = None, ""
+        if image_mode:
+            a = ctx.assets.get(sc.asset_id) if sc.asset_id else None
+            if not a or a["kind"] != "image":
+                continue
+            a, image_path = ctx.asset_path(sc.asset_id, expect="image")
+            sha = a.get("sha256") or ""
+        prompt = (sc.visual_prompt or sc.keywords or req.topic).strip()[:1500]
+        vreq = VideoRequest(mode="image" if image_mode else "text", prompt=prompt, duration=int(min(10, max(4, round(sc.duration)))),
+                            aspect=req.options.aspect, style=req.ai_video_style, image_path=image_path, image_sha=sha)
+        ctx.progress(12, f"AI video for scene {i + 1}/{len(scenes)}")
+        try:
+            asset, info = videogen.generate(ctx.settings, vreq, ctx.work, provider_name=req.ai_video_provider,
+                                            job_id=f"{ctx.job['id']}:scene{i}", progress=lambda f, m, i=i: ctx.progress(12, f"Scene {i + 1}: {m}"),
+                                            check=ctx.check)
+        except ProviderError as e:
+            if req.ai_video == "only":
+                raise ProviderError(f"AI video 'only' mode: scene {i + 1} could not be generated: {e}") from e
+            notes.append(f"Scene {i + 1}: AI video unavailable ({str(e)[:160]}); "
+                         + ("kept the animated still image" if image_mode else "used other visuals instead"))
+            report.append({"scene": i + 1, "ok": False, "error": str(e)[:300]})
+            if isinstance(e, videogen.PolicyError):
+                break  # nothing can run (free-only, limits, no key): do not retry for every scene
+            continue
+        scenes[i] = sc.model_copy(update={"asset_id": asset["id"], "motion": "none", "trim_start": 0.0,
+                                          "visual_source": f"aivideo:{info['provider']}"})
+        report.append({"scene": i + 1, "ok": True, "provider": info["provider"], "model": info["model"],
+                       "cached": info.get("cached", False), "asset_id": asset["id"]})
+        done += 1
+    return sb.model_copy(update={"scenes": scenes})

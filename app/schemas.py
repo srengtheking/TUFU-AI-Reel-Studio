@@ -350,6 +350,13 @@ class AutoReelRequest(BaseModel):
     options: RenderOptions = Field(default_factory=RenderOptions)
     scheduled_for: str = Field(default="", max_length=40)
     notes: str = Field(default="", max_length=2000)
+    # Generative AI video for scenes: off | prefer (AI clips where possible, other visuals for the rest,
+    # labelled per scene) | only (fail clearly when a scene cannot get an AI clip)
+    ai_video: Literal["off", "prefer", "only"] = "off"
+    ai_video_provider: Literal["auto", "cogvideox", "agnes", "comfyui"] = "auto"
+    ai_video_scenes: int = Field(default=4, ge=1, le=12)  # quota guard: AI clips per reel
+    ai_video_style: VideoStyle = "cinematic"
+    image_to_video: bool = False  # animate each scene's chosen image with AI video (where supported)
 
     @field_validator("music")
     @classmethod

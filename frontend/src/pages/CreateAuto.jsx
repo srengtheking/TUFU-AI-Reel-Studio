@@ -39,6 +39,10 @@ export default function CreateAuto() {
   const [music, setMusic] = useState(draft.music || "auto");
   const [options, setOptions] = useState(draft.options || defaultOptions());
   const [jobId, setJobId] = useState(draft.jobId || null);
+  // visual mode: classic (stock/AI images/uploads) or generative AI video clips
+  const [aiVideo, setAiVideo] = useState(draft.aiVideo || "off");
+  const [i2v, setI2v] = useState(!!draft.i2v);
+  const [aiScenes, setAiScenes] = useState(draft.aiScenes || 4);
   const [caps, setCaps] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -49,9 +53,9 @@ export default function CreateAuto() {
   useEffect(() => {
     saveLocal(KEY, {
       topic, lang, seconds, template, provider, ownScript, script,
-      source, media, music, options, jobId,
+      source, media, music, options, jobId, aiVideo, i2v, aiScenes,
     });
-  }, [topic, lang, seconds, template, provider, ownScript, script, source, media, music, options, jobId]);
+  }, [topic, lang, seconds, template, provider, ownScript, script, source, media, music, options, jobId, aiVideo, i2v, aiScenes]);
 
   const stock = Object.fromEntries((caps?.stock || []).map((p) => [p.name, p]));
   const sourceOk = (s) =>
@@ -83,6 +87,9 @@ export default function CreateAuto() {
           music: musicChoice,
           template,
           options: { ...opts, quality: "final" },
+          ai_video: aiVideo,
+          image_to_video: aiVideo !== "off" && i2v,
+          ai_video_scenes: Number(aiScenes),
         },
       });
       setJobId(job.id);
@@ -189,7 +196,22 @@ export default function CreateAuto() {
               ]}
             />
           </Field>
+          <Field label={t("ai_video_mode")} hint={caps && !caps.ai_video?.ready ? t("no_video_provider_short") : t("ai_video_mode_hint")}>
+            <Select
+              value={aiVideo}
+              onChange={setAiVideo}
+              options={["off", "prefer", "only"].map((v) => ({ value: v, label: t(`aiv_${v}`) }))}
+            />
+          </Field>
+          {aiVideo !== "off" && (
+            <Field label={t("ai_video_scenes")}>
+              <Select value={String(aiScenes)} onChange={setAiScenes} options={["1", "2", "3", "4", "6", "8", "12"]} />
+            </Field>
+          )}
         </div>
+        {aiVideo !== "off" && (
+          <Toggle checked={i2v} onChange={setI2v} label={t("ai_i2v_scenes")} />
+        )}
         <Toggle checked={ownScript} onChange={setOwnScript} label={t("own_script")} />
         {lang === "km" && !ownScript && <p className="warn">{t("own_script_hint")}</p>}
         {ownScript && (

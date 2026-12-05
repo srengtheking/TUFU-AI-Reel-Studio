@@ -572,6 +572,14 @@ const en = {
   filter: "Filter",
   nothing_planned: "Nothing planned in this period.",
   render_calendar_link: "Render queue calendar (videos with a planned date)",
+  ai_video_mode: "Real AI video clips",
+  ai_video_mode_hint: "Uses your AI video provider quota; each scene is labelled with its real source.",
+  no_video_provider_short: "No AI video provider ready (see AI Providers)",
+  aiv_off: "Off (images, stock, uploads)",
+  aiv_prefer: "Auto mixed: AI video where possible",
+  aiv_only: "AI video only (fail if unavailable)",
+  ai_video_scenes: "Max AI clips per reel",
+  ai_i2v_scenes: "Image-to-video: animate each scene's chosen image with AI",
 };
 
 const km = {
@@ -1142,6 +1150,14 @@ const km = {
   filter: "តម្រង",
   nothing_planned: "គ្មានអ្វីគ្រោងក្នុងរយៈពេលនេះ។",
   render_calendar_link: "ប្រតិទិនជួរបង្កើតវីដេអូ",
+  ai_video_mode: "ឃ្លីបវីដេអូ AI ពិត",
+  ai_video_mode_hint: "ប្រើកូតាអ្នកផ្តល់វីដេអូ AI ឈុតនីមួយៗមានស្លាកប្រភពពិត។",
+  no_video_provider_short: "គ្មានអ្នកផ្តល់វីដេអូ AI រួចរាល់ (មើលអ្នកផ្តល់ AI)",
+  aiv_off: "បិទ (រូបភាព ស្តុក ឯកសារផ្ទុក)",
+  aiv_prefer: "លាយស្វ័យប្រវត្តិ៖ វីដេអូ AI ពេលអាច",
+  aiv_only: "តែវីដេអូ AI (បរាជ័យបើមិនមាន)",
+  ai_video_scenes: "ឃ្លីប AI អតិបរមាក្នុងមួយវីដេអូ",
+  ai_i2v_scenes: "រូបភាពទៅវីដេអូ៖ ធ្វើឲ្យរូបភាពឈុតនីមួយៗមានចលនាដោយ AI",
 };
 
 const DICTS = { en, km };

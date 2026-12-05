@@ -290,3 +290,36 @@ def test_image_mode_requires_asset(client):
 def test_free_only_default_and_paths(settings):
     assert settings.free_only is True and settings.daily_ai_budget_usd == 0
     assert Path(settings.data_dir).exists()
+
+
+# ------------------------------------------------------------------ one-click integration
+def _auto(client, run_jobs, **extra):
+    body = {"topic": "Angkor", "script": "Angkor Wat rises at dawn. Monks walk past the moat.", "seconds": 10,
+            "visuals": {"source": "template"}, "music": "none", "options": {"quality": "preview", "voice": {"provider": "none"}},
+            **extra}
+    r = client.post("/api/generate", json=body)
+    assert r.status_code == 202, r.text
+    run_jobs()
+    return client.get(f"/api/jobs/{r.json()['id']}").json()
+
+
+def test_one_click_prefer_ai_video_labels_scenes(settings, client, bigmodel, run_jobs):
+    j = _auto(client, run_jobs, ai_video="prefer", ai_video_scenes=1)
+    assert j["status"] == "done", j
+    ai = j["result"]["auto"]["ai_video"]
+    assert ai[0]["ok"] and ai[0]["provider"] == "cogvideox"
+    labels = j["result"]["metadata"]["visuals"]
+    assert "AI-generated video" in labels[0] and "AI-generated video" not in labels[1]
+    assert len(bigmodel["post"]) == 1  # quota guard: only one clip requested
+
+
+def test_one_click_only_mode_fails_clearly_without_provider(settings, client, run_jobs):
+    j = _auto(client, run_jobs, ai_video="only")
+    assert j["status"] == "failed" and "AI video 'only' mode" in j["message"]
+
+
+def test_one_click_prefer_without_provider_falls_back_with_note(settings, client, run_jobs):
+    j = _auto(client, run_jobs, ai_video="prefer")
+    assert j["status"] == "done", j
+    assert any("AI video unavailable" in n for n in j["result"]["auto"]["notes"])
+    assert len(j["result"]["auto"]["ai_video"]) == 1  # stopped after the policy refusal instead of retrying every scene
