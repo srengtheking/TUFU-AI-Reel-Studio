@@ -245,6 +245,7 @@ def _fake_stream_factory(path: Path):
     class R:
         status_code = 200
         url = "https://images.pexels.com/2.jpg"
+        headers: dict = {}
 
         def iter_bytes(self, n):
             data = path.read_bytes()
@@ -911,8 +912,12 @@ def test_selection_rules_coverage_title_crop_and_trim():
     assert stock.crop_quality(1080, 1920, (1080, 1920)) == 1.0
     ranked = stock.rank([item("ocean small", w=854, h=480), item("ocean big")], (1080, 1920), 5, set(), "ocean")
     assert ranked[0].title == "ocean big"
-    assert visuals.query_variants("a b c d") == ["a b c d", "a b c", "a b"]
+    assert visuals.query_variants("a b c d") == ["a b c d", "a b c", "a b", "c d"]
     assert visuals.query_variants("ocean") == ["ocean"]
+    # broadening keeps the content word: "doing quick" (only generic words) is never searched
+    assert visuals.query_variants("doing quick stretch") == ["doing quick stretch", "stretch", "quick stretch"]
+    assert visuals.query_variants("running together park") == [
+        "running together park", "running park", "running together", "together park"]
     assert visuals.clip_start(5, 5) == 0.0 and visuals.clip_start(20, 5) == 4.5 and visuals.clip_start(300, 5) == 8.0
 
 
@@ -979,7 +984,7 @@ def test_wikimedia_download_sends_contact_user_agent(settings, monkeypatch):
     s = reload_settings(monkeypatch, WIKIMEDIA_ENABLED="true", WIKIMEDIA_CONTACT="me@example.org")
     seen = {}
 
-    def fake_fetch(url, dest, limit, check, ua=stock.UA):
+    def fake_fetch(url, dest, limit, check, ua=stock.UA, deadline=120.0):
         seen[url] = ua
         raise stock.ProviderError("stop here")
 
@@ -1138,3 +1143,106 @@ def test_stock_safe_search_filters_explicit_results(stock_settings, monkeypatch,
     off = reload_settings(monkeypatch, STOCK_SAFE_SEARCH="false")
     ids = [i.id for i in stock.search(off, "openverse", "water glass 2", "image")]
     assert sent[-1]["mature"] == "true" and "bad1" in ids and "bad3" in ids
+
+
+def test_stock_download_deadline_and_wikimedia_user_agent(stock_settings, monkeypatch):
+    from app.providers import stock
+
+    s = reload_settings(monkeypatch, PEXELS_API_KEY="k", WIKIMEDIA_CONTACT="me@example.org")
+    seen = []
+
+    class Trickle:
+        status_code = 200
+        headers: dict = {}
+
+        def iter_bytes(self, n):
+            while True:
+                yield b"x" * 10
+
+    @contextlib.contextmanager
+    def stream(method, url, headers=None, **k):
+        seen.append((url, headers["User-Agent"]))
+        yield Trickle()
+
+    clock = [0.0]
+
+    def mono():
+        clock[0] += 1.0
+        return clock[0]
+
+    monkeypatch.setattr(stock, "_check_public_url", lambda url: None)
+    monkeypatch.setattr(stock.httpx, "stream", stream)
+    monkeypatch.setattr(stock.time, "monotonic", mono)
+    item = stock.StockItem("openverse", "w1", "image", "Lake", "https://example.org/t.jpg",
+                           "https://upload.wikimedia.org/a/lake.jpg", 700, 1000, 0, "", "", "", "CC0", "")
+    with pytest.raises(stock.ProviderError, match="too slow"):
+        stock.download(s, item)
+    assert "me@example.org" in seen[0][1]  # Commons file host gets the contact User-Agent, whoever listed it
+    other = stock.StockItem("openverse", "f1", "image", "Lake", "https://example.org/t.jpg",
+                            "https://live.staticflickr.com/x.jpg", 700, 1000, 0, "", "", "", "CC0", "")
+    with pytest.raises(stock.ProviderError, match="60 s"):
+        stock.download(s, other)
+    assert "me@example.org" not in seen[-1][1]
+    assert not list(s.tmp_dir.glob("stock-*"))  # partial file removed
+
+
+def test_stock_search_api_rejects_explicit_query(client):
+    r = client.post("/api/stock/search", json={"provider": "openverse", "query": "nude beach"})
+    assert r.status_code == 400 and "safe-search" in r.json()["detail"]
+
+
+def test_stock_download_gives_up_early_when_projected_too_slow(stock_settings, monkeypatch):
+    from app.providers import stock
+
+    class Slow:
+        status_code = 200
+        headers = {"content-length": str(50_000_000)}
+
+        def iter_bytes(self, n):
+            while True:
+                yield b"x" * 1000
+
+    @contextlib.contextmanager
+    def stream(method, url, **k):
+        yield Slow()
+
+    clock = [0.0]
+
+    def mono():
+        clock[0] += 1.0
+        return clock[0]
+
+    monkeypatch.setattr(stock, "_check_public_url", lambda url: None)
+    monkeypatch.setattr(stock.httpx, "stream", stream)
+    monkeypatch.setattr(stock.time, "monotonic", mono)
+    item = stock.StockItem("wikimedia", "v1", "video", "Park", "", "https://upload.wikimedia.org/p.webm",
+                           1920, 1080, 20, "", "", "", "CC0", "")
+    with pytest.raises(stock.ProviderError, match="MB/s"):
+        stock.download(stock_settings, item)
+    assert clock[0] < 20  # gave up after ~8 s of transfer, not at the 120 s deadline
+
+
+def test_stock_download_rejects_oversized_file_from_content_length(stock_settings, monkeypatch):
+    from app.providers import stock
+
+    read = []
+
+    class Big:
+        status_code = 200
+        headers = {"content-length": str(500 * 1024 * 1024)}
+
+        def iter_bytes(self, n):
+            read.append(n)
+            yield b"x"
+
+    @contextlib.contextmanager
+    def stream(method, url, **k):
+        yield Big()
+
+    monkeypatch.setattr(stock, "_check_public_url", lambda url: None)
+    monkeypatch.setattr(stock.httpx, "stream", stream)
+    item = stock.StockItem("wikimedia", "v2", "video", "Park", "", "https://upload.wikimedia.org/b.webm",
+                           1920, 1080, 20, "", "", "", "CC0", "")
+    with pytest.raises(stock.ProviderError, match="larger than 80 MB"):
+        stock.download(stock_settings, item)
+    assert read == []  # nothing downloaded

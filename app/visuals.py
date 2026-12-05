@@ -94,10 +94,24 @@ def _try_stock(
 
 
 def query_variants(query: str) -> list[str]:
-    """The full query, then shorter ones (dropping trailing keywords) down to two words."""
+    """The full query, then broader ones: without generic words, shorter (trailing keywords dropped)
+    and the last two words (English noun phrases end in the noun). A variant made only of generic words
+    (``keywords.WEAK``) is never searched."""
     words = query.split()
-    out = [" ".join(words[:k]) for k in range(len(words), 1, -1)] or [query]
-    return list(dict.fromkeys(out))
+    if len(words) < 2:
+        return [query]
+
+    def weak(w: str) -> bool:
+        return w.lower() in keywords.WEAK
+
+    strong = [w for w in words if not weak(w)]
+    out = [query]
+    if strong and len(strong) < len(words):
+        out.append(" ".join(strong))
+    out += [" ".join(words[:k]) for k in range(len(words) - 1, 1, -1)]
+    if len(words) >= 3:
+        out.append(" ".join(words[-2:]))
+    return list(dict.fromkeys(q for q in out if not all(weak(w) for w in q.split())))
 
 
 def clip_start(clip_seconds: float, scene_seconds: float) -> float:

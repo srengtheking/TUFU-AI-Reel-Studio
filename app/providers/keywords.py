@@ -37,6 +37,14 @@ STYLE = set(
     showing shows depicting featuring overlay text caption title overhead slow motion timelapse
     close-up close-ups top-down b-roll slow-motion time-lapse high-quality high-resolution""".split()
 )
+# Generic verbs and modifiers: fine inside a query, useless on their own when a search is broadened
+# (e.g. "doing quick stretch" must not become "doing quick").
+WEAK = set(
+    """doing making getting having being going taking using trying keeping starting feeling
+    do make get have go take use try keep start feel help helps enjoy enjoying illuminate illuminates
+    quick quickly together very really bright new old daily everyday easy simple happy little big small
+    many more most some other own early late fresh nice""".split()
+)
 WORD = re.compile(r"[A-Za-z][A-Za-z\-']+")
 KHMER = re.compile(r"[ក-៿]")
 

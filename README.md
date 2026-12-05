@@ -139,6 +139,13 @@ Tests and lint:
 .\.venv\Scripts\python.exe scripts\sample_render.py out --tts edge   # renders EN+KM samples and extracts frames to inspect
 ```
 
+Live regression against the running stack (all modes, providers, invalid uploads, cancel, worker restart and crash recovery; every MP4 checked with ffprobe, caption frames saved for inspection). It restarts and kills the `worker` container during the run. `--offline` skips Ollama, online voices, VoxCPM, AI images, Whisper and stock search:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\regress_live.py data\regress
+.\.venv\Scripts\python.exe scripts\regress_live.py data\regress --offline
+```
+
 ## API (summary)
 
 | Method & path | Purpose |

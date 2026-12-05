@@ -585,11 +585,16 @@ def _check_public_url(url: str) -> None:
 # A stalled host must not hold a scene for minutes: give up after 10 s to connect or 30 s without data,
 # then the next candidate / Openverse's cached copy is tried.
 FETCH_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+# ... and a host that trickles data must not either (a Commons clip once took 3+ min before failing):
+FETCH_DEADLINE = {"image": 60.0, "video": 120.0}
+FETCH_PROJECT_AFTER = 8.0  # seconds of transfer before the rate is trusted to predict the finish
 
 
-def _fetch(url: str, dest: Path, limit: int, check: Callable[[], None] | None, ua: str = UA) -> None:
+def _fetch(url: str, dest: Path, limit: int, check: Callable[[], None] | None, ua: str = UA,
+           deadline: float = 120.0) -> None:
     """Stream ``url`` to ``dest``; every redirect hop is checked against private addresses."""
     size = 0
+    t_end = time.monotonic() + deadline
     for _ in range(5):
         _check_public_url(url)
         try:
@@ -599,6 +604,10 @@ def _fetch(url: str, dest: Path, limit: int, check: Callable[[], None] | None, u
                     continue
                 if r.status_code >= 400:
                     raise ProviderError(f"Download failed: HTTP {r.status_code}")
+                total = int(r.headers.get("content-length") or 0)
+                if total > limit:
+                    raise ProviderError(f"Stock file is larger than {limit // (1024 * 1024)} MB ({total / 1e6:.0f} MB)")
+                t0 = time.monotonic()
                 with dest.open("wb") as f:
                     for chunk in r.iter_bytes(1 << 16):
                         size += len(chunk)
@@ -607,6 +616,19 @@ def _fetch(url: str, dest: Path, limit: int, check: Callable[[], None] | None, u
                         f.write(chunk)
                         if check:
                             check()
+                        now = time.monotonic()
+                        if now > t_end:
+                            raise ProviderError(
+                                f"Download too slow (gave up after {deadline:.0f} s, {size / 1e6:.1f} MB received)"
+                            )
+                        # known size: give up early when this transfer rate cannot finish before the deadline
+                        if total and now - t0 >= FETCH_PROJECT_AFTER and size < total:
+                            eta = (total - size) / (size / (now - t0))
+                            if now + eta > t_end:
+                                raise ProviderError(
+                                    f"Download too slow ({size / (now - t0) / 1e6:.2f} MB/s, "
+                                    f"{total / 1e6:.0f} MB would take {now - t0 + eta:.0f} s)"
+                                )
                 return
         except httpx.HTTPError as e:
             raise ProviderError(f"Download failed (network): {e.__class__.__name__}") from e
@@ -637,7 +659,10 @@ def download(
     errors: list[str] = []
     for url in urls:
         try:
-            _fetch(url, tmp, limit, check, _wiki_ua(settings) if item.provider == "wikimedia" else UA)
+            # Wikimedia's robot policy applies to its file host too (Openverse lists many Commons files)
+            host = (urlparse(url).hostname or "").lower()
+            ua = _wiki_ua(settings) if host == "wikimedia.org" or host.endswith(".wikimedia.org") else UA
+            _fetch(url, tmp, limit, check, ua, FETCH_DEADLINE.get(item.kind, 120.0))
             break
         except ProviderError as e:
             tmp.unlink(missing_ok=True)

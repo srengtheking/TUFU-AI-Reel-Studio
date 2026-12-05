@@ -138,7 +138,7 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
 ## Next action
-0. Next: full regression testing (task 6 of the user's list). Follow-up found: explicit titles of skipped stock results appear in visual notes (no explicit-content filter for Wikimedia/Openverse).
+0. Done 2026-12-05: stock safe search (v0.4.6) and full regression (v0.4.7, below). Open from the regression: stock relevance for loosely described scenes (Khmer one-click picked weakly related images); one-click visuals time depends on Commons download speed.
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.
 2. Khmer: test the Khmer Whisper on real recordings (user-supplied clip); consider a Khmer word segmenter (e.g. a small dictionary/CRF model, licence check + approval) for caption line breaks; Openverse relevance for Khmer place names.
@@ -304,3 +304,53 @@ Live one-click reel (job `647f567d…`): each 5 s scene had only 2.2–2.6 s of 
 - `STOCK_SAFE_SEARCH` (default true): Pixabay `safesearch=true`, Openverse `mature=false` plus results flagged `mature` dropped, and a local whole-word filter (`stock.EXPLICIT`: sexual terms, slurs, graphic violence) on title + tags/alt text + Commons categories/description. Applied in `stock.search()` to fresh and cached results, so blocked items never reach the UI, rankings or notes; explicit search queries are refused with a clear error. `false` restores provider defaults.
 - Tests: `test_stock_safe_search_filters_explicit_results` (`pytest -q` → **103 passed**, ruff clean; explicit title/tag/mature items dropped, cache still filtered, whole words only e.g. "Analysis"/"Essex" kept, query blocked, params sent, opt-out). Live in the Docker worker: Wikimedia "smiling man" 12 raw → 4 kept (all 8 dropped were porn-category clips), Openverse "smiling stretching" 12 → 4 (fetish/lingerie tags), "man putting away" 12 → 11 (the slur title), "drinking water" 12 → 12. No false positives seen in these samples.
 - Limit: a word list, not image classification; untagged explicit media can still appear. No NSFW image model is used (none bundled; would be a download).
+
+## v0.4.7 Full regression — 2026-12-05
+
+New `scripts/regress_live.py OUT_DIR [--offline] [--only a,b]`: drives the running stack over HTTP like the UI, downloads every output and checks it with ffprobe (size, 30 fps, H.264 yuv420p, AAC when there is audio, no stray audio on silent reels, duration, audio/video length, faststart), extracts caption frames, writes `report.json`. Generated fixtures only.
+
+### Run (Docker image rebuilt from the working tree, reporting `0.4.6`; bumped to `0.4.7` after the fixes; host port bound to 127.0.0.1)
+`docker compose config` OK; `docker compose up -d --build studio worker` OK; `/api/health` ok; UI 200.
+`python scripts/regress_live.py data/regress` → **21/21 cases pass** (after the fixes below; first pass found the bugs):
+
+| Case | Result |
+|---|---|
+| legacy `/api/jobs` text / image+music / long split (45 s by 20 s → 3 parts summing to 45 s) | pass, 1080x1920 |
+| story final: still + video (trimmed) + silent video + template, cinematic grade, vignette, grain, progress bar, boxed word-highlight captions, music, watermark | pass, 16.0 s (scenes are extended by the transition, so total = sum of scenes) |
+| Khmer captions karaoke / word_pop / typewriter | pass; frames checked: coeng subscripts and vowels shaped, units never split clusters |
+| aspects 1:1 (720x720) and 16:9 (1280x720) preview | pass |
+| `/api/render/long` 2 explicit clips, fit crop, transcript captions | pass, 15.0 / 15.5 s |
+| one-click offline (template script + template visuals, built-in music) | pass |
+| batch (2) + history + ZIP | pass |
+| invalid uploads (text as .jpg, truncated MP4, SVG, video as image, legacy job with one bad image, 0.2 s scene) | 4xx/422, no assets left behind |
+| path traversal / exposure (`/media/../studio.db`, encoded variants, `/data/...`, `/.env`, assets via `/media`) | all 404/SPA page, nothing leaked |
+| cancel a running render, then retry + cancel | pass (cancelled in ~2 s, no MP4) |
+| restart: graceful `docker compose restart worker` mid-render | re-queued without spending an attempt, finished (attempts 1) |
+| restart: hard crash `docker compose kill -s SIGKILL worker` + start | recovered after the 45 s heartbeat window, finished as attempt 2 (73 s) |
+| studio API restart | job history kept (75 → 75) |
+| Ollama storyboard EN (qwen2.5:3b) / KM (gemma3:4b) | pass, 66 s / 81 s; KM text is Khmer |
+| TTS preview Edge EN / Edge KM / VoxCPM2 EN | pass, 2.2 s / 2.6 s / 90 s (VoxCPM on CPU) |
+| Khmer story with Edge voice, fit_voice pacing, word highlight | pass; frames show word-level highlight in sync |
+| stock search Openverse / Wikimedia; explicit query | 18 / 18 results; explicit query 400 |
+| one-click EN auto (Ollama + stock + Edge, final) | pass; 385 s → 370 s → **296 s** over the fixes (script 37 s, visuals 224 s, render 31 s). Visuals time is Wikimedia Commons bandwidth (0.09–0.2 MB/s during the runs): five Commons clips were abandoned early as too slow |
+| one-click KM auto (preview) | pass, 139 s, 13 s reel (paced to narration) |
+| AI image (local imagegen, LCM Dreamshaper) | pass, 84 s incl. model load |
+| analyze long video (Edge speech → Whisper base) | pass, transcript contains the spoken words |
+
+Browser (in-app pane, live Docker): dashboard, projects history, one-click form, EN↔KM UI switch, no console errors, 375 px mobile without horizontal overflow.
+Final confirmation: image rebuilt with all fixes, full suite again → **21/21 pass** (`data/regress/report.json`; first pass in `report-pass1.json`).
+Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; `git diff --check` clean.
+
+### Bugs found and fixed
+1. One-click EN took 385 s: one Commons clip trickled for 3+ min before failing. Downloads now have an overall deadline (60 s images, 120 s videos) on top of the 30 s read timeout, give up after 8 s when the measured rate cannot finish before the deadline (e.g. "0.09 MB/s, 174 MB would take 1960 s"), and refuse files over `STOCK_MAX_DOWNLOAD_MB` from `Content-Length` before reading; partial files are removed.
+2. Query broadening dropped the key word ("doing quick stretch" → "doing quick") and used a Russian Wikipedia screencast. Broadening now tries the query without generic words (`keywords.WEAK`) first, then shorter ones and the last two words, and never searches a query made only of generic words.
+3. Openverse images hosted on upload.wikimedia.org got HTTP 403: the Wikimedia contact User-Agent is now used for any `*.wikimedia.org` URL, not only Wikimedia-provider items.
+4. Boxed captions + word highlight drew a separate, taller box for the highlighted word (libass draws one box per styled run). Now one box per line from a background event; the animated text hides its own boxes and is not scaled. Checked by rendering both styles with libass.
+5. Explicit stock search returned 503; now 400 with a clear message.
+6. `/api/capabilities.visual_providers` was hard-coded (`stock: false` while Openverse/Wikimedia work); now computed, plus `ai`.
+7. Version strings were stale (`0.3.0` API, `0.2.0` UI) → `0.4.7`.
+
+### Not covered / unverified
+- Pexels/Pixabay (no keys), ComfyUI (no server), face tracking on a real talking head, GPU paths (no NVIDIA), Khmer TTS quality by ear, upload of a real phone video with rotation metadata (covered only by the unit fixture).
+- Stock relevance is keyword-based: the Khmer one-click picked loosely related images.
+- Possible follow-up: remember a slow host for the rest of a job (scene 5 still tried four slow Commons clips, ~8 s each).

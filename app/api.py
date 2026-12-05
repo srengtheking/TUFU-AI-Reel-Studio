@@ -172,7 +172,7 @@ def capabilities() -> dict:
         "caption_animations": list(cap.ANIMATIONS),
         "grades": list(get_args(EffectOptions.model_fields["grade"].annotation)),
         "export": ["standard", "high", "small"],
-        "stock": stock.status(s),
+        "stock": (stock_st := stock.status(s)),
         "comfyui": (ai_st := aiimage.status(s))["comfyui"],
         "ai_image": ai_st,
         "presets": presets.list_presets(),
@@ -186,8 +186,9 @@ def capabilities() -> dict:
         "visual_providers": {
             "upload": True,
             "template": True,
-            "stock": False,
-            "comfyui": False,
+            "stock": any(p["enabled"] for p in stock_st),
+            "comfyui": bool(ai_st["comfyui"].get("reachable")),
+            "ai": bool(ai_st.get("ready")),
         },
         "face_tracking": _cv2_available(),
     }
@@ -469,9 +470,12 @@ def analyze(req: AnalyzeRequest) -> dict:
 # ------------------------------------------------------------------ visuals, AI images, one-click
 @router.post("/api/stock/search")
 def stock_search(req: StockSearchRequest) -> dict:
+    s = S()
+    if s.stock_safe_search and stock.EXPLICIT.search(req.query):
+        raise HTTPException(400, "Search blocked by the safe-search filter (STOCK_SAFE_SEARCH)")
     try:
         items = stock.search(
-            S(), req.provider, req.query, req.kind, req.orientation, per_page=18
+            s, req.provider, req.query, req.kind, req.orientation, per_page=18
         )
     except ProviderError as e:
         raise _err(e) from e

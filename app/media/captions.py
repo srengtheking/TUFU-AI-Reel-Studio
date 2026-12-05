@@ -377,10 +377,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if animation == "word_pop" and style == "boxed":
         animation = "typewriter"  # a scaling word inside per-piece boxes looks jumpy (checked visually)
     events: list[str] = []
+    boxed = style == "boxed"
     for c in cues:
         if animation in WORD_ANIMATIONS:
-            for a, b, text in word_events(c, animation, highlight_color):
-                events.append(f"Dialogue: 0,{_ass_ts(a)},{_ass_ts(b)},Caption,,0,0,0,,{text}")
+            if boxed:
+                # libass draws one box per styled run, so a highlighted word got its own overlapping box:
+                # draw the whole line's box once (text invisible) and the animated text without boxes above it
+                events.append(f"Dialogue: 0,{_ass_ts(c.start)},{_ass_ts(c.end)},Caption,,0,0,0,,"
+                              f"{{\\1a&HFF&}}{_ass_escape(c.text)}")
+            for a, b, text in word_events(c, animation, highlight_color, boxed=boxed):
+                events.append(f"Dialogue: {1 if boxed else 0},{_ass_ts(a)},{_ass_ts(b)},Caption,,0,0,0,,{text}")
         else:
             events.append(
                 f"Dialogue: 0,{_ass_ts(c.start)},{_ass_ts(c.end)},Caption,,0,0,0,,"
@@ -403,6 +409,7 @@ ANIMATIONS = ("none", "fade", "pop", "slide_up", "karaoke", "word_highlight", "t
 WORD_ANIMATIONS = ("word_highlight", "typewriter", "word_pop")
 NL = "\n"
 HIDDEN = r"{\alpha&HFF&}"  # invisible but still laid out, so lines never reflow while words appear
+NO_BOX = r"{\3a&HFF&\4a&HFF&}"  # boxed style: hide this event's own box (the line box is drawn underneath)
 POP_IN = r"{\fscx60\fscy60\t(0,90,\fscx112\fscy112)\t(90,160,\fscx100\fscy100)}"
 
 
@@ -431,22 +438,30 @@ def unit_times(c: Cue) -> tuple[list[str], list[tuple[float, float]]]:
     return toks, list(zip(starts, ends))
 
 
-def word_events(c: Cue, animation: str, highlight_color: str = "#FFD400") -> list[tuple[float, float, str]]:
+def word_events(
+    c: Cue, animation: str, highlight_color: str = "#FFD400", *, boxed: bool = False
+) -> list[tuple[float, float, str]]:
     """ASS events for word-level animations: one event per unit, each showing the whole cue layout.
 
     * ``word_highlight``: all words visible; the spoken one in the highlight colour, slightly larger.
     * ``typewriter``: words appear as they are spoken (later words are laid out but invisible).
     * ``word_pop``: like typewriter, and each new word pops in with a short scale bounce.
+
+    ``boxed``: the caption box is drawn once per line by a separate background event, so these events
+    hide their own boxes and the highlighted word is not scaled (it would outgrow the box).
     """
     toks, times = unit_times(c)
+    pre = NO_BOX if boxed else ""
     if not times:
-        return [(c.start, c.end, _ass_escape(c.text))]
+        return [(c.start, c.end, pre + _ass_escape(c.text))]
     hl = _ass_color(highlight_color)[4:]  # "&H00BBGGRR" -> "BBGGRR" for an inline colour tag
+    grow = "" if boxed else r"\fscx110\fscy110"
+    reset = r"{\r" + NO_BOX[1:] if boxed else r"{\r}"
     out: list[tuple[float, float, str]] = []
     for i, (a, b) in enumerate(times):
         if b - a < 0.01:
             continue
-        parts: list[str] = []
+        parts: list[str] = [pre]
         k = -1
         hidden = False
         for t in toks:
@@ -458,7 +473,7 @@ def word_events(c: Cue, animation: str, highlight_color: str = "#FFD400") -> lis
             body = _ass_escape(t[len(lead):])
             if animation == "word_highlight":
                 if k == i:
-                    body = r"{\c&H" + hl + r"&\fscx110\fscy110}" + body + r"{\r}"
+                    body = r"{\c&H" + hl + "&" + grow + "}" + body + reset
                 parts.append(lead + body)
                 continue
             if k > i and not hidden:

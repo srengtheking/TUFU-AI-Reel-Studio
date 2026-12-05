@@ -91,3 +91,18 @@ def test_progress_bar_and_word_captions_render(client, settings, run_jobs, tmp_p
     early, late = red_width(total * 0.25), red_width(total * 0.75)
     assert 0.15 * 720 < early < 0.35 * 720, early
     assert 0.65 * 720 < late < 0.85 * 720, late
+
+
+def test_boxed_word_captions_draw_one_box_per_line():
+    cues = [cap.Cue(0, 2, "Hello there friend")]
+    ass = cap.to_ass(cues, (1080, 1920), font="Noto Sans", font_size=60, style="boxed", animation="word_highlight")
+    lines = [ln for ln in ass.splitlines() if ln.startswith("Dialogue:")]
+    assert len(lines) == 4  # one background box event + one event per word
+    assert lines[0].startswith("Dialogue: 0,") and lines[0].endswith("Hello there friend")
+    words = lines[1:]
+    assert all(ln.startswith("Dialogue: 1,") and cap.NO_BOX in ln for ln in words)
+    assert all("fscx110" not in ln for ln in words)  # a scaled word would outgrow the shared box
+    # after the highlighted word the style reset must keep the box hidden
+    assert all(ln.count("3a&HFF&") == 2 for ln in words)
+    plain = cap.to_ass(cues, (1080, 1920), font="Noto Sans", font_size=60, style="bold", animation="word_highlight")
+    assert "fscx110" in plain and cap.NO_BOX not in plain
