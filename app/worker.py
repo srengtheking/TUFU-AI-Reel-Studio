@@ -83,7 +83,75 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
             path, ctx.settings, original_name=f"ai-{info['cache_key'][:12]}.png", source=info["source"],
             license=info["license"], origin=info["origin"], tags=req.prompt[:300], expect={"image"})
         return [], {"asset": asset, "generation": info}
+    if kind == "aivideo":
+        return _aivideo(ctx)
     raise ValueError(f"Unknown job kind: {kind}")
+
+
+def _aivideo(ctx: JobContext) -> tuple[list[str], dict]:
+    """Generative AI video. A fallback (animated still / stock) runs only when the request chose one, and is labelled."""
+    from . import videogen
+    from .schemas import AIVideoRequest
+    from .videogen.base import VideoRequest
+
+    req = AIVideoRequest.model_validate(ctx.params)
+    image_path, image_sha = None, ""
+    if req.image_asset_id:
+        a, image_path = ctx.asset_path(req.image_asset_id, expect="image")
+        image_sha = a.get("sha256") or ""
+    vreq = VideoRequest(mode=req.mode, prompt=req.prompt, model=req.model, negative_prompt=req.negative_prompt,
+                        duration=req.duration, aspect=req.aspect, resolution=req.resolution, style=req.style,
+                        camera=req.camera, motion=req.motion, seed=req.seed, image_path=image_path, image_sha=image_sha)
+    try:
+        asset, info = videogen.generate(ctx.settings, vreq, ctx.work, provider_name=req.provider, model=req.model,
+                                        approve_cost=req.approve_cost, job_id=ctx.job["id"],
+                                        progress=lambda f, m: ctx.progress(2 + f * 96, m), check=ctx.check)
+    except ProviderError as e:
+        if req.fallback == "none":
+            raise
+        return _aivideo_fallback(ctx, req, str(e))
+    shutil.copyfile(ctx.settings.assets_dir / asset["id"] / asset["filename"], ctx.out / "video.mp4")
+    return ["video.mp4"], {"asset": asset, "generation": info, "kind": "ai_video", "fallback_used": False,
+                           "label": f"AI-generated video ({info.get('provider_label') or info.get('provider')}, "
+                                    f"{info.get('model')}; generative motion)"}
+
+
+def _aivideo_fallback(ctx: JobContext, req, reason: str) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
+    """The explicitly selected non-generative fallback. Never labelled as AI video."""
+    from .media.render import render_story
+    from .schemas import AutoVisualsOptions, CaptionOptions, RenderOptions, Scene, Storyboard, StoryRenderRequest, VoiceOptions
+    from .visuals import auto_visuals
+
+    motion = {"zoom_out": "zoom_out", "pan_left": "pan_left", "pan_right": "pan_right"}.get(req.camera, "zoom_in")
+    scene = Scene(id="s1", narration="", visual_prompt=req.prompt[:1000], duration=float(req.duration),
+                  motion=motion, transition="cut", keywords=req.prompt[:200])  # type: ignore[arg-type]
+    if req.fallback == "animated_image" and req.image_asset_id:
+        scene.asset_id = req.image_asset_id
+        scene.visual_source = "upload"
+        label = "Animated still image (pan/zoom), NOT generative AI video"
+    else:
+        source = "stock" if req.fallback == "stock" else "ai"
+        ctx.progress(5, "AI video unavailable: finding a fallback visual")
+        sb, _ = auto_visuals(ctx.settings, Storyboard(title=req.prompt[:200], scenes=[scene]),
+                             AutoVisualsOptions(source=source, media="video" if source == "stock" else "image",
+                                                replace_existing=True),
+                             req.aspect, progress=lambda f, m: ctx.progress(5 + f * 40, m), check=ctx.check)
+        scene = sb.scenes[0]
+        if not scene.asset_id:
+            raise ProviderError(f"AI video failed ({reason}) and the {req.fallback} fallback found no visual either")
+        a = ctx.assets.get(scene.asset_id)
+        if a and a["kind"] == "video":
+            label = f"Stock footage ({scene.visual_source}), NOT AI-generated video"
+        elif (scene.visual_source or "").startswith("ai"):
+            label = "Local AI image animated with pan/zoom, NOT generative AI video"
+        else:
+            label = f"Still image ({scene.visual_source or 'library'}) animated with pan/zoom, NOT generative AI video"
+    ctx.progress(50, "Rendering the fallback clip")
+    files, result = render_story(ctx, StoryRenderRequest(
+        mode="image", title=req.prompt[:200], storyboard=Storyboard(title=req.prompt[:200], scenes=[scene]),
+        options=RenderOptions(aspect=req.aspect, voice=VoiceOptions(provider="none"), captions=CaptionOptions(enabled=False))))
+    result.update({"kind": "fallback", "fallback_used": req.fallback, "fallback_reason": reason, "label": label})
+    return files, result
 
 
 class Worker:

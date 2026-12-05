@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import media_router, router
+from .api_video import router as video_router
 from .config import VERSION, get_settings
 from .db import migrate
 
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
         return JSONResponse({"detail": "Internal server error"}, status_code=500)
 
     app.include_router(router)
+    app.include_router(video_router)
     app.include_router(media_router)
     if FRONTEND.exists():
         app.mount(

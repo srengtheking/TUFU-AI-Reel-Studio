@@ -145,7 +145,7 @@ export async function waitJob(id, { onProgress, interval = 1200, signal } = {}) 
 export function assetOrigin(asset) {
   const o = (asset && asset.origin) || "";
   if (!o) return "upload";
-  if (o.startsWith("comfyui:") || o.startsWith("imagegen:")) return "ai";
+  if (o.startsWith("comfyui:") || o.startsWith("imagegen:") || o.startsWith("aivideo:")) return "ai";
   if (o.startsWith("builtin:")) return "builtin";
   return "stock";
 }

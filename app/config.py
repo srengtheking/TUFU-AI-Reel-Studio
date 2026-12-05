@@ -17,6 +17,14 @@ def _bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    try:
+        return float(raw) if raw not in (None, "") else default
+    except ValueError:
+        return default
+
+
 def _int(name: str, default: int) -> int:
     raw = os.getenv(name)
     try:
@@ -92,6 +100,33 @@ class Settings:
     wikimedia_contact: str = ""  # your email or website for the User-Agent (Wikimedia robot policy)
     stock_max_download_mb: int = 80
     stock_safe_search: bool = True  # provider safe-search + local explicit-content filter on results
+    # Generative AI video (cloud APIs; see PROVIDERS.md). FREE_ONLY blocks anything not verified free.
+    free_only: bool = True
+    video_generation_enabled: bool = True
+    video_provider: str = "auto"  # auto | cogvideox | agnes | comfyui
+    daily_ai_budget_usd: float = 0.0
+    video_daily_limit: int = 20  # AI video generations per provider per day (protects free quotas)
+    bigmodel_api_key: str = ""  # Zhipu BigModel (open.bigmodel.cn): CogVideoX-Flash, free model
+    agnes_api_key: str = ""  # Agnes AI (apihub.agnes-ai.com): agnes-video-2.5-flash, $0 trial price
+    comfyui_video_workflow: str = ""  # API-format ComfyUI video workflow JSON (external server)
+    comfyui_video_cost: str = "unknown"  # free | paid | unknown; only "free" is used under FREE_ONLY
+    # Social publishing (official APIs, user's own developer apps). Off unless configured.
+    public_base_url: str = "http://localhost:8090"
+    auto_publish_enabled: bool = False
+    require_publish_approval: bool = True
+    app_timezone: str = "Asia/Phnom_Penh"
+    daily_video_limit: int = 3  # scheduler: videos generated per day
+    meta_app_id: str = ""
+    meta_app_secret: str = ""
+    meta_redirect_uri: str = ""
+    meta_graph_version: str = "v27.0"
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""
+    tiktok_client_key: str = ""
+    tiktok_client_secret: str = ""
+    tiktok_redirect_uri: str = ""
+    token_encryption_key: str = ""  # Fernet key; empty = generated once in data/secret.key
     extra: dict = field(default_factory=dict)
 
     @property
@@ -180,6 +215,31 @@ def get_settings() -> Settings:
         wikimedia_contact=os.getenv("WIKIMEDIA_CONTACT", "").strip()[:120],
         stock_max_download_mb=_int("STOCK_MAX_DOWNLOAD_MB", 80),
         stock_safe_search=_bool("STOCK_SAFE_SEARCH", True),
+        free_only=_bool("FREE_ONLY", True),
+        video_generation_enabled=_bool("VIDEO_GENERATION_ENABLED", True),
+        video_provider=os.getenv("VIDEO_PROVIDER", "auto").strip().lower() or "auto",
+        daily_ai_budget_usd=_float("DAILY_AI_BUDGET_USD", 0.0),
+        video_daily_limit=max(0, _int("VIDEO_DAILY_LIMIT", 20)),
+        bigmodel_api_key=os.getenv("BIGMODEL_API_KEY", "").strip(),
+        agnes_api_key=os.getenv("AGNES_API_KEY", "").strip(),
+        comfyui_video_workflow=os.getenv("COMFYUI_VIDEO_WORKFLOW", "").strip(),
+        comfyui_video_cost=os.getenv("COMFYUI_VIDEO_COST", "unknown").strip().lower(),
+        public_base_url=os.getenv("PUBLIC_BASE_URL", "http://localhost:8090").strip().rstrip("/"),
+        auto_publish_enabled=_bool("AUTO_PUBLISH_ENABLED", False),
+        require_publish_approval=_bool("REQUIRE_PUBLISH_APPROVAL", True),
+        app_timezone=os.getenv("APP_TIMEZONE", "Asia/Phnom_Penh").strip() or "Asia/Phnom_Penh",
+        daily_video_limit=max(0, min(24, _int("DAILY_VIDEO_LIMIT", 3))),
+        meta_app_id=os.getenv("META_APP_ID", "").strip(),
+        meta_app_secret=os.getenv("META_APP_SECRET", "").strip(),
+        meta_redirect_uri=os.getenv("META_REDIRECT_URI", "").strip(),
+        meta_graph_version=os.getenv("META_GRAPH_VERSION", "v27.0").strip() or "v27.0",
+        google_client_id=os.getenv("GOOGLE_CLIENT_ID", "").strip(),
+        google_client_secret=os.getenv("GOOGLE_CLIENT_SECRET", "").strip(),
+        google_redirect_uri=os.getenv("GOOGLE_REDIRECT_URI", "").strip(),
+        tiktok_client_key=os.getenv("TIKTOK_CLIENT_KEY", "").strip(),
+        tiktok_client_secret=os.getenv("TIKTOK_CLIENT_SECRET", "").strip(),
+        tiktok_redirect_uri=os.getenv("TIKTOK_REDIRECT_URI", "").strip(),
+        token_encryption_key=os.getenv("TOKEN_ENCRYPTION_KEY", "").strip(),
     )
     s.ensure_dirs()
     return s

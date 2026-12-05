@@ -294,6 +294,42 @@ class AIImageRequest(BaseModel):
     cfg: float | None = Field(default=None, ge=0, le=30)  # None = engine default (ComfyUI 7, local LCM 8)
 
 
+VideoStyle = Literal["cinematic", "realistic", "documentary", "animation", "historical", "educational", "fantasy",
+                     "nature", "custom"]
+Camera = Literal["none", "static", "pan_left", "pan_right", "zoom_in", "zoom_out", "orbit", "tracking", "aerial"]
+
+
+class AIVideoRequest(BaseModel):
+    """Generative AI video (cloud provider). ``fallback`` is explicit: never applied silently."""
+
+    mode: Literal["text", "image"] = "text"
+    prompt: str = Field(min_length=3, max_length=2000)
+    negative_prompt: str = Field(default="", max_length=1000)
+    provider: Literal["auto", "cogvideox", "agnes", "comfyui"] = "auto"
+    model: str = Field(default="", max_length=80)
+    duration: int = Field(default=5, ge=2, le=12)
+    aspect: Aspect = "9:16"
+    resolution: str = Field(default="", max_length=20)
+    style: VideoStyle = "cinematic"
+    camera: Camera = "none"
+    motion: Literal["low", "medium", "high"] = "medium"
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
+    image_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    approve_cost: bool = False  # explicit approval for a paid request (only when FREE_ONLY=false)
+    fallback: Literal["none", "animated_image", "stock"] = "none"
+
+    @model_validator(mode="after")
+    def _image(self) -> AIVideoRequest:
+        if self.mode == "image" and not self.image_asset_id:
+            raise ValueError("Image-to-video needs image_asset_id")
+        return self
+
+
+class KeySetting(BaseModel):
+    name: str = Field(min_length=3, max_length=60)
+    value: str = Field(min_length=1, max_length=4000)
+
+
 class AutoReelRequest(BaseModel):
     """One-click: topic -> script -> storyboard -> visuals -> voice -> captions -> music -> MP4."""
 

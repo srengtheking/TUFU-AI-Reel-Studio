@@ -191,7 +191,19 @@ def capabilities() -> dict:
             "ai": bool(ai_st.get("ready")),
         },
         "face_tracking": _cv2_available(),
+        "ai_video": _ai_video_caps(s),
     }
+
+
+def _ai_video_caps(s) -> dict:  # type: ignore[no-untyped-def]
+    from . import videogen
+
+    try:
+        st = videogen.status(s)
+    except Exception as e:  # noqa: BLE001 - capabilities must never fail because of one optional module
+        return {"ready": False, "reason": f"status unavailable: {e.__class__.__name__}", "providers": []}
+    return {"ready": any(p["ready"] for p in st), "free_only": s.free_only,
+            "providers": [{"name": p["name"], "ready": p["ready"], "reason": p["reason"]} for p in st]}
 
 
 def _cv2_available() -> bool:

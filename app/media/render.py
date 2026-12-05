@@ -683,6 +683,9 @@ def visual_label(asset: dict | None, motion: str, template: str | None = None) -
         return f"AI-generated image via ComfyUI ({still}; motion is not generative)"
     if origin == "imagegen":
         return f"AI-generated image via local model ({still}; motion is not generative)"
+    if origin == "aivideo":
+        prov = (asset.get("origin") or "").split(":")[1:2]
+        return f"AI-generated video ({prov[0] if prov else 'provider'}; generative motion)"
     if origin == "builtin":
         return "built-in generated asset"
     return (

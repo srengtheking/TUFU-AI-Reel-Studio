@@ -1,4 +1,4 @@
-import { FiMic, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
+import { FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -18,6 +18,8 @@ import {
   SystemStatus,
 } from "./pages/Manage.jsx";
 import Voices from "./pages/Voices.jsx";
+import AIVideo, { AIProviders } from "./pages/AIVideo.jsx";
+import AIImage from "./pages/AIImage.jsx";
 
 function useHashRoute() {
   const get = () =>
@@ -66,12 +68,18 @@ function useTheme() {
 const NAV = [
   ["dashboard", "nav_dashboard", FiGrid],
   ["create/auto", "nav_quick", FiZap],
+  ["t2v", "nav_t2v", FiFilm],
+  ["i2v", "nav_i2v", FiImage],
+  ["aiimage", "nav_aiimage", FiFeather],
+  ["voices", "nav_tts", FiVolume2],
+  ["create/long", "nav_long", FiScissors],
+  ["create/text", "nav_editor", FiEdit3],
   ["create", "nav_create", FiPlusSquare],
+  ["media", "nav_media", FiLayers],
   ["projects", "nav_projects", FiFolder],
-  ["media", "nav_media", FiImage],
   ["batch", "nav_batch", FiLayers],
   ["calendar", "nav_calendar", FiCalendar],
-  ["voices", "nav_voices", FiMic],
+  ["providers", "nav_providers", FiCpu],
   ["brand", "nav_brand", FiDroplet],
   ["system", "nav_system", FiSettings],
 ];
@@ -97,6 +105,18 @@ function Shell() {
         ) : (
           <CreateChooser />
         );
+      break;
+    case "t2v":
+      page = <AIVideo key="text" mode="text" />;
+      break;
+    case "i2v":
+      page = <AIVideo key="image" mode="image" />;
+      break;
+    case "aiimage":
+      page = <AIImage />;
+      break;
+    case "providers":
+      page = <AIProviders />;
       break;
     case "projects":
       page = <Projects id={sub} key={sub || "list"} />;
@@ -150,28 +170,23 @@ function Shell() {
             {menu ? <FiX aria-hidden="true" /> : <FiMenu aria-hidden="true" />}
           </button>
         </div>
+        <a className="button generate-cta" href="#/t2v">
+          <FiFilm aria-hidden="true" /> {t("generate_video_btn")}
+        </a>
         <nav id="studio-nav" aria-label={t("menu")} onClick={() => setMenu(false)}>
-          {NAV.map(([key, label, Icon]) => (
-            <a
-              key={key}
-              href={`#/${key}`}
-              className={
-                (key === "create/auto"
-                  ? section === "create" && sub === "auto"
-                  : section === key && !(key === "create" && sub === "auto")) ||
-                (key === "dashboard" && !NAV.some(([k]) => k === section))
-                  ? "active"
-                  : ""
-              }
-              aria-current={
-                (key === "create/auto" ? section === "create" && sub === "auto" : section === key)
-                  ? "page"
-                  : undefined
-              }
-            >
-              <Icon aria-hidden="true" /> <span>{t(label)}</span>
-            </a>
-          ))}
+          {NAV.map(([key, label, Icon]) => {
+            const full = sub ? `${section}/${sub}` : section;
+            const exact = NAV.some(([k]) => k === full);
+            const on =
+              key === full ||
+              (!exact && key === section) ||
+              (key === "dashboard" && !NAV.some(([k]) => k === section || k === full));
+            return (
+              <a key={key} href={`#/${key}`} className={on ? "active" : ""} aria-current={on ? "page" : undefined}>
+                <Icon aria-hidden="true" /> <span>{t(label)}</span>
+              </a>
+            );
+          })}
         </nav>
         <button
           className="ghost lang-toggle"

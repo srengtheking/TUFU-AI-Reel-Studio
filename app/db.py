@@ -89,6 +89,148 @@ MIGRATIONS: list[str] = [
         FOREIGN KEY (ref_asset_id) REFERENCES assets(id) ON DELETE RESTRICT
     );
     """,
+    # v5: AI video generation, provider settings, social publishing, scheduler, topics, analytics
+    """
+    CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL DEFAULT '',
+        secret INTEGER NOT NULL DEFAULT 0,
+        updated_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS provider_state (
+        provider TEXT PRIMARY KEY,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        last_ok_at REAL,
+        last_error TEXT NOT NULL DEFAULT '',
+        last_error_at REAL
+    );
+    CREATE TABLE IF NOT EXISTS provider_usage (
+        provider TEXT NOT NULL,
+        day TEXT NOT NULL,
+        requests INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        PRIMARY KEY (provider, day)
+    );
+    CREATE TABLE IF NOT EXISTS video_generations (
+        id TEXT PRIMARY KEY,
+        job_id TEXT,
+        provider TEXT NOT NULL,
+        model TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        prompt TEXT NOT NULL DEFAULT '',
+        params TEXT NOT NULL DEFAULT '{}',
+        source_asset_id TEXT,
+        cache_key TEXT NOT NULL,
+        remote_id TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL,
+        cost_usd_est REAL,
+        cost_usd REAL,
+        asset_id TEXT,
+        license TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        finished_at REAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_vgen_cache ON video_generations(cache_key, status);
+    CREATE TABLE IF NOT EXISTS social_accounts (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        remote_id TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        avatar_url TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'user',
+        parent_id TEXT,
+        token_enc TEXT NOT NULL DEFAULT '',
+        refresh_enc TEXT NOT NULL DEFAULT '',
+        token_expires_at REAL,
+        refresh_expires_at REAL,
+        scopes TEXT NOT NULL DEFAULT '',
+        extra TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'connected',
+        last_error TEXT NOT NULL DEFAULT '',
+        last_published_at REAL,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (platform, remote_id)
+    );
+    CREATE TABLE IF NOT EXISTS oauth_states (
+        state TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        verifier TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS publish_jobs (
+        id TEXT PRIMARY KEY,
+        video_job_id TEXT NOT NULL,
+        video_file TEXT NOT NULL DEFAULT 'reel.mp4',
+        platform TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        hashtags TEXT NOT NULL DEFAULT '',
+        privacy TEXT NOT NULL DEFAULT '',
+        options TEXT NOT NULL DEFAULT '{}',
+        scheduled_at REAL,
+        approved_at REAL,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        remote_id TEXT NOT NULL DEFAULT '',
+        remote_url TEXT NOT NULL DEFAULT '',
+        progress INTEGER NOT NULL DEFAULT 0,
+        message TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 4,
+        next_attempt_at REAL,
+        locked_by TEXT,
+        locked_at REAL,
+        state TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        published_at REAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_publish_status ON publish_jobs(status, scheduled_at);
+    CREATE TABLE IF NOT EXISTS schedules (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        config TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS schedule_runs (
+        id TEXT PRIMARY KEY,
+        schedule_id TEXT NOT NULL,
+        slot_key TEXT NOT NULL,
+        slot_at REAL NOT NULL,
+        topic TEXT NOT NULL DEFAULT '',
+        job_id TEXT,
+        status TEXT NOT NULL,
+        message TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (schedule_id, slot_key)
+    );
+    CREATE TABLE IF NOT EXISTS content_topics (
+        id TEXT PRIMARY KEY,
+        category TEXT NOT NULL DEFAULT '',
+        lang TEXT NOT NULL DEFAULT 'en',
+        topic TEXT NOT NULL,
+        norm TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT '',
+        job_id TEXT,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_topics_norm ON content_topics(norm);
+    CREATE TABLE IF NOT EXISTS analytics (
+        id TEXT PRIMARY KEY,
+        publish_job_id TEXT NOT NULL,
+        fetched_at REAL NOT NULL,
+        metrics TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX IF NOT EXISTS idx_analytics_pub ON analytics(publish_job_id, fetched_at)
+    """,
 ]
 
 

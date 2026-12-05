@@ -9,3 +9,7 @@ pillow==13.0.0
 numpy==2.5.5
 # 4.x keeps the bundled Haar face cascades used for optional subject tracking
 opencv-python-headless==4.14.0.94
+# Encrypts OAuth tokens and API keys entered in the UI (Fernet, key in data/secret.key)
+cryptography==51.0.1
+# IANA time zones on Windows / slim images (scheduler runs in Asia/Phnom_Penh)
+tzdata==2026.6
