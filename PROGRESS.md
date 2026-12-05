@@ -1,6 +1,6 @@
 # TUFU AI Reel Studio — Progress
 
-Last updated: 2026-12-04 (session 2, v0.3.1 Khmer models). Resume from **Next action** at the bottom.
+Last updated: 2026-12-06 (v0.5.0 AI video + social publisher). Resume from **Next action** at the bottom.
 
 ## Environment (inspected 2026-12-04)
 - Windows 11 Pro, 16 logical CPUs, 15.5 GB RAM, **no NVIDIA GPU** (`nvidia-smi` absent). Free disk: C 249 GB, D 89 GB.
@@ -354,3 +354,74 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
 - Pexels/Pixabay (no keys), ComfyUI (no server), face tracking on a real talking head, GPU paths (no NVIDIA), Khmer TTS quality by ear, upload of a real phone video with rotation metadata (covered only by the unit fixture).
 - Stock relevance is keyword-based: the Khmer one-click picked loosely related images.
 - Possible follow-up: remember a slow host for the rest of a job (scene 5 still tried four slow Commons clips, ~8 s each).
+
+
+## v0.5.0 — free AI video generation + social auto publisher (2026-12-06)
+
+### Research (official docs, 2026-12-06) — details in PROVIDERS.md / SOCIAL_MEDIA_SETUP.md
+- Only officially free video API found: **Zhipu CogVideoX-Flash** (BigModel). **Agnes Video 2.5 Flash** is $0 as a
+  limited-time trial (classed `free_trial`). Hugging Face (no free credits since 7 Oct 2026), Replicate, fal: paid → documented, not integrated.
+- Publishing: YouTube Data API v3 (localhost redirect allowed, unverified projects upload private), Facebook Graph
+  v27.0 Reels (HTTPS redirect, Standard vs Advanced Access, 30 Reels/24 h), TikTok Content Posting API (HTTPS
+  redirect, unaudited apps SELF_ONLY / 5 users per day). TikTok token endpoint page returned 403 → not verified.
+
+### Implemented
+- `app/videogen/` adapters (CogVideoX, Agnes, ComfyUI video) with capabilities + cost classes; policy (FREE_ONLY,
+  unknown = paid, approval, `DAILY_AI_BUDGET_USD`, `VIDEO_DAILY_LIMIT` reserved atomically), cache, resume after
+  restart, auto fallthrough, explicit labelled fallbacks; `video_generations` history; worker kind `aivideo`;
+  `/api/video/*`. One-click `ai_video: off|prefer|only`, image-to-video scenes, per-scene labels.
+- `app/vault.py` (Fernet-encrypted UI-saved keys/tokens, env precedence, redaction), `app/net.py` (SSRF-safe downloads).
+- `app/publish/` YouTube / Facebook / TikTok adapters, OAuth (single-use state, PKCE for Google, paste-to-finish),
+  token refresh/rotation, publish jobs (approval gate, idempotency, atomic claims with lock expiry, resumable state,
+  backoff, per-platform isolation), publisher loop in the worker (10 s). `/api/publish/*`, `/api/analytics`.
+- `app/scheduler.py` (Asia/Phnom_Penh, 07/12/19 ×3 defaults, weekly, catch-up window, no backlog, daily limit,
+  pause/resume), `app/topics.py` (dedupe, Ollama or offline list, post metadata). `/api/schedules`, `/api/content-calendar`.
+- DB migration v5. UI: new sidebar (all requested sections), Generate Video button, Text/Image to Video, AI Image
+  Generator, AI Providers, Social Accounts, publish form (TikTok UX rules), Auto Publisher, Content Calendar,
+  Publishing History, Analytics, Settings; EN/KM strings.
+- Docs: PROVIDERS.md, FREE_VIDEO_API_SETUP.md, SOCIAL_MEDIA_SETUP.md, AUTO_PUBLISHER_GUIDE.md, FEATURES.md,
+  USER_GUIDE.md, `.env.example`.
+
+### Test evidence
+- `pytest -q tests/test_videogen.py tests/test_publish.py` → **38 passed** (all provider/platform HTTP mocked; real
+  FFmpeg renders for the worker, fallback and one-click cases).
+- Full suite `pytest -q --ignore=tests/test_ai_collaborate.py` → **153 passed, 2 failed**. Both failures are in
+  `tests/test_visuals.py` (`test_one_click_with_stock_writes_credits`, `test_selection_rules_coverage_title_crop_and_trim`)
+  and come from the uncommitted Codex stock-relevance work in `app/providers/stock.py` / `app/visuals.py`
+  (files not touched in this session). Proof: on a clean `git worktree` of commit 4c7ceff (all v0.5 changes, without
+  the uncommitted Codex diff) both tests pass (`2 passed`).
+- `ruff check app tests` clean; `npm run build` OK.
+- Browser (native dev server :8091): Text to Video (estimate explains missing keys, Generate disabled), AI Providers,
+  publish form (video preview + generated thumbnail), Social Accounts, Auto Publisher, Content Calendar (schedule
+  created via the modal, offline Khmer topic preview, then deleted), History, Analytics, Settings, AI Image, Image to
+  Video; Khmer UI checked visually; no console errors.
+
+### Classification
+| Check | Result |
+|---|---|
+| Real AI video generation (5 s clip) | **blocked by credentials** (no BIGMODEL/AGNES key) |
+| AI video policy, cache, resume, fallthrough, fallbacks, one-click modes | mock-tested |
+| OAuth + upload + status for YouTube / Facebook / TikTok | mock-tested; live **blocked by credentials/app review** |
+| Scheduler, topics, calendar | mock-tested (offline topics); Ollama topic path implemented-not-tested |
+| 30-second Khmer reel (existing pipeline) | live in v0.4.7 regression; not repeated with AI video (no key) |
+| ComfyUI video | implemented-not-tested (no server/GPU) |
+
+### Live (Docker, image rebuilt from the working tree, `/api/health` → version 0.5.0, studio + worker healthy)
+- `GET /api/video/providers`: FREE_ONLY on, all three providers "not ready" with actionable reasons; `/api/publish/platforms`: none configured.
+- `POST /api/video/generate` (text, no fallback) → **409** with the reason list (nothing queued, nothing sent).
+- Image-to-Video with `fallback=animated_image` → done in Docker: 1080×1920 h264, 5.0 s, result label
+  "Animated still image (pan/zoom), NOT generative AI video".
+- One-click Khmer, 30 s target, `ai_video=prefer`, Ollama script, Edge TTS → done: 1080×1920 h264/aac, **15.8 s**
+  (existing fit-to-voice pacing: the Ollama script was short; the note says so), per-scene note "AI video
+  unavailable … used other visuals instead", AI video stopped after the first policy refusal. Frame at 6 s checked:
+  Khmer captions shaped correctly.
+- Docker UI (`/#/providers`) loads, no console errors; served bundle contains the new pages.
+
+## Next action
+1. Add a free BigModel key (AI Providers page) and run a real 5 s CogVideoX-Flash text-to-video and image-to-video
+   test; record time, output size/duration, watermark and any rate limit.
+2. Create a Google OAuth client and do the first real YouTube upload as **private**; then Facebook (draft) and
+   TikTok (SELF_ONLY / inbox) once their apps are set up with HTTPS redirect URIs.
+3. Let the Codex stock-relevance task finish and fix/accept the two `tests/test_visuals.py` expectations.
+4. Optional: loudness normalisation / intro-outro step before publishing; Facebook/TikTok analytics need extra
+   permissions (not requested).
