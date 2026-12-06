@@ -444,11 +444,19 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
 - Tests: `tests/test_llm.py` 9 passed (mock); `pytest -q` excluding test_visuals: 135 passed; test_visuals: 2 failed
   (the known Codex stock-matching expectations; unchanged), `ruff check app tests` clean, `npm.cmd run build` ok.
 - Live (Docker rebuilt): `/api/text-ai` → mode auto, chain `ollama:qwen2.5:3b` (no Gemini key yet); AI Providers
-  page shows the Text AI card, no console errors. **Gemini generation not live-tested yet** (needs the user's key).
+  page shows the Text AI card, no console errors.
+- **Live Gemini (user's key, Docker):** `POST /api/text-ai/test` → ok, `gemini-3.8-flash` available (key also lists
+  gemini-3.5-flash, -3.5-flash-lite, -flash-latest …). `POST /api/storyboard` English 30 s → 9.2 s, `source=gemini`,
+  5 on-topic scenes, no warnings. Khmer 30 s (ប្រវត្តិប្រាសាទអង្គរវត្ត) → 9.9 s, `source=gemini`, fluent Khmer, facts
+  checked (Suryavarman II, early 12th c., Vishnu, ~30 years), only the standard "read and edit" warning.
+- **Live one-click Khmer reel** (job 508051a0…, Gemini script, auto visuals, Edge TTS): done, 1080×1920 h264 yuv420p
+  30 fps + AAC, **30.77 s for a 30 s target** (the Ollama reel earlier: 15.8 s), CREDITS.txt written; frames at 3/14/25 s
+  checked: Khmer captions shaped correctly. Weak point (stock matching, not Gemini): scene 3 ("millions of sandstone
+  blocks") got a space-nebula image.
 
 ## Next action
-1. Save a Gemini API key (AI Providers → Text AI) → Test connection → generate a 30 s Khmer and an English one-click
-   reel; check the script is labelled Gemini and the Khmer reads well.
+1. Gemini text AI: done and live-verified. Improve visual matching for abstract scene prompts (scene 3 nebula) —
+   overlaps the open Codex stock-relevance work in stock.py/visuals.py.
 2. Agnes: check the background retry result; if the queue stays full, retry at another time of day. BigModel needs a
    phone number from a supported country.
 2. Create a Google OAuth client and do the first real YouTube upload as **private**; then Facebook (draft) and

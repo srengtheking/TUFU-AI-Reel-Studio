@@ -50,7 +50,7 @@ no key), `gemini` (Gemini only, errors shown), `ollama` (nothing sent to Google)
 text is labelled with the provider and model that actually wrote it; a Gemini → Ollama fallback adds a note.
 Implementation: `generateContent` with the key in the `x-goog-api-key` header, `responseMimeType: application/json`
 + `responseJsonSchema`; if the schema is rejected (HTTP 400) the request is repeated once with the schema in the prompt.
-Status: mock-tested; **live generation not yet tested** (no Gemini key saved yet). *Test connection* only lists models.
+Status: **live-tested 2026-12-06** (English and Khmer storyboards ≈ 9–10 s each, Khmer one-click reel). *Test connection* only lists models.
 Veo (Gemini API video) is paid-only (no free tier) and is not integrated.
 
 ## Other providers (unchanged)
