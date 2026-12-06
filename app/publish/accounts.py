@@ -54,7 +54,27 @@ def public(row) -> dict:  # type: ignore[no-untyped-def]
     d = {k: row[k] for k in PUBLIC_COLS}
     d["extra"] = json.loads(row["extra"] or "{}")
     d["has_refresh_token"] = bool(row["refresh_enc"])
+    d["langs"] = [x for x in (row["langs"] if "langs" in row.keys() else "").split(",") if x]
     return d
+
+
+LANGS = ("en", "km")
+
+
+def set_langs(settings: Settings, aid: str, langs: list[str]) -> dict | None:
+    """Languages this account posts in (empty = any). Used to pre-select the account for a video's language."""
+    clean = [x for x in dict.fromkeys(langs) if x in LANGS]
+    with session(settings) as c:
+        if not c.execute("UPDATE social_accounts SET langs=?, updated_at=? WHERE id=?", (",".join(clean), time.time(), aid)).rowcount:
+            return None
+    return get(settings, aid)
+
+
+def for_language(accs: list[dict], lang: str) -> list[dict]:
+    """Accounts set to this language first, then accounts for any language, then the rest (each marked)."""
+    def rank(a: dict) -> int:
+        return 0 if lang in a.get("langs", []) else 1 if not a.get("langs") else 2
+    return [a | {"lang_match": rank(a) == 0, "other_language": rank(a) == 2} for a in sorted(accs, key=rank)]
 
 
 def save(settings: Settings, platform: str, acc: AccountInfo, parent_id: str | None = None) -> dict:

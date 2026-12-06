@@ -130,6 +130,18 @@ def delete_account(aid: str) -> dict:
     return {"deleted": True, "note": "Removed locally. To revoke access completely, also remove the app in the platform's settings."}
 
 
+class LangsIn(BaseModel):
+    langs: list[str] = Field(default_factory=list, max_length=10)
+
+
+@router.patch("/api/publish/accounts/{aid}")
+def account_langs(aid: str, b: LangsIn) -> dict:
+    acc = accounts.set_langs(get_settings(), aid, b.langs)
+    if not acc:
+        raise HTTPException(404, "Unknown social account")
+    return acc
+
+
 @router.post("/api/publish/accounts/{aid}/test")
 def test_account(aid: str) -> dict:
     s = get_settings()

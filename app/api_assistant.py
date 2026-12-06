@@ -79,6 +79,20 @@ class ConfirmIn(VideoIn):
     note: str = Field(default="", max_length=500)
 
 
+@router.get("/api/assistant/export.zip")
+def export_kit(job_id: str = Query(pattern=JOB), file: str = Query(pattern=FILE), platforms: str = Query(default="youtube,facebook,tiktok", max_length=40)):  # noqa: ANN201
+    """Manual publishing kit (video, captions, cover, credits, per-platform post text and checklist). Uploads nothing."""
+    from fastapi.responses import Response
+
+    from .assistant import export
+
+    try:
+        data, name = export.build(get_settings(), job_id, file, platforms.split(","))
+    except ProviderError as e:
+        raise _err(e) from e
+    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @router.post("/api/assistant/rights")
 def rights_check(b: RightsIn) -> dict:
     """Copyright and monetization readiness: licences, imported footage, originality, near-duplicates, AI disclosure."""
@@ -270,7 +284,7 @@ def preview(job_id: str = Query(pattern=JOB), file: str = Query(pattern=FILE), p
     except ProviderError as e:
         raise _err(e) from e
     saved = metadata.load(s, job_id, file) or {}
-    accs = accounts.list_accounts(s, platform)
+    accs = accounts.for_language(accounts.list_accounts(s, platform), saved.get("lang") or ctx["lang"])
     info = video_info(ctx["path"])
     title = saved.get("title") or ctx["title"]
     desc = (saved.get("descriptions") or {}).get(platform) or ctx["description"]
@@ -287,7 +301,8 @@ def preview(job_id: str = Query(pattern=JOB), file: str = Query(pattern=FILE), p
         problems.append(str(e))
     return {"simulation": True, "label": "Simulated preview: the real app layout differs and changes over time.",
             "platform": platform, "video_url": f"/media/{job_id}/{file}", "accounts": [{"id": a["id"], "name": a.get("name"),
-                                                                                       "picture": a.get("avatar_url", "")} for a in accs],
+                                                                                       "picture": a.get("avatar_url", ""), "langs": a["langs"],
+                                                                                       "other_language": a["other_language"]} for a in accs],
             "title": title, "description": desc, "hashtags": tags, "cover": saved.get("cover") or "",
             "cover_capability": cover.CAPABILITIES[platform], "duration": info["duration"], "width": info["width"],
             "height": info["height"], "lang": saved.get("lang") or ctx["lang"], "ai_generated": ctx["ai_generated"],

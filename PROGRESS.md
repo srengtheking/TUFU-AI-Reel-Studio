@@ -893,17 +893,30 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
   names only), automatic pull of program metrics (YouTube watch hours/Shorts views need YouTube Analytics API
   scopes not requested; manual entry used instead).
 
+### Phase 4 — Manual posting kit and language-specific accounts (2026-12-07)
+- `app/assistant/export.py`, `GET /api/assistant/export.zip?job_id&file&platforms`, button **Download posting kit**
+  (Assistant → Preview & schedule). ZIP: `video.mp4`, `captions.srt/.vtt`, saved cover, `CREDITS.txt`,
+  `<platform>/post.txt` (title, platform description, hashtags, labels to switch on with the policy URL, AI-use
+  notes, credits, items to check, upload steps), `rights.json`, `README.txt`. Uploads nothing. Refused (400 with
+  the reason, shown in the page) while rights blockers exist, e.g. imported footage not yet confirmed.
+- Accounts: DB v15 `social_accounts.langs`; Social accounts page sets "Posts in: ខ្មែរ / English" per account
+  (`PATCH /api/publish/accounts/{id}`); the Assistant preview lists accounts for the video's language first, then
+  any-language accounts, and marks accounts set to another language. Reconnecting an account keeps the setting.
+- Evidence: full suite 369 passed, 2 deselected; ruff clean; frontend built. `tests/test_export_kit.py` 3 passed (kit contents and per-platform text, blocked export then allowed
+  after confirmation, path validation, language ranking, setting kept after reconnect). Live (native dev server):
+  story reel kit 1.3 MB with video, SRT/VTT, three post.txt files; long-video reel refused with the reason shown
+  in the page. Wording fixed after reading the real kit (neutral AI-label note, hint when no hashtags saved).
+- Not verified: language toggles on a real connected account (dev data has none; covered by tests).
+
 ## Next action
 Creator Business Platform spec — remaining, in order:
-A. Phase 4 publisher gaps: manual export package per platform (MP4 + title/description/hashtags + SRT + cover +
-   credits + disclosure notes) when direct publishing is unavailable; language-specific default accounts;
-   live-test Facebook/TikTok once their apps exist.
+A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.
 B. Phase 6 content agent: global pause/resume/emergency stop over scheduler + publisher, daily quality and
    rights gates (no filler: block items with generic template scripts or rights blockers), 3/day at
    07:00/12:00/19:00 Asia/Phnom_Penh as the default plan, persistent runs, duplicate prevention.
 C. Khmer quality tools: custom vocabulary / name + pronunciation dictionary applied to TTS and captions,
    transcript/subtitle correction editor, human-review flag; test with real Khmer recordings.
-D. Docs: USER_GUIDE.md; README.md + TEST_REPORT.md have uncommitted user/Codex edits — update only with approval.
+D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REPORT updated 2026-12-07).
 0. Long Video to Reels from links: done and live-verified (direct link, Khmer, 30 min, restart). Optional next:
    test a Drive public file and your own YouTube upload when available, and check clip choice on a real talk video.
 1. Gemini text AI: done and live-verified. Improve visual matching for abstract scene prompts (scene 3 nebula) —

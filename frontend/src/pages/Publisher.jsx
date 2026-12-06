@@ -33,6 +33,15 @@ export function SocialAccounts() {
   const toast = useToast();
   const plats = usePoll("/api/publish/platforms");
   const accs = usePoll("/api/publish/accounts");
+  const setLangs = async (a, langs) => {
+    try {
+      await api(`/api/publish/accounts/${a.id}`, { method: "PATCH", json: { langs } });
+      accs.reload();
+      toast(t("saved"));
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  };
   const [keys, setKeys] = useState({});
   const [pending, setPending] = useState(null); // {platform, url}
   const [pasted, setPasted] = useState("");
@@ -119,6 +128,14 @@ export function SocialAccounts() {
                   {a.token_expires_at && <span className="muted"> · {t("token_expires")}: {fmtDate(a.token_expires_at)}</span>}
                 </div>
                 <div className="small muted">{t("last_published")}: {a.last_published_at ? fmtDate(a.last_published_at) : "—"}</div>
+                <div className="row gap small" role="group" aria-label={t("acc_langs")}>
+                  <span className="muted">{t("acc_langs")}:</span>
+                  {[["km", "ខ្មែរ"], ["en", "English"]].map(([v, l]) => (
+                    <label key={v} className="chip"><input type="checkbox" checked={(a.langs || []).includes(v)}
+                      onChange={() => setLangs(a, (a.langs || []).includes(v) ? a.langs.filter((x) => x !== v) : [...(a.langs || []), v])} /> {l}</label>
+                  ))}
+                  {!(a.langs || []).length && <span className="muted">({t("acc_langs_any")})</span>}
+                </div>
                 {a.last_error && <div className="small danger-text">{a.last_error}</div>}
                 {tests[a.id] && !tests[a.id].busy && <div className={`small ${tests[a.id].ok ? "ok-text" : "danger-text"}`}>{tests[a.id].message}</div>}
                 <div className="row gap wrap">

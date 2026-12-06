@@ -279,7 +279,7 @@ def check(settings: Settings, job_id: str, file: str, scan_duplicates: bool = Tr
         disclosure.append({"what": f"Synthetic voice ({voice.get('provider', 'TTS')})",
                            "needed": "yes if it imitates a real person; a generic narrator voice usually does not need it"})
     if job["kind"] in common.AI_KINDS:
-        disclosure.append({"what": "AI-written script", "needed": "no (production help such as scripts does not need disclosure on YouTube)"})
+        disclosure.append({"what": "AI-written script", "needed": "no (scripts and other production help do not need an AI label)"})
 
     dur = ctx["duration"]
     yt = [_item("yt_original", "Video is clearly made by you, not reused or mass-produced", "fail" if risk == "high" else "warn" if risk == "medium" else "pass", "yt_monetization"),

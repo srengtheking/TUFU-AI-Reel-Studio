@@ -438,6 +438,10 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_revenue_day ON revenue_entries(day);
     """,
+    # v15: default languages per social account (kept apart from OAuth data, so reconnecting keeps them)
+    """
+    ALTER TABLE social_accounts ADD COLUMN langs TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 

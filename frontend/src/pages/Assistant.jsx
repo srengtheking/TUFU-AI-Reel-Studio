@@ -429,6 +429,15 @@ function PreviewTab({ sel }) {
     toast(t("as_saved"));
     load();
   });
+  const downloadKit = () => a.run(async () => {
+    const r = await fetch(`/api/assistant/export.zip?job_id=${sel.job_id}&file=${encodeURIComponent(sel.file)}`);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
+    const name = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/)?.[1] || "posting-kit.zip";
+    const url = URL.createObjectURL(await r.blob());
+    const link = Object.assign(document.createElement("a"), { href: url, download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  });
   const queue = () => {
     if (!form.copyright) { toast(t("as_need_copyright"), "error"); return; }
     a.run(async () => {
@@ -465,12 +474,16 @@ function PreviewTab({ sel }) {
             <Toggle checked={form.copyright} onChange={(v) => setForm({ ...form, copyright: v })} label={t("as_copyright")} />
             <Toggle checked={form.ai} onChange={(v) => setForm({ ...form, ai: v })} label={t("as_ai_disclosure")} />
             {p.source && <p className="small muted">{p.source.source} · {p.source.license}</p>}
-            <button className="ghost" onClick={saveText} disabled={a.busy}>{t("as_save_meta")}</button>
+            <div className="row gap wrap">
+              <button className="ghost" onClick={saveText} disabled={a.busy}>{t("as_save_meta")}</button>
+              <button className="ghost" onClick={downloadKit} disabled={a.busy}>{t("ex_kit")}</button>
+            </div>
+            <p className="small muted">{t("ex_kit_d")}</p>
             <h3>{t("as_queue")}</h3>
             {p.accounts.length === 0 ? <Empty action={<a className="button" href="#/accounts">{t("nav_accounts")}</a>}>{t("as_no_account")}</Empty> : (
               <>
                 <div className="grid-2">
-                  <Field label={t("as_account")}><Select value={form.account_id} onChange={(v) => setForm({ ...form, account_id: v })} options={p.accounts.map((x) => ({ value: x.id, label: x.name }))} /></Field>
+                  <Field label={t("as_account")}><Select value={form.account_id} onChange={(v) => setForm({ ...form, account_id: v })} options={p.accounts.map((x) => ({ value: x.id, label: x.other_language ? `${x.name} (${t("acc_other_lang")})` : x.name }))} /></Field>
                   {platform !== "tiktok" && <Field label={t("privacy")}><Select value={form.privacy} onChange={(v) => setForm({ ...form, privacy: v })}
                     options={(plat?.privacy_options || []).map((x) => ({ value: x, label: t(`priv_${x}`) }))} /></Field>}
                   <Field label={t("as_when")}><input type="datetime-local" value={form.scheduled_at} onChange={(e) => setForm({ ...form, scheduled_at: e.target.value })} /></Field>
