@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .api import job_out
-from .assistant import chat, common, cover, growth, hook, metadata, paid, review
+from .assistant import chat, common, cover, growth, hook, metadata, paid, review, trends
 from .config import get_settings
 from .db import session
 from .providers import ProviderError
@@ -289,6 +289,69 @@ def do_translate(b: TranslateIn) -> dict:
         raise HTTPException(400, f"The video is already in {common.lang_name(b.target_lang)}")
     title = f"{ctx['title'][:140]} → {common.lang_name(b.target_lang)}"
     return job_out(JobRepo(s).create("translate", b.model_dump(), title=title))
+
+
+# ------------------------------------------------------------------ YouTube Trend Finder (official API only)
+REGION = r"^[A-Z]{2}$"
+
+
+@router.get("/api/trends/status")
+def trends_status() -> dict:
+    return trends.status(get_settings())
+
+
+@router.get("/api/trends/categories")
+def trends_categories(region: str = Query(default="KH", pattern=REGION)) -> list[dict]:
+    try:
+        return trends.categories(get_settings(), region)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+class TrendingIn(BaseModel):
+    region: str = Field(default="KH", pattern=REGION)
+    category: str = Field(default="", pattern=r"^\d{0,3}$")
+    refresh: bool = False
+
+
+@router.post("/api/trends/trending")
+def trends_trending(b: TrendingIn) -> dict:
+    try:
+        return trends.trending(get_settings(), b.region, b.category, refresh=b.refresh)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+class TrendSearchIn(BaseModel):
+    query: str = Field(min_length=2, max_length=100)
+    region: str = Field(default="KH", pattern=REGION)
+    days: int = Field(default=7, ge=1, le=30)
+    lang: str = Field(default="", pattern=r"^([a-z]{2})?$")
+    shorts: bool = True
+    refresh: bool = False
+
+
+@router.post("/api/trends/search")
+def trends_search(b: TrendSearchIn) -> dict:
+    try:
+        return trends.search(get_settings(), b.query, b.region, b.days, b.lang, b.shorts, refresh=b.refresh)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+class TrendIdeasIn(BaseModel):
+    titles: list[str] = Field(default_factory=list, max_length=50)
+    keywords: list[str] = Field(default_factory=list, max_length=30)
+    lang: str = Field(default="km", pattern=r"^(en|km)$")
+    use_llm: bool = True
+
+
+@router.post("/api/trends/ideas")
+def trends_ideas(b: TrendIdeasIn) -> dict:
+    try:
+        return trends.ideas(get_settings(), [t[:200] for t in b.titles], [k[:60] for k in b.keywords], b.lang, b.use_llm)
+    except ProviderError as e:
+        raise _err(e) from e
 
 
 # ------------------------------------------------------------------ growth

@@ -308,6 +308,15 @@ MIGRATIONS: list[str] = [
         data TEXT NOT NULL DEFAULT '{}'
     );
     """,
+    # v10: per-day API quota ledger (YouTube Trend Finder)
+    """
+    CREATE TABLE IF NOT EXISTS api_quota (
+        day TEXT NOT NULL,
+        api TEXT NOT NULL,
+        units INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (day, api)
+    );
+    """,
 ]
 
 

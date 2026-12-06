@@ -26,6 +26,7 @@ from .providers import ProviderError
 CONFIGURABLE: dict[str, str] = {
     "GEMINI_API_KEY": "gemini_api_key",
     "GEMINI_MODEL": "gemini_model",
+    "YOUTUBE_API_KEY": "youtube_api_key",
     "TEXT_PROVIDER": "text_provider",
     "HF_SPACES_ENABLED": "hf_spaces_enabled",
     "HF_TOKEN": "hf_token",

@@ -138,6 +138,10 @@ class Settings:
     analytics_refresh_hours: int = 12  # re-fetch official metrics of published posts this often (0 = off)
     weekly_report_enabled: bool = True  # build last week's report automatically every Monday
     weekly_report_hour: int = 8  # local hour (APP_TIMEZONE) on Monday when the report is built
+    youtube_api_key: str = ""  # optional; Trend Finder otherwise uses the connected YouTube account (youtube.readonly)
+    trends_region: str = "KH"
+    trends_daily_units: int = 1000  # Trend Finder share of the 10,000-unit YouTube Data API daily quota (uploads use it too)
+    trends_cache_hours: int = 6
     meta_app_id: str = ""
     meta_app_secret: str = ""
     meta_redirect_uri: str = ""
@@ -269,6 +273,10 @@ def get_settings() -> Settings:
         analytics_refresh_hours=max(0, min(168, _int("ANALYTICS_REFRESH_HOURS", 12))),
         weekly_report_enabled=_bool("WEEKLY_REPORT_ENABLED", True),
         weekly_report_hour=max(0, min(23, _int("WEEKLY_REPORT_HOUR", 8))),
+        youtube_api_key=os.getenv("YOUTUBE_API_KEY", "").strip(),
+        trends_region=(os.getenv("TRENDS_REGION", "KH").strip().upper() or "KH")[:2],
+        trends_daily_units=max(0, min(10000, _int("TRENDS_DAILY_UNITS", 1000))),
+        trends_cache_hours=max(0, min(72, _int("TRENDS_CACHE_HOURS", 6))),
         meta_app_id=os.getenv("META_APP_ID", "").strip(),
         meta_app_secret=os.getenv("META_APP_SECRET", "").strip(),
         meta_redirect_uri=os.getenv("META_REDIRECT_URI", "").strip(),

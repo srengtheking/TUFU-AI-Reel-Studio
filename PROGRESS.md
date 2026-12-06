@@ -761,6 +761,26 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
 - Docker rebuilt: `/api/video/providers` → `["comfyui"]`; Text to Video shows the new "only your own ComfyUI server …
   or a labelled fallback" notice; Settings page has no BigModel/Agnes entry; no console errors.
 
+### YouTube Trend Finder (2026-12-06)
+- New `app/assistant/trends.py`, page `frontend/src/pages/Trends.jsx` (nav: Grow → YouTube Trend Finder), migration
+  v10 (`api_quota` ledger). Official YouTube Data API v3 only; auth = connected YouTube account (`youtube.readonly`,
+  already granted) or optional `YOUTUBE_API_KEY` (env or encrypted from the UI, write-only, redacted from errors).
+- Trending now (`videos.list chart=mostPopular`, 1 unit, 15 regions, optional category) and keyword search
+  (`search.list` order=viewCount + `videos.list`, 101 units; days, language, short videos ≤ 4 min then ≤ 180 s).
+  Per-Pacific-day budget `TRENDS_DAILY_UNITS=1000` (checked before any call), cache `TRENDS_CACHE_HOURS=6`.
+- Per video: real views/likes/comments (hidden counts stay "hidden", not 0), views per hour, length, ≤3 min flag,
+  Khmer title detection. Insights: keywords (Latin + ICU Khmer words, en/km stop words), hashtags, short share,
+  Khmer share, median length and views/hour, common upload hours.
+- Reel ideas: AI (titles quoted as untrusted data; ideas equal to a trending title are dropped) or labelled
+  templates; "Make this reel" opens One-click reel with the topic filled in.
+- Evidence: `tests/test_trends.py` 9 tests (no-auth error, parsing, cache = no call/no quota, search cost 101 +
+  shorts filter, budget blocks before calling, error hint + key redaction, categories, ideas rule/AI/copy filter,
+  stop words). Full suite 331 passed, 2 deselected; ruff clean; frontend built.
+- Live (Docker, user's connected account "Tufu"): KH trending → 49 real videos; keyword search "angkor" (7 days,
+  short) → 24 videos; ledger 104/1000 units after all checks. AI ideas came from local Ollama after ~3.5 min
+  (Gemini is first in the chain and did not answer in time; not investigated); "Make this reel" prefilled the topic.
+- Not verified: API-key auth path live (no key saved); other regions/categories beyond KH "All".
+
 ## Next action
 0. Long Video to Reels from links: done and live-verified (direct link, Khmer, 30 min, restart). Optional next:
    test a Drive public file and your own YouTube upload when available, and check clip choice on a real talk video.
