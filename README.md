@@ -146,6 +146,31 @@ Live regression against the running stack (all modes, providers, invalid uploads
 .\.venv\Scripts\python.exe scripts\regress_live.py data\regress --offline
 ```
 
+## Claude Code and Codex collaboration on Windows
+
+From the repository root, launch the Claude lead and a separate Codex activity monitor.
+
+```powershell
+./.venv/Scripts/python.exe scripts/ai_collaborate.py lead --monitor
+```
+
+Enter the requirement in the Claude session. For VS Code split terminals, use `lead` in the left PowerShell pane and `watch` in the right pane, using the same command prefix. Existing interactive agent sessions can be exited normally before starting these commands. The right pane follows the bridge's task state and final reports. Codex runs as a child process when Claude delegates work.
+
+Claude writes a short task Markdown file under `.ai-bridge/` and uses the following commands. A Codex response can include a question for the lead. Claude answers it in the follow-up task file.
+
+```powershell
+./.venv/Scripts/python.exe scripts/ai_collaborate.py run codex --task-file .ai-bridge/task.md
+./.venv/Scripts/python.exe scripts/ai_collaborate.py run codex --task-file .ai-bridge/task.md --files app/example.py
+./.venv/Scripts/python.exe scripts/ai_collaborate.py run claude --task-file .ai-bridge/review.md
+./.venv/Scripts/python.exe scripts/ai_collaborate.py status
+```
+
+Analysis defaults to read-only. Implementation requires exact relative paths and clean target files. Claude must leave delegated files alone until the run returns, inspect the diff, and run its own checks. The existing wrapper audits changes after execution. Its allow-list is a task instruction and an audit check within Codex's workspace sandbox. It cannot prevent an editor or another interactive agent from writing to a delegated file.
+
+Use `--correct ID` with the same file list for up to two corrections. A content hash check rejects the correction if a delegated file has changed since Codex finished. Use `cancel ID` to request cancellation and `recover` to reconcile interrupted work after its process exits. After checking the recorded error or account usage limit, use `run codex --retry ID` to retry a read-only run. Inspect any partial implementation diff before resuming a write task.
+
+Task history and reports live in the Git-ignored `.ai-bridge/` and `.codex-runs/` folders. Each CLI uses its existing sign-in and approval settings. Keep credentials and private media out of task prompts and review diffs. A CLI can claim it ran tests even in a text-only review, so treat the independently executed commands as the test evidence.
+
 ## API (summary)
 
 | Method & path | Purpose |
@@ -166,10 +191,42 @@ Live regression against the running stack (all modes, providers, invalid uploads
 | `POST /api/transcript/realign` | Replace transcript text with a corrected script, keeping speech timing |
 | `POST /api/jobs` (multipart) | **Original MVP endpoint, still supported** (`mode`, `topic`, `lang`, `seconds`, `generate`, `narrate`, `images`, `video`, `music`) |
 
-Publishing to social platforms is intentionally not included; the calendar is for local planning and CSV export.
+Social publishing is optional and goes through the platforms' official APIs only (**Auto Publisher**: YouTube, Facebook Pages, TikTok). Accounts are connected with OAuth from the app; nothing is posted until you approve each post (`REQUIRE_PUBLISH_APPROVAL=true`, `AUTO_PUBLISH_ENABLED=false` by default). YouTube uploads were live-tested (private); Facebook and TikTok are implemented but not live-tested. Setup: [SOCIAL_MEDIA_SETUP.md](SOCIAL_MEDIA_SETUP.md). The content calendar also works without any account, for local planning and CSV export. Routes: `/api/publish/*`.
 
 ## Media rights
 
-Only use media you own or are licensed to use. Each library item stores its source, license and (for stock) author attribution; `metadata.json` and `CREDITS.txt` of every render list the assets and licenses used. Check each stock licence before publishing (CC BY requires credit; CC BY-SA requires share-alike).
+Only use media you own or are licensed to use. Each library item stores its source, license and (for stock) author attribution; `metadata.json` and `CREDITS.txt` of every render list the assets and licenses used. Check each stock licence before publishing (CC BY requires credit; CC BY-SA requires share-alike). **Assistant → Rights & monetization** checks this for you per video: commercial use and credit for every asset, music licence, a required rights confirmation for reels cut from imported footage (publishing is blocked until you confirm), reused-content risk, near-duplicates of your other videos and AI-disclosure items. It is a checklist, not legal advice or a monetization guarantee; translating, cropping or subtitling someone else's video does not make it original.
 
 See `PROGRESS.md` for test evidence, known limitations and next steps.
+
+## Long Video to Reels from a link
+
+**Long Video to Shorts → Automatic reels**: paste a link (direct MP4/MOV/WEBM, a Google Drive file shared as "Anyone with the link", or a single YouTube/Facebook/TikTok/Vimeo video), upload a file, pick one from the media library, or paste a batch of links. **Validate link** shows the title, thumbnail, duration and platform without downloading. You must confirm you own the video or have permission. **Generate reels** then runs these steps:
+
+1. Import the video.
+2. Transcribe it (Whisper / Khmer Whisper).
+3. Find highlights.
+4. Render up to 10 clips of 30–60 s (9:16, 1080×1920, face tracking, captions).
+5. Write titles and hashtags.
+
+Clips can be previewed and downloaded (MP4/SRT/ZIP), or scheduled to the 07:00/12:00/19:00 Asia/Phnom_Penh slots. Scheduled posts wait for your approval.
+
+Private, login-only, paid, live and DRM-protected videos are refused; upload your authorized copy instead. Links to local or private networks are blocked. Platform downloads (yt-dlp) are not live-tested; direct links, Khmer audio and 30-minute sources are. Details, limits and the API: [URL_IMPORT.md](URL_IMPORT.md).
+
+## AI Social Media Assistant
+
+**AI Assistant** (page + a chat button on every page) works on finished reels: verified technical review and an estimated 0–100 quality score (not a view prediction), titles/descriptions/hashtags per platform in 10 languages, hook analysis with a new trimmed/overlaid revision, cover frames with Khmer/English text, simulated Facebook/TikTok/YouTube previews, and "Save for my approval" into Auto Publisher. **AI Video Translator** makes a new version with translated subtitles and an Edge TTS dub. **Organic Boost** uses official analytics only (missing metrics stay missing) and plans content; **Paid Promotion** is off by default (`PAID_BOOST_ENABLED=false`) and only prepares plans you approve and create yourself in the official ads tools — the app never spends money. Text AI: local Ollama (or your Gemini key if saved); transcripts are passed as quoted data, never as instructions. Routes: `/api/assistant/*` (see `app/api_assistant.py`). Guide: USER_GUIDE.md → *AI Assistant*.
+
+## Creator business tools
+
+All free, local-first and approval-based; nothing here guarantees views, followers or income.
+
+- **Weekly report** (Analytics): official metrics are refreshed automatically (every 12 h) and a Monday report compares the week with the previous one, with bilingual recommendations and Markdown export. Missing metrics stay missing.
+- **Trend Finder** (Grow): YouTube trending by region and keyword search through the official YouTube Data API (your free API key or the connected account), with a daily quota budget (`TRENDS_DAILY_UNITS`) and cache; Khmer-aware keywords and original reel ideas. It never copies trending titles.
+- **Content research** (Grow): free Wikipedia/Wikimedia data (no key; set `WIKIMEDIA_CONTACT`): what people read yesterday in Khmer and English, keyword interest over the last 7 vs previous 7 days, related topics, public-channel analysis (official API, 3 quota units), content gaps, your audience from your own metrics, and a rule-based fact check of script sentences. Every result keeps its sources, URLs, retrieval time and evidence; a figure that could not be fetched is shown as unavailable, not zero. The fact check means "found in the source", not "proven".
+- **Content planner** (Grow): daily/weekly plans (default 3 a day at 07:00, 12:00, 19:00) with topic, audience, language, hook, script, storyboard, duration, visuals, platforms, date and a Wikipedia source; duplicate warnings; one click turns an item into a reel (rendering only; publishing still needs approval). Without text AI, the script is built from the item's own source text, which you should rewrite in your own words.
+- **Comment replies** (Assistant & publishing): reads YouTube comments (official API; needs "Allow comment access"), sorts questions/complaints/praise/spam, drafts replies; a reply is posted only when you click Post on that comment.
+- **Rights & monetization** (Assistant tab): see *Media rights* above.
+- **Monetization & revenue** (Grow): each program's official requirements (YouTube Partner Program and its lower tier, TikTok Creator Rewards, Facebook in-stream ads, Subscriptions, Content Monetization), each with its source link and the date it was checked, compared with numbers you copy from the platforms. Unknown numbers stay unknown, and "numbers met" still means the platform reviews you. The revenue ledger records payouts, ads, affiliate, sponsorship income and costs as **actual**, **platform-reported** or **estimate** (never added together), per currency, with filters, grouping, CSV export and CSV report import with preview.
+
+Routes: `/api/trends/*`, `/api/research/*`, `/api/plans`, `/api/plan-items/*`, `/api/comments/*`, `/api/assistant/rights*`, `/api/money/*`, `/api/reports/weekly*`. Test evidence and what is not yet live-tested: [TEST_REPORT.md](TEST_REPORT.md) and `PROGRESS.md`.
