@@ -552,6 +552,17 @@ export function SystemStatus() {
           <h2>{t("providers")}</h2>
           <table className="kv">
             <tbody>
+              {caps.text_ai && (
+                <tr>
+                  <th>{t("text_ai")}</th>
+                  <td>
+                    {ok(caps.text_ai.available)}{" "}
+                    <small className="muted">
+                      {caps.text_ai.chain.join(" → ") || caps.text_ai.reason}
+                    </small>
+                  </td>
+                </tr>
+              )}
               <tr>
                 <th>Ollama ({caps.ollama.model})</th>
                 <td>

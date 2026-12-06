@@ -1,0 +1,180 @@
+"""Google Gemini API (cloud) for text: scripts, topics, titles, hashtags. Optional; needs a Gemini API key.
+
+Endpoint: ``POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`` with the key in the
+``x-goog-api-key`` header (never in the URL, so it cannot leak through logs). JSON output is requested with
+``responseMimeType: application/json`` plus the JSON Schema; if the model/API rejects the schema (HTTP 400) the request
+is repeated once with the schema only described in the prompt, and the answer is parsed leniently.
+
+Free tier (Google AI Studio pricing page, read 2026-12-06): several Flash models are "Free of charge" with rate limits;
+on the free tier Google states that content is used to improve its products. Rate limits are per Google Cloud project.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+import httpx
+
+from ..config import Settings
+from . import ProviderError
+
+BASE = "https://generativelanguage.googleapis.com/v1beta"
+DEFAULT_MODEL = "gemini-3.8-flash"
+PRIVACY_NOTE = ("Gemini free tier: Google states that content sent on the free tier is used to improve its products. "
+                "Do not send private or confidential text.")
+
+_models_cache: dict[str, Any] = {"at": 0.0, "key": "", "value": None}
+
+
+def api_key(settings: Settings) -> str:
+    from .. import vault
+
+    return vault.get(settings, "GEMINI_API_KEY")
+
+
+def model(settings: Settings) -> str:
+    from .. import vault
+
+    m = (vault.get(settings, "GEMINI_MODEL") or DEFAULT_MODEL).strip()
+    return m.removeprefix("models/")
+
+
+def configured(settings: Settings) -> bool:
+    return bool(api_key(settings))
+
+
+def _headers(key: str) -> dict:
+    return {"x-goog-api-key": key, "Content-Type": "application/json"}
+
+
+def _error(r: httpx.Response) -> str:
+    try:
+        e = r.json().get("error") or {}
+        msg = str(e.get("message") or "")[:300]
+        status = str(e.get("status") or "")
+    except ValueError:
+        msg, status = r.text[:200], ""
+    if r.status_code == 400 and ("API key" in msg or "API_KEY" in msg):
+        return f"Gemini rejected the API key: {msg}"
+    if r.status_code in (401, 403):
+        return f"Gemini refused the request (HTTP {r.status_code} {status}): {msg}"
+    if r.status_code == 404:
+        return f"Gemini model not found (HTTP 404): {msg}. Pick another model on the AI Providers page."
+    if r.status_code == 429:
+        return f"Gemini free-tier rate limit or quota reached (HTTP 429): {msg}. Wait and retry."
+    return f"Gemini error HTTP {r.status_code} {status}: {msg}".strip()
+
+
+def list_models(settings: Settings, max_age: float = 600.0) -> list[str]:
+    """Model ids this key can use for generateContent (cached)."""
+    key = api_key(settings)
+    if not key:
+        raise ProviderError("No Gemini API key (GEMINI_API_KEY)")
+    now = time.time()
+    if _models_cache["value"] is not None and _models_cache["key"] == key and now - _models_cache["at"] < max_age:
+        return _models_cache["value"]
+    try:
+        r = httpx.get(f"{BASE}/models", headers=_headers(key), params={"pageSize": 200}, timeout=15)
+    except httpx.HTTPError as e:
+        raise ProviderError(f"Cannot reach the Gemini API ({e.__class__.__name__})") from e
+    if r.status_code >= 400:
+        raise ProviderError(_error(r))
+    names = [str(m.get("name", "")).removeprefix("models/") for m in r.json().get("models", [])
+             if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+    _models_cache.update(at=now, key=key, value=names)
+    return names
+
+
+def test_connection(settings: Settings) -> dict:
+    """Checks the key and the selected model with a model-list call (no text generated)."""
+    if not configured(settings):
+        return {"ok": False, "message": "Add a Gemini API key (GEMINI_API_KEY) first"}
+    try:
+        names = list_models(settings, max_age=0)
+    except ProviderError as e:
+        return {"ok": False, "message": str(e)}
+    m = model(settings)
+    flash = [n for n in names if "flash" in n and "image" not in n and "tts" not in n and "live" not in n][:12]
+    if m not in names:
+        return {"ok": False, "message": f"Key accepted, but model '{m}' is not available to this key.",
+                "models": flash}
+    return {"ok": True, "message": f"Key accepted; model '{m}' is available (model list, no text generated).",
+            "models": flash}
+
+
+def _body(prompt: str, schema: dict | None, system: str, temperature: float) -> dict:
+    gen: dict = {"temperature": temperature, "responseMimeType": "application/json"}
+    if schema is not None:
+        gen["responseJsonSchema"] = schema
+    body: dict = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": gen}
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    return body
+
+
+def _text(data: dict) -> str:
+    cands = data.get("candidates") or []
+    if not cands:
+        block = (data.get("promptFeedback") or {}).get("blockReason")
+        raise ProviderError(f"Gemini returned no answer{f' (blocked: {block})' if block else ''}. Rephrase the topic or retry.")
+    c = cands[0]
+    parts = (c.get("content") or {}).get("parts") or []
+    text = "".join(str(p.get("text", "")) for p in parts if not p.get("thought"))
+    if not text.strip():
+        raise ProviderError(f"Gemini returned an empty answer (finishReason: {c.get('finishReason', '?')}). Retry.")
+    return text
+
+
+def _parse(content: str) -> dict:
+    s = content.strip()
+    if s.startswith("```"):
+        s = s.strip("`").removeprefix("json").strip()
+    try:
+        d = json.loads(s)
+    except json.JSONDecodeError:
+        start, end = s.find("{"), s.rfind("}")
+        try:
+            d = json.loads(s[start : end + 1]) if start >= 0 and end > start else None
+        except json.JSONDecodeError:
+            d = None
+    if not isinstance(d, dict):
+        raise ProviderError("Gemini returned malformed JSON. Retry, or edit the script manually.")
+    return d
+
+
+def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "", temperature: float = 0.6) -> dict:
+    key = api_key(settings)
+    if not key:
+        raise ProviderError("No Gemini API key (GEMINI_API_KEY)")
+    m = model(settings)
+    url = f"{BASE}/models/{m}:generateContent"
+    attempts: list[dict] = [
+        _body(prompt, schema, system, temperature),
+        _body(prompt + "\n\nReply with one JSON object matching this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False),
+              None, system, temperature),
+    ]
+    last = ""
+    for i, body in enumerate(attempts):
+        try:
+            r = httpx.post(url, headers=_headers(key), json=body, timeout=settings.gemini_timeout)
+        except httpx.TimeoutException as e:
+            raise ProviderError(f"Gemini timed out after {settings.gemini_timeout} s") from e
+        except httpx.HTTPError as e:
+            raise ProviderError(f"Cannot reach the Gemini API ({e.__class__.__name__})") from e
+        if r.status_code == 400 and i == 0 and "API key" not in r.text and "API_KEY" not in r.text:
+            last = _error(r)  # schema not accepted by this model/API: retry with the schema in the prompt
+            continue
+        if r.status_code in (500, 503) and i == 0:
+            last = _error(r)
+            time.sleep(2)
+            attempts.insert(1, body)  # one retry of the same request on a transient server error
+            continue
+        if r.status_code >= 400:
+            raise ProviderError(_error(r))
+        try:
+            return _parse(_text(r.json()))
+        except ValueError as e:
+            raise ProviderError("Gemini returned a non-JSON HTTP response") from e
+    raise ProviderError(last or "Gemini request failed")

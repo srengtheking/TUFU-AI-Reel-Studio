@@ -699,7 +699,9 @@ export function StoryboardEditor({ storyboard, onChange, assets, onAssetsChanged
           {scenes.length} {t("scenes")} ·{" "}
           {storyboard.source === "ollama"
             ? "Ollama"
-            : storyboard.source === "template"
+            : storyboard.source === "gemini"
+              ? "Gemini"
+              : storyboard.source === "template"
               ? t("src_template")
               : t("src_manual")}
         </span>

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from ..config import Settings
 from ..media.captions import display_len, split_sentences
 from ..schemas import Scene, Storyboard, StoryboardRequest
-from . import ProviderError, ollama
+from . import ProviderError, llm, ollama
 from .visual import TEMPLATES
 
 # Approximate speaking speed in display clusters per second
@@ -189,7 +189,7 @@ def from_ollama(
     )
     system = "You are a concise short-form video scriptwriter. Reply with JSON only."
     constrained_note = ""
-    if lang == "km" and settings.ollama_km_constrained:
+    if lang == "km" and settings.ollama_km_constrained and llm.order(settings)[0] == "ollama":
         try:
             # Repeat penalty: without it the constrained grammar often loops ("token repeat limit reached").
             data = ollama.generate_json(
@@ -201,10 +201,12 @@ def from_ollama(
             data = ollama.generate_json(settings, prompt, STORYBOARD_SCHEMA, system=system)
     else:
         data = ollama.generate_json(settings, prompt, STORYBOARD_SCHEMA, system=system)
+    used = str(data.pop("_llm", "") or f"ollama:{settings.ollama_model}") if isinstance(data, dict) else ""
+    fallback_note = str(data.pop("_llm_note", "") or "") if isinstance(data, dict) else ""
     raw_scenes = data.get("scenes") if isinstance(data, dict) else None
     if not isinstance(raw_scenes, list) or not raw_scenes:
         raise ProviderError(
-            "Ollama response had no scenes. Retry or write the script manually."
+            f"{llm.label(used)} answered without scenes. Retry or write the script manually."
         )
     scenes: list[Scene] = []
     for i, rs in enumerate(raw_scenes[:60]):
@@ -229,14 +231,14 @@ def from_ollama(
     scenes = [s for s in scenes if s.narration]
     if not scenes:
         raise ProviderError(
-            "Ollama returned empty narration. Retry or write the script manually."
+            f"{llm.label(used)} returned empty narration. Retry or write the script manually."
         )
     _assign_visuals(scenes, asset_ids)
     _fit_durations(scenes, seconds, lang)
     title = str(data.get("title") or topic).strip()
     if len(title) > 80:
         title = title[:80].rsplit(" ", 1)[0] or title[:80]
-    warnings: list[str] = []
+    warnings: list[str] = [fallback_note] if fallback_note else []
     if lang == "km":
         from .transcribe import khmer_ratio
 
@@ -252,7 +254,7 @@ def from_ollama(
             )
         text = " ".join(s.narration for s in scenes)
         warnings.append(
-            f"AI-written Khmer from '{settings.ollama_model}' can be grammatically valid but repetitive or "
+            f"AI-written Khmer from {llm.label(used)} can be grammatically valid but repetitive or "
             "off-topic. Read and edit every scene before rendering."
         )
         if khmer_ratio(text) < 0.8:
@@ -267,7 +269,8 @@ def from_ollama(
         )
     if repetition(s.narration for s in scenes) > 0.35:
         warnings.append("The AI script repeats itself a lot; regenerate or edit the repeated scenes.")
-    return Storyboard(title=title, lang=lang, scenes=scenes, source="ollama", warnings=warnings)  # type: ignore[arg-type]
+    source = "gemini" if used.startswith("gemini") else "ollama"
+    return Storyboard(title=title, lang=lang, scenes=scenes, source=source, warnings=warnings)  # type: ignore[arg-type]
 
 
 def foreign_letters(text: str) -> str:
@@ -370,11 +373,11 @@ def from_ollama_translated(
         overlay = tr[1 + n + i] if sc.overlay_text else ""
         scenes.append(sc.model_copy(update={"narration": tr[1 + i], "overlay_text": overlay[:200]}))
     _fit_durations(scenes, seconds, lang)
-    sb = Storyboard(title=(tr[0] or topic)[:80], lang=lang, scenes=scenes, source="ollama")  # type: ignore[arg-type]
+    sb = Storyboard(title=(tr[0] or topic)[:80], lang=lang, scenes=scenes, source=en.source)  # type: ignore[arg-type]
     from .transcribe import khmer_ratio
 
     warnings = [
-        f"Khmer translated by '{settings.ollama_model}' from an English draft (English: \"{en.title}\"). "
+        f"Khmer translated by {'Gemini' if en.source == 'gemini' else repr(settings.ollama_model)} from an English draft (English: \"{en.title}\"). "
         "Machine translation can be awkward; read and edit every scene before rendering."
     ]
     if khmer_ratio(" ".join(s.narration for s in scenes)) < 0.8:

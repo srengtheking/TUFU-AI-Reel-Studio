@@ -106,21 +106,22 @@ def suggest(settings: Settings, category: str, lang: str = "en", *, custom: list
     note = ""
     if use_llm:
         try:
-            out = fresh(_llm(settings, category, lang, n * 2, sorted(seen)[:40]))
+            raw, who = _llm(settings, category, lang, n * 2, sorted(seen)[:40])
+            out = fresh(raw)
             if out:
-                return {"topics": out[:n], "source": "ollama",
+                return {"topics": out[:n], "source": who,
                         "note": "AI suggestions: check the facts in the generated script before approving the post."}
-            note = "Ollama only suggested topics that were already used; using the offline list."
+            note = "The AI only suggested topics that were already used; using the offline list."
         except ProviderError as e:
-            note = f"Ollama unavailable ({e}); using the offline list."
+            note = f"Text AI unavailable ({e}); using the offline list."
     out = fresh(OFFLINE.get(category, {}).get(lang, []))
     if not out:
         note = (note + " " if note else "") + "All offline topics in this category were used; add your own topics."
     return {"topics": out[:n], "source": "offline list", "note": note.strip()}
 
 
-def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str]) -> list[str]:
-    from .providers import ollama
+def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str]) -> tuple[list[str], str]:
+    from .providers import llm, ollama
 
     cat = CATEGORIES.get(category, (category, category))[0]
     language = "Khmer (km-KH, Khmer script)" if lang == "km" else "English"
@@ -129,7 +130,7 @@ def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str])
               f"or dates. Write each topic in {language}, at most 12 words. Avoid these already-used topics: {'; '.join(avoid)}")
     schema = {"type": "object", "properties": {"topics": {"type": "array", "items": {"type": "string"}}}, "required": ["topics"]}
     d = ollama.generate_json(settings, prompt, schema, temperature=0.8)
-    return [str(t).strip()[:200] for t in d.get("topics", []) if str(t).strip()]
+    return [str(t).strip()[:200] for t in d.get("topics", []) if str(t).strip()], llm.label(str(d.get("_llm", "ollama")))
 
 
 # ------------------------------------------------------------------ post metadata
@@ -144,10 +145,10 @@ def _tags(words: list[str], lang: str, extra: list[str]) -> str:
 
 
 def metadata(settings: Settings, topic: str, script: str, lang: str = "en", use_llm: bool = True) -> dict:
-    """Title, description and hashtags for a post. Uses Ollama when available, else a simple template."""
+    """Title, description and hashtags for a post. Uses the text AI (Gemini / Ollama) when available, else a template."""
     if use_llm:
         try:
-            from .providers import ollama
+            from .providers import llm, ollama
 
             language = "Khmer (Khmer script)" if lang == "km" else "English"
             schema = {"type": "object", "properties": {"title": {"type": "string"}, "description": {"type": "string"},
@@ -160,7 +161,7 @@ def metadata(settings: Settings, topic: str, script: str, lang: str = "en", use_
             tags = " ".join("#" + re.sub(r"[^\wក-៿]", "", str(h).lstrip("#")) for h in d.get("hashtags", [])[:8]
                             if str(h).strip("# "))
             return {"title": str(d.get("title", topic))[:100], "description": str(d.get("description", ""))[:2000],
-                    "hashtags": tags, "source": "ollama"}
+                    "hashtags": tags, "source": llm.label(str(d.get("_llm", "ollama")))}
         except ProviderError:
             pass
     first = re.split(r"(?<=[.!?។])\s*", script.strip(), maxsplit=1)[0] if script else ""

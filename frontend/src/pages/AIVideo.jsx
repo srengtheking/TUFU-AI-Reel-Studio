@@ -384,6 +384,59 @@ export function KeyField({ name, info, label, onSaved, publicValue }) {
 }
 
 /** AI Providers: status, cost class, quota/usage, enable/disable, test connection and key entry. */
+function TextAICard({ keys, onSaved }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [st, setSt] = useState(null);
+  const [test, setTest] = useState(null);
+  const load = useCallback(() => api("/api/text-ai").then(setSt).catch(() => {}), []);
+  useEffect(() => {
+    load();
+  }, [load, keys]);
+  const setMode = async (v) => {
+    try {
+      await api("/api/settings/keys", { method: "PUT", json: { name: "TEXT_PROVIDER", value: v } });
+      onSaved && onSaved();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  };
+  const runTest = async () => {
+    setTest({ busy: true });
+    try {
+      setTest(await api("/api/text-ai/test", { method: "POST" }));
+    } catch (e) {
+      setTest({ ok: false, message: e.message });
+    }
+  };
+  const mode = st?.mode || "auto";
+  return (
+    <section className="card">
+      <header className="row between">
+        <h2>{t("text_ai")}</h2>
+        {st && <span className={st.available ? "ok-text" : "danger-text"}>{st.available ? st.chain.join(" → ") : st.reason}</span>}
+      </header>
+      <p className="muted">{t("text_ai_d")}</p>
+      <Field label={t("text_ai_mode")} hint={keys.TEXT_PROVIDER?.source === "env" ? t("key_from_env") : ""}>
+        <Select value={mode} onChange={setMode} aria-label={t("text_ai_mode")}
+          options={[{ value: "auto", label: t("text_ai_auto") }, { value: "gemini", label: t("text_ai_gemini") }, { value: "ollama", label: t("text_ai_ollama") }]} />
+      </Field>
+      <KeyField name="GEMINI_API_KEY" label={t("gemini_key")} info={keys.GEMINI_API_KEY} onSaved={onSaved} />
+      <KeyField name="GEMINI_MODEL" label={`${t("model")} (${st?.gemini?.model || "gemini-3.8-flash"})`} info={keys.GEMINI_MODEL}
+        onSaved={onSaved} publicValue />
+      <p className="muted small">{t("gemini_privacy")}</p>
+      <div className="row gap wrap">
+        <button className="ghost" onClick={runTest} disabled={test?.busy}>
+          {test?.busy ? <Spinner /> : null} {t("test_connection")}
+        </button>
+        <a className="button ghost" href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer noopener">{t("get_gemini_key")}</a>
+        {test && !test.busy && <span className={test.ok ? "ok-text" : "danger-text"}>{test.message}</span>}
+      </div>
+      {test?.models?.length ? <p className="muted small">{t("models_for_key")}: {test.models.join(", ")}</p> : null}
+    </section>
+  );
+}
+
 export function AIProviders() {
   const { t } = useI18n();
   const toast = useToast();
@@ -423,6 +476,7 @@ export function AIProviders() {
         </h1>
         <p className="muted">{t("providers_d")}</p>
       </header>
+      <TextAICard keys={keys} onSaved={loadKeys} />
       <ErrorBox error={error} />
       {!data ? (
         <Spinner />

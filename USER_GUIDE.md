@@ -16,6 +16,11 @@ Open http://localhost:8090 (after `docker compose up -d`). Switch English/ខ្
 - **Video Editor**: storyboard, scene order, timing, captions, music, brand.
 
 ## Providers and keys
+**Text AI** (top of AI Providers): paste a free Gemini API key from Google AI Studio → *Save* → *Test connection*.
+Scripts, topic ideas, titles and hashtags are then written by Gemini first; local Ollama is used when Gemini fails
+or when you choose *Ollama only*. The storyboard shows which AI wrote it. Gemini's free tier lets Google use the text
+you send to improve its products, so do not put private information in topics.
+
 **AI Providers** shows each AI video provider, its cost class (Free / Free trial / Paid / Unknown), today's usage,
 last success/error, an enable switch, *Test connection* (no generation) and a key field. Keys are encrypted and
 cannot be read back. **Settings** holds the publishing app credentials and shows the current `.env` flags.

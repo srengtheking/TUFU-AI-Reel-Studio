@@ -12,7 +12,7 @@ import json
 from . import music, presets
 from .context import JobContext
 from .media.render import render_story
-from .providers import ProviderError, ollama, script
+from .providers import ProviderError, llm, script
 from .schemas import AutoReelRequest, StoryboardRequest, StoryRenderRequest
 from .visuals import auto_visuals
 
@@ -27,16 +27,11 @@ def run(ctx: JobContext, req: AutoReelRequest) -> tuple[list[str], dict]:
     if req.script.strip():
         provider = "manual"
     elif provider == "auto":
-        st = ollama.status(s)
-        provider = (
-            "ollama"
-            if st.get("reachable") and st.get("model_available")
-            else "template"
-        )
+        st = llm.status(s)
+        provider = "ollama" if st["available"] else "template"  # "ollama" = AI script via the text AI router
         if provider == "template":
-            notes.append(
-                f"Ollama not available ({st.get('reason') or 'model not installed'}); used the offline template script"
-            )
+            why = st["reason"] if st["gemini"]["configured"] else f"Ollama not available: {st['ollama']['reason']}; no Gemini API key"
+            notes.append(f"No text AI available ({why}); used the offline template script")
     sreq = StoryboardRequest(
         topic=req.script if provider == "manual" else req.topic,
         lang=req.lang,

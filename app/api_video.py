@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, HTTPException
 
 from . import vault, videogen
 from .config import get_settings
-from .providers import ProviderError
+from .providers import ProviderError, gemini, llm
 from .repository import AssetRepo, JobRepo
 from .schemas import AIVideoRequest, KeySetting
 from .videogen.base import CAMERA, STYLES, VideoRequest
@@ -128,6 +130,12 @@ def settings_set_key(body: KeySetting) -> dict:
     value = body.value.strip()
     if not value or any(ch in value for ch in "\r\n\t"):
         raise HTTPException(400, "Invalid value")
+    if body.name == "TEXT_PROVIDER":
+        value = value.lower()
+        if value not in llm.MODES:
+            raise HTTPException(400, "TEXT_PROVIDER must be auto, gemini or ollama")
+    if body.name == "GEMINI_MODEL" and not re.fullmatch(r"(models/)?[a-z0-9][a-z0-9.\-]{1,80}", value):
+        raise HTTPException(400, "Invalid Gemini model id")
     try:
         vault.set_value(s, body.name, value, secret=body.name not in vault.PUBLIC_VALUES)
     except ProviderError as e:
@@ -146,3 +154,15 @@ def settings_delete_key(name: str) -> dict:
         raise HTTPException(404, "Unknown setting")
     vault.delete_value(s, name)
     return {"name": name, "configured": bool(vault.source(s, name)), "source": vault.source(s, name)}
+
+
+# ------------------------------------------------------------------ text AI (scripts, topics, post text)
+@router.get("/api/text-ai")
+def text_ai_status() -> dict:
+    return llm.status(get_settings())
+
+
+@router.post("/api/text-ai/test")
+def text_ai_test() -> dict:
+    """Checks the Gemini key and model with a model-list call (no text generated, nothing billed)."""
+    return gemini.test_connection(get_settings())

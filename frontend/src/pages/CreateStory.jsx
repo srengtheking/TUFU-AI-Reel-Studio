@@ -132,7 +132,7 @@ export default function CreateStory({ mode, initial }) {
     }
   }
 
-  const ollamaReady = caps?.ollama?.reachable && caps?.ollama?.model_available;
+  const ollamaReady = caps?.text_ai ? caps.text_ai.available : caps?.ollama?.reachable && caps?.ollama?.model_available;
   const canBuild =
     mode === "image" ? images.length > 0 : topic.trim().length > 0;
   const steps = [
@@ -207,9 +207,8 @@ export default function CreateStory({ mode, initial }) {
           </div>
           {provider === "ollama" && caps && !ollamaReady && (
             <p className="warn">
-              {caps.ollama.reachable
-                ? `${t("pull_model")} ${caps.ollama.model}`
-                : `Ollama: ${t("unavailable")} (${caps.ollama.url})`}
+              {caps.text_ai?.reason ? `${caps.text_ai.reason}. ` : ""}
+              {t("text_ai_hint")}
             </p>
           )}
           <Field

@@ -19,7 +19,7 @@ from . import music, presets
 from .config import VERSION, get_settings
 from .media import captions as cap
 from .media import ffmpeg
-from .providers import ProviderError, aiimage, ollama, script, stock, transcribe, tts, voxcpm
+from .providers import ProviderError, aiimage, llm, ollama, script, stock, transcribe, tts, voxcpm
 from .providers.visual import TEMPLATE_INFO
 from .repository import AssetRepo, JobRepo, VoicePresetRepo
 from .schemas import (
@@ -165,6 +165,7 @@ def capabilities() -> dict:
             },
         },
         "ollama": ollama.status(s),
+        "text_ai": llm.status(s),
         "transcription": transcribe.status(s),
         "templates": [{"id": k, "label": v} for k, v in TEMPLATE_INFO.items()],
         "transitions": [*[t for t in get_args(Transition) if t != "cut"], "cut"],

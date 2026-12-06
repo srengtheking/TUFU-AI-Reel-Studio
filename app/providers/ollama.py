@@ -49,6 +49,21 @@ def generate_json(
     temperature: float = 0.6,
     extra_options: dict | None = None,
 ) -> dict:
+    """Text AI entry point used across the app: routed by TEXT_PROVIDER (Gemini first when a key is saved,
+    then local Ollama). See providers/llm.py. The result's ``_llm`` names the provider that answered."""
+    from . import llm
+
+    return llm.generate_json(settings, prompt, schema, system=system, temperature=temperature, extra_options=extra_options)
+
+
+def chat_json(
+    settings: Settings,
+    prompt: str,
+    schema: dict,
+    system: str = "",
+    temperature: float = 0.6,
+    extra_options: dict | None = None,
+) -> dict:
     st = status(settings, max_age=0)
     if not st["reachable"]:
         raise ProviderError(

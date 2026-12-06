@@ -55,7 +55,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("OLLAMA_KM_CONSTRAINED", "true")
     for k in ("PEXELS_API_KEY", "PIXABAY_API_KEY", "COMFYUI_URL", "COMFYUI_WORKFLOW", "COMFYUI_CHECKPOINT"):
         monkeypatch.setenv(k, "")  # no online providers unless a test mocks them
-    for k in ("BIGMODEL_API_KEY", "AGNES_API_KEY", "COMFYUI_VIDEO_WORKFLOW", "TOKEN_ENCRYPTION_KEY", "META_APP_ID",
+    for k in ("BIGMODEL_API_KEY", "AGNES_API_KEY", "COMFYUI_VIDEO_WORKFLOW", "TOKEN_ENCRYPTION_KEY", "META_APP_ID", "GEMINI_API_KEY", "GEMINI_MODEL", "TEXT_PROVIDER",
               "META_APP_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"):
         monkeypatch.setenv(k, "")  # AI video / publishing credentials: only what a test sets
     for k in ("FREE_ONLY", "VIDEO_PROVIDER", "DAILY_AI_BUDGET_USD", "VIDEO_DAILY_LIMIT", "COMFYUI_VIDEO_COST",

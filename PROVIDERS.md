@@ -39,7 +39,21 @@ Each generation stores provider, model, prompt, settings, source asset, remote t
 recorded cost, licence note and the resulting media-library asset (`video_generations` table,
 `GET /api/video/generations`).
 
+## Text AI: scripts, topics, titles, hashtags
+| Provider | Cost | Notes |
+|---|---|---|
+| **Google Gemini API** (`GEMINI_API_KEY`, default model `gemini-3.8-flash`) | Free tier with rate limits | Google AI Studio pricing page (read 2026-12-06) lists `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` and `gemini-4-hydrogen` as "Free of charge" on the free tier. On the free tier Google states content is **used to improve its products** — do not send private text. Rate limits are per Google Cloud project and not published per model on the docs page. Key: https://aistudio.google.com/apikey |
+| **Ollama** (local) | Free, offline | Fallback; `qwen2.5:3b` / `gemma3:4b` for Khmer. |
+
+`TEXT_PROVIDER` (`.env` or AI Providers page): `auto` (default: Gemini when a key is saved, Ollama if Gemini fails or
+no key), `gemini` (Gemini only, errors shown), `ollama` (nothing sent to Google). Every script, topic list and post
+text is labelled with the provider and model that actually wrote it; a Gemini → Ollama fallback adds a note.
+Implementation: `generateContent` with the key in the `x-goog-api-key` header, `responseMimeType: application/json`
++ `responseJsonSchema`; if the schema is rejected (HTTP 400) the request is repeated once with the schema in the prompt.
+Status: mock-tested; **live generation not yet tested** (no Gemini key saved yet). *Test connection* only lists models.
+Veo (Gemini API video) is paid-only (no free tier) and is not integrated.
+
 ## Other providers (unchanged)
-Script: Ollama (local). Voice: Edge TTS (online, unofficial), VoxCPM2 (local, optional), uploads. Images:
+Script: Gemini (above) or Ollama (local). Voice: Edge TTS (online, unofficial), VoxCPM2 (local, optional), uploads. Images:
 Openverse, Wikimedia Commons, Pexels, Pixabay, local LCM Dreamshaper (optional), ComfyUI. Transcription:
 faster-whisper (optional). See README for details.

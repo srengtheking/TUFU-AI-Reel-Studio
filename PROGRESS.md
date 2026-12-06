@@ -417,9 +417,40 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
   Khmer captions shaped correctly.
 - Docker UI (`/#/providers`) loads, no console errors; served bundle contains the new pages.
 
+## 2026-12-06 (later): first live AI video attempts, busy-retry, Gemini text AI
+### First live AI video attempts (Agnes, user's key)
+- BigModel sign-up is not possible from Cambodia (no Cambodian phone option) → user created an **Agnes** API key
+  (personal "API Keys", not Enterprise) and saved it on the AI Providers page.
+- `POST /api/video/providers/agnes/test` → ok ("API key accepted, model list HTTP 200"); estimate → `free_trial`, $0.00.
+- `POST /api/video/generate` (agnes, 5 s, 9:16): **Agnes answered HTTP 503 `video_queue_full`** on every submit.
+  First job failed immediately (bug: busy treated as fatal). Fixed (commit d6926e3): HTTP 429/503 at submit →
+  `ProviderBusy`, resubmit with backoff 20/40/60/120 s for up to 15 min, progress shows the reason, cancellable, one
+  daily-limit reservation. Second job (Docker, fixed image) retried ~10× over 15 min, still queue full → failed with
+  "Agnes AI Video stayed busy for 15 min". A background loop retries every 30 min (max 4). **No real AI clip yet.**
+- VoxCPM2 "not reachable" report: the optional `voxcpm` container had shut down cleanly (not OOM) and is not started
+  by `docker compose up -d` without `--profile voxcpm`; restarted, `/health` 200 from the studio container.
+
+### Gemini text AI (user choice: Gemini first for scripts and text)
+- New `app/providers/gemini.py` (generateContent, key in header, JSON schema + prompt-schema retry, clear 400/403/404/
+  429 errors, blocked/empty answers) and `app/providers/llm.py` router (`TEXT_PROVIDER` auto|gemini|ollama).
+  `ollama.generate_json` now routes through the router, so every existing caller (scripts, Khmer cleanup/translation,
+  topics, post metadata, keyword/highlight helpers) uses Gemini first when a key is saved; pure Ollama is `chat_json`.
+- Scripts are labelled `source=gemini|ollama`, topics/metadata `source="Gemini (model)"`; a fallback adds a note.
+  Khmer constrained decoding (an Ollama grammar trick) is skipped when Gemini answers.
+- Keys: `GEMINI_API_KEY` (encrypted, write-only), `GEMINI_MODEL`, `TEXT_PROVIDER` (validated) on the AI Providers
+  page; `GET /api/text-ai`, `POST /api/text-ai/test` (model list only); capabilities include `text_ai`.
+- UI: "Text AI" card on AI Providers (mode, key, model, test, privacy note, link to AI Studio), Manage status row,
+  script-source labels, EN/KM strings.
+- Tests: `tests/test_llm.py` 9 passed (mock); `pytest -q` excluding test_visuals: 135 passed; test_visuals: 2 failed
+  (the known Codex stock-matching expectations; unchanged), `ruff check app tests` clean, `npm.cmd run build` ok.
+- Live (Docker rebuilt): `/api/text-ai` → mode auto, chain `ollama:qwen2.5:3b` (no Gemini key yet); AI Providers
+  page shows the Text AI card, no console errors. **Gemini generation not live-tested yet** (needs the user's key).
+
 ## Next action
-1. Add a free BigModel key (AI Providers page) and run a real 5 s CogVideoX-Flash text-to-video and image-to-video
-   test; record time, output size/duration, watermark and any rate limit.
+1. Save a Gemini API key (AI Providers → Text AI) → Test connection → generate a 30 s Khmer and an English one-click
+   reel; check the script is labelled Gemini and the Khmer reads well.
+2. Agnes: check the background retry result; if the queue stays full, retry at another time of day. BigModel needs a
+   phone number from a supported country.
 2. Create a Google OAuth client and do the first real YouTube upload as **private**; then Facebook (draft) and
    TikTok (SELF_ONLY / inbox) once their apps are set up with HTTPS redirect URIs.
 3. Let the Codex stock-relevance task finish and fix/accept the two `tests/test_visuals.py` expectations.

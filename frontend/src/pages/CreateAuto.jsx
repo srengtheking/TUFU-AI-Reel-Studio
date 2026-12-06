@@ -64,7 +64,7 @@ export default function CreateAuto() {
       : ["pexels", "pixabay", "openverse", "wikimedia"].includes(s)
         ? !!stock[s]?.enabled
         : true;
-  const ollamaReady = caps?.ollama?.reachable && caps?.ollama?.model_available;
+  const ollamaReady = caps?.text_ai ? caps.text_ai.available : caps?.ollama?.reachable && caps?.ollama?.model_available;
 
   async function generate() {
     setBusy(true);

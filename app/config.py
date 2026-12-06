@@ -108,6 +108,11 @@ class Settings:
     video_daily_limit: int = 20  # AI video generations per provider per day (protects free quotas)
     bigmodel_api_key: str = ""  # Zhipu BigModel (open.bigmodel.cn): CogVideoX-Flash, free model
     agnes_api_key: str = ""  # Agnes AI (apihub.agnes-ai.com): agnes-video-2.5-flash, $0 trial price
+    # Text AI (scripts, topics, post text): auto = Gemini when a key is saved, else Ollama
+    text_provider: str = "auto"  # auto | gemini | ollama
+    gemini_api_key: str = ""
+    gemini_model: str = ""  # empty = providers/gemini.py DEFAULT_MODEL
+    gemini_timeout: int = 120
     comfyui_video_workflow: str = ""  # API-format ComfyUI video workflow JSON (external server)
     comfyui_video_cost: str = "unknown"  # free | paid | unknown; only "free" is used under FREE_ONLY
     # Social publishing (official APIs, user's own developer apps). Off unless configured.
@@ -222,6 +227,10 @@ def get_settings() -> Settings:
         video_daily_limit=max(0, _int("VIDEO_DAILY_LIMIT", 20)),
         bigmodel_api_key=os.getenv("BIGMODEL_API_KEY", "").strip(),
         agnes_api_key=os.getenv("AGNES_API_KEY", "").strip(),
+        text_provider=os.getenv("TEXT_PROVIDER", "").strip().lower(),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "").strip(),
+        gemini_timeout=_int("GEMINI_TIMEOUT", 120),
         comfyui_video_workflow=os.getenv("COMFYUI_VIDEO_WORKFLOW", "").strip(),
         comfyui_video_cost=os.getenv("COMFYUI_VIDEO_COST", "unknown").strip().lower(),
         public_base_url=os.getenv("PUBLIC_BASE_URL", "http://localhost:8090").strip().rstrip("/"),
