@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Path, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .api import job_out
-from .assistant import chat, common, cover, growth, hook, metadata, paid, review, trends
+from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, trends
 from .config import get_settings
 from .db import session
 from .providers import ProviderError
@@ -350,6 +350,76 @@ class TrendIdeasIn(BaseModel):
 def trends_ideas(b: TrendIdeasIn) -> dict:
     try:
         return trends.ideas(get_settings(), [t[:200] for t in b.titles], [k[:60] for k in b.keywords], b.lang, b.use_llm)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+# ------------------------------------------------------------------ comment reply assistant (never posts on its own)
+CID = r"^[\w.-]{6,120}$"
+
+
+@router.get("/api/comments/status")
+def comments_status() -> dict:
+    return comments.status(get_settings())
+
+
+@router.get("/api/comments")
+def comments_list(status: str = Query(default="", pattern=r"^(new|drafted|replied|ignored)?$"),
+                  kind: str = Query(default="", pattern=r"^(question|complaint|praise|spam|other)?$")) -> list[dict]:
+    return comments.list_comments(get_settings(), status, kind)
+
+
+@router.post("/api/comments/fetch")
+def comments_fetch() -> dict:
+    return comments.fetch(get_settings(), force=True)
+
+
+class DraftIn(BaseModel):
+    lang: str | None = Field(default=None, pattern=r"^(en|km)$")
+    use_llm: bool = True
+
+
+@router.post("/api/comments/{cid}/draft")
+def comments_draft(b: DraftIn, cid: str = Path(pattern=CID)) -> dict:
+    try:
+        return comments.draft(get_settings(), cid, b.lang, b.use_llm)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+class DraftTextIn(BaseModel):
+    text: str = Field(max_length=1000)
+
+
+@router.put("/api/comments/{cid}/draft")
+def comments_set_draft(b: DraftTextIn, cid: str = Path(pattern=CID)) -> dict:
+    try:
+        return comments.set_draft(get_settings(), cid, b.text)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+class IgnoreIn(BaseModel):
+    ignored: bool = True
+
+
+@router.post("/api/comments/{cid}/ignore")
+def comments_ignore(b: IgnoreIn, cid: str = Path(pattern=CID)) -> dict:
+    try:
+        return comments.set_ignored(get_settings(), cid, b.ignored)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+class ReplyIn(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    confirm: bool = False  # the UI sends true only from the per-comment Post button after the user confirms
+
+
+@router.post("/api/comments/{cid}/reply")
+def comments_reply(b: ReplyIn, cid: str = Path(pattern=CID)) -> dict:
+    try:
+        return comments.reply(get_settings(), cid, b.text, confirm=b.confirm)
     except ProviderError as e:
         raise _err(e) from e
 

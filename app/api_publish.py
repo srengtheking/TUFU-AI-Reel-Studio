@@ -54,11 +54,16 @@ def platforms() -> list[dict]:
 
 
 @router.post("/api/publish/oauth/{name}/start")
-def oauth_start(name: str) -> dict:
+def oauth_start(name: str, comments: bool = Query(default=False)) -> dict:
+    """``comments=true`` (YouTube only) also asks for the comment permission used by the reply assistant."""
     s = get_settings()
     if name not in PLATFORMS:
         raise HTTPException(404, "Unknown platform")
     p = platform(s, name)
+    if comments and name == "youtube":
+        from .assistant.comments import FORCE_SSL
+
+        p.scopes = [*p.scopes, FORCE_SSL]
     ok, why = p.configured()
     if not ok:
         raise HTTPException(409, why)

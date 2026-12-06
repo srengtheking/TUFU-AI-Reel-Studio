@@ -142,6 +142,9 @@ class Settings:
     trends_region: str = "KH"
     trends_daily_units: int = 1000  # Trend Finder share of the 10,000-unit YouTube Data API daily quota (uploads use it too)
     trends_cache_hours: int = 6
+    comments_refresh_hours: int = 6  # fetch new comments on your published YouTube videos (0 = only on click)
+    comments_daily_units: int = 500  # comment reader/replies share of the YouTube API quota (read 1, reply 50 units)
+    comment_replies_per_hour: int = 20  # hard cap on approved replies, to never look like spam
     meta_app_id: str = ""
     meta_app_secret: str = ""
     meta_redirect_uri: str = ""
@@ -277,6 +280,9 @@ def get_settings() -> Settings:
         trends_region=(os.getenv("TRENDS_REGION", "KH").strip().upper() or "KH")[:2],
         trends_daily_units=max(0, min(10000, _int("TRENDS_DAILY_UNITS", 1000))),
         trends_cache_hours=max(0, min(72, _int("TRENDS_CACHE_HOURS", 6))),
+        comments_refresh_hours=max(0, min(168, _int("COMMENTS_REFRESH_HOURS", 6))),
+        comments_daily_units=max(0, min(10000, _int("COMMENTS_DAILY_UNITS", 500))),
+        comment_replies_per_hour=max(1, min(60, _int("COMMENT_REPLIES_PER_HOUR", 20))),
         meta_app_id=os.getenv("META_APP_ID", "").strip(),
         meta_app_secret=os.getenv("META_APP_SECRET", "").strip(),
         meta_redirect_uri=os.getenv("META_REDIRECT_URI", "").strip(),

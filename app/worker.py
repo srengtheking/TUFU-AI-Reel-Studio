@@ -282,6 +282,12 @@ class Worker:
             report.tick(self.s)
         except Exception:  # noqa: BLE001
             log.exception("analytics/report tick failed")
+        try:
+            from .assistant import comments
+
+            comments.tick(self.s)  # reads new comments only; never posts
+        except Exception:  # noqa: BLE001
+            log.exception("comments tick failed")
 
     def _background_loop(self, every: float = 10.0) -> None:
         while not self.stop.wait(every):

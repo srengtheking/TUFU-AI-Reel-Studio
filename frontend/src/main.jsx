@@ -1,4 +1,4 @@
-import { FiActivity, FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiChevronDown, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
+import { FiActivity, FiMessageCircle, FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiChevronDown, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,6 +22,7 @@ import AIVideo, { AIProviders } from "./pages/AIVideo.jsx";
 import AIImage from "./pages/AIImage.jsx";
 import Movie from "./pages/Movie.jsx";
 import Trends from "./pages/Trends.jsx";
+import Comments from "./pages/Comments.jsx";
 import { Analytics, AutoPublisher, PublishForm, PublishHistory, Settings, SocialAccounts } from "./pages/Publisher.jsx";
 import ContentCalendar from "./pages/Schedule.jsx";
 import Assistant, { AssistantPanel } from "./pages/Assistant.jsx";
@@ -95,6 +96,7 @@ const NAV_GROUPS = [
     ["publisher", "nav_publisher", FiShare2],
     ["accounts", "nav_accounts", FiUsers],
     ["calendar", "nav_content_calendar", FiCalendar],
+    ["comments", "nav_comments", FiMessageCircle],
     ["history", "nav_history", FiClock],
   ]],
   ["grp_grow", FiTrendingUp, [
@@ -220,6 +222,9 @@ function Shell() {
       break;
     case "translator":
       page = <Assistant key="translator" tab="translate-only" />;
+      break;
+    case "comments":
+      page = <Comments />;
       break;
     case "trends":
       page = <Trends />;

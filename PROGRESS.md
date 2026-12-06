@@ -781,6 +781,31 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
   (Gemini is first in the chain and did not answer in time; not investigated); "Make this reel" prefilled the topic.
 - Not verified: API-key auth path live (no key saved); other regions/categories beyond KH "All".
 
+### Comment reply assistant (2026-12-06)
+- New `app/assistant/comments.py`, page `frontend/src/pages/Comments.jsx` (nav: Assistant & publishing → Comment
+  replies), migration v11 (`comments`, `comment_fetch`), settings `COMMENTS_REFRESH_HOURS=6`,
+  `COMMENTS_DAILY_UNITS=500`, `COMMENT_REPLIES_PER_HOUR=20`. Quota ledger shared with the Trend Finder
+  (`trends.spend`, separate budget per feature).
+- Reads top-level comments of your published YouTube videos (last 60 days) with `commentThreads.list`
+  (1 unit/video), skips your own comments, marks threads you already answered, never overwrites drafts.
+  Rule-based type (question / complaint / praise / possible spam / other, English + Khmer words) and language.
+- Drafts: text AI with the comment quoted as untrusted data (≤ 2 sentences, no links/hashtags/promises; links
+  stripped) or labelled en/km templates; spam cannot be drafted or answered.
+- Posting: only from the per-comment Post button with a confirm dialog (`confirm=true`), needs `youtube.force-ssl`,
+  50 units, no links, hourly cap, never automatic or bulk. The worker only reads.
+- **Live finding:** Google returns 403 "insufficient authentication scopes" for `commentThreads.list` with
+  `youtube.readonly`; reading comments via the account also needs `youtube.force-ssl`. So "Allow comment access"
+  (`POST /api/publish/oauth/youtube/start?comments=true`, adds force-ssl; URL checked) is needed to read and
+  reply; an API key can read public videos only. Without either, no request is sent and no quota is used.
+- Evidence: `tests/test_comments.py` 8 tests (classification, fetch/skip own/answered/no overwrite, AI + template
+  drafts with link stripping and spam block, reply confirm/permission/links/spam/already/cap/quota, ignore/restore,
+  comments disabled, budget + read-only tick, read needs scope or key, OAuth scope). Full suite 339 passed,
+  2 deselected (before the scope change; comments tests re-run after: 8 passed); ruff clean; frontend built.
+  Docker: 2 live 403s (2 units) found the scope rule; after the fix the page shows "Comment access is off" with
+  no API call; no console errors.
+- Not verified live: reading real comments and posting a reply (needs the user to grant comment access, and the
+  only published video is a private test video, probably without comments).
+
 ## Next action
 0. Long Video to Reels from links: done and live-verified (direct link, Khmer, 30 min, restart). Optional next:
    test a Drive public file and your own YouTube upload when available, and check clip choice on a real talk video.

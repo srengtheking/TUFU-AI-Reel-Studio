@@ -49,23 +49,28 @@ def _pacific_day(now: float | None = None) -> str:
     return datetime.fromtimestamp(now or time.time(), ZoneInfo("America/Los_Angeles")).date().isoformat()
 
 
-def quota(settings: Settings) -> dict:
+def quota(settings: Settings, api: str = "youtube_trends", limit: int | None = None) -> dict:
+    limit = settings.trends_daily_units if limit is None else limit
     with session(settings) as c:
-        r = c.execute("SELECT units FROM api_quota WHERE day=? AND api='youtube_trends'", (_pacific_day(),)).fetchone()
+        r = c.execute("SELECT units FROM api_quota WHERE day=? AND api=?", (_pacific_day(), api)).fetchone()
     used = r["units"] if r else 0
-    return {"used": used, "limit": settings.trends_daily_units, "left": max(0, settings.trends_daily_units - used),
-            "resets": "midnight Pacific Time (Google's quota day)"}
+    return {"used": used, "limit": limit, "left": max(0, limit - used), "resets": "midnight Pacific Time (Google's quota day)"}
+
+
+def spend(settings: Settings, units: int, *, api: str, limit: int, label: str, env: str, err: type[ProviderError]) -> None:
+    """Check and book YouTube quota units for one feature's daily budget (before the request is sent)."""
+    q = quota(settings, api, limit)
+    if q["used"] + units > q["limit"]:
+        raise err(f"{label} quota budget reached ({q['used']}/{q['limit']} units today, this needs {units}). "
+                  f"It resets at midnight Pacific Time; raise {env} if your uploads leave room.")
+    with session(settings) as c:
+        c.execute("INSERT INTO api_quota (day, api, units) VALUES (?, ?, ?) ON CONFLICT(day, api) "
+                  "DO UPDATE SET units=units+excluded.units", (_pacific_day(), api, units))
 
 
 def _spend(settings: Settings, units: int) -> None:
-    q = quota(settings)
-    if q["used"] + units > q["limit"]:
-        raise TrendError(f"Trend Finder quota budget reached ({q['used']}/{q['limit']} units today, this needs {units}). "
-                         "It resets at midnight Pacific Time; raise TRENDS_DAILY_UNITS if your uploads leave room. "
-                         "Cached results are still shown.")
-    with session(settings) as c:
-        c.execute("INSERT INTO api_quota (day, api, units) VALUES (?, 'youtube_trends', ?) ON CONFLICT(day, api) "
-                  "DO UPDATE SET units=units+excluded.units", (_pacific_day(), units))
+    spend(settings, units, api="youtube_trends", limit=settings.trends_daily_units, label="Trend Finder",
+          env="TRENDS_DAILY_UNITS", err=TrendError)
 
 
 def auth_info(settings: Settings) -> dict:

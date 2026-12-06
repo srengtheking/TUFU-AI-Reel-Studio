@@ -317,6 +317,37 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (day, api)
     );
     """,
+    # v11: comment reply assistant (comments of your own published videos; replies only after approval)
+    """
+    CREATE TABLE IF NOT EXISTS comments (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        publish_job_id TEXT NOT NULL,
+        video_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL DEFAULT '',
+        like_count INTEGER,
+        reply_count INTEGER,
+        published_at REAL,
+        fetched_at REAL NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'other',
+        lang TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'new',
+        draft TEXT NOT NULL DEFAULT '',
+        draft_basis TEXT NOT NULL DEFAULT '',
+        reply_id TEXT NOT NULL DEFAULT '',
+        reply_text TEXT NOT NULL DEFAULT '',
+        replied_at REAL,
+        error TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(status, published_at);
+    CREATE TABLE IF NOT EXISTS comment_fetch (
+        publish_job_id TEXT PRIMARY KEY,
+        last_fetch REAL NOT NULL,
+        last_error TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 
