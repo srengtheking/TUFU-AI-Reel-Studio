@@ -27,24 +27,32 @@ Your videos, settings and accounts stay in the `data/` folder. Back up `data/` *
 
 ## 2. The menu (in order)
 
-| Menu | What it is for |
-|---|---|
-| Dashboard | Recent jobs, quick buttons, system status |
-| Long Video to Shorts | Cut a long video (file or link) into reels |
-| AI Video Translator | New version of a video in another language (subtitles + voice) |
-| Text to Video / Image to Video | One AI video clip from a prompt or an image |
-| Video Editor | Storyboard, scenes, timing, captions, music, brand |
-| Media library | All your uploads, AI clips and stock items with source and licence |
-| AI Assistant | Review, titles, descriptions, hashtags, hook, cover, preview, chat |
-| Auto Publisher | Every post: approve, cancel, retry, open link |
-| Social Accounts | Connect YouTube, Facebook Page, TikTok (official login) |
-| Content Calendar | Automatic daily/weekly schedules |
-| Organic Boost | Free growth plan from real statistics |
-| Paid Promotion | Off by default; plan only, you pay in the official ads tool |
-| Analytics | Official statistics of published posts |
-| AI Providers | Free AI services, keys, quotas, test buttons |
-| Settings | Publishing app credentials and current flags |
-| One-click reel, AI movie, AI Image Generator, Text to Speech, Projects, Publishing History, Batch, Brand kit, System | Extra tools (below) |
+The left menu has five groups; click a group to open it. **Dashboard** is always at the top.
+
+| Group | Menu | What it is for |
+|---|---|---|
+| Create | Long Video to Shorts | Cut a long video (file or link) into reels |
+| | AI Video Translator | New version of a video in another language (subtitles + voice) |
+| | Text to Video / Image to Video | One AI video clip from a prompt or an image |
+| | Video Editor | Storyboard, scenes, timing, captions, music, brand |
+| | One-click reel, AI movie, AI Image Generator, Text to Speech, Batch | Extra tools (section 3) |
+| Library | Media library | All your uploads, AI clips and stock items with source and licence |
+| | Projects, Brand kit | Everything you made; colours, fonts, logo |
+| Assistant & publishing | AI Assistant | Review, titles, hashtags, hook, cover, rights, preview, posting kit, chat |
+| | **Language check** | Check Khmer/English captions, scripts and translations; dictionary; Khmer check before publishing |
+| | Auto Publisher | Every post: approve, cancel, retry, open link |
+| | Social Accounts | Connect YouTube, Facebook Page, TikTok (official login); language per account |
+| | Content Calendar | Automatic schedules and the **Content agent** (pause / emergency stop) |
+| | Comment replies | Read YouTube comments and post replies you approve one by one |
+| | Publishing History | Everything that was posted |
+| Grow | Content research | Real topics, keywords, public channels, gaps, fact check, with sources |
+| | Content planner | Daily/weekly plans; one click turns an item into a reel |
+| | YouTube Trend Finder | Official YouTube trending and keyword search |
+| | Organic Boost | Free growth plan from real statistics |
+| | Monetization & revenue | Program requirements vs your numbers; revenue ledger |
+| | Paid Promotion | Off by default; plan only, you pay in the official ads tool |
+| | Analytics | Official statistics of published posts and the weekly report |
+| AI & system | AI Providers, Settings, System | Free AI services and keys; publishing app credentials; health |
 
 The round **chat button** at the bottom-right of every page opens the AI Assistant.
 
@@ -89,6 +97,8 @@ Still images from the local model or your own ComfyUI.
 3. **Generate reels**: transcription (Khmer or English), highlight detection, vertical crop, captions. You can edit
    the start/end, choose 15/30/60/90 s, center or fit crop, and turn captions/music on or off.
 4. Scores are estimates of quality, never a promise of views.
+5. Khmer transcripts are often wrong: in our test on real Khmer speech about half of the characters were wrong
+   (names, numbers, similar-sounding spellings). Correct the captions in **Language check** before publishing.
 
 ### Video Editor
 Edit the storyboard: scene text, order, duration, visuals, transitions, captions (SRT/VTT), voice, music volume,
@@ -120,7 +130,14 @@ Open **AI Assistant**, pick a finished video, then use the tabs:
    in km/en/th/vi/zh/ja/ko/fr/es/id. Check the translation before publishing.
 6. **Preview & schedule** — simulated Facebook / TikTok / YouTube layouts (a simulation, not the real app), problems
    to fix, rights confirmation. **Save for my approval** queues the post; you approve it in **Auto Publisher**.
-7. **Organic Boost** — free improvement ideas from the review, your text and real statistics.
+   Accounts set to the video's language are listed first. **Download posting kit** gives a ZIP for posting by hand:
+   the video, captions (SRT/VTT), cover, `CREDITS.txt`, and per platform a `post.txt` with title, description,
+   hashtags, the labels to switch on and the upload steps. Nothing is uploaded.
+7. **Rights & monetization** — **Check rights & monetization** lists the licence of every asset (commercial use,
+   credit needed), music, AI-disclosure items, reused-content risk and per-platform checklists with the policy link.
+   Reels cut from imported footage are **blocked** until you click **Confirm my rights** (own footage, licensed, or
+   public domain). Tick *Compare with my other videos* to find near-duplicates. It is a checklist, not legal advice.
+8. **Organic Boost** — free improvement ideas from the review, your text and real statistics.
 
 **Chat examples:** "Analyze this video", "Generate a better title", "Translate the description into Khmer",
 "Improve the first three seconds", "Prepare this video for TikTok", "Is this video ready to publish?",
@@ -130,13 +147,49 @@ video transcripts.
 
 ---
 
-## 5. Publish (official APIs only, your approval required)
+## 5. Language check (Khmer and English text)
+
+Machine-made Khmer is often wrong: scripts from the text AI, voices that mispronounce names, and speech recognition
+(about half the characters wrong on real Khmer speech in our test). **Language check** has three tabs:
+
+1. **Review & captions**
+   - The list shows your Khmer videos and their status: *not checked*, *checked*, *needs changes*, *changed since
+     check*. **Open** a video, or pick any video (English and translations too) under *Edit captions of any video*.
+   - Edit the text and start/end of each caption. Click a time to play the video from there. Problems are listed
+     under each caption with **Apply** for certain fixes; *Repeated syllables* marks a recognition loop.
+   - For a translated video, the original-language caption is shown above each line, so you can fix the translation.
+   - **Fix timing** removes overlaps and lengthens captions too short to read (the number in brackets is how many it
+     can fix). **Save captions** updates the SRT/VTT files used for uploads and posting kits; the first save keeps a
+     copy of the original. Captions burned into the picture and dubbed audio do not change: render again for that.
+   - **Text checked: OK** or **Needs changes** (with a note).
+2. **Proofread & listen** — paste a script or transcript, choose the language, **Check**. Rule checks run on your
+   computer (Khmer: sign typed before the vowel, broken or doubled signs, repeated words, `.` instead of `។`;
+   English: repeated words, spacing, capitals; both: dictionary spellings). **Use this text** applies the certain
+   fixes. *Also ask the text AI* adds AI suggestions; they can be wrong, especially for Khmer, and are never applied
+   by themselves. **Listen** plays the text with the voice, using your dictionary.
+3. **Dictionary** — your names and words, one entry each:
+   - *Correct spelling*: shown in captions and scripts.
+   - *Say it as* (optional): how the voice should read it, e.g. `TUFU` → `ទូហ្វូ`. Captions still show the
+     correct spelling.
+   - *Wrong forms*: misspellings or what speech recognition writes, separated by `|`. They are corrected in new
+     transcripts and flagged in proofreading and the caption editor.
+   - **CSV** downloads the dictionary; choose a file and **Check CSV** shows what would change before **Import now**.
+
+**Khmer check before publishing:** a Khmer video cannot be approved in Auto Publisher or exported as a posting kit
+until you mark it **Text checked: OK**. If you edit its captions afterwards, check it again. To turn this off, set
+`REQUIRE_KHMER_REVIEW=false` in `.env` and restart.
+
+---
+
+## 6. Publish (official APIs only, your approval required)
 
 ### Connect an account
 1. Create your own free developer app for the platform (steps in [SOCIAL_MEDIA_SETUP.md](SOCIAL_MEDIA_SETUP.md)).
 2. **Settings** (or **Social Accounts → developer app**): paste the client ID and secret → **Save**.
    They are stored encrypted and never shown again.
 3. **Social Accounts → Connect** → sign in on the platform's own page → you return to the studio.
+4. Optional: tick **Posts in: ខ្មែរ / English** on an account card. Khmer videos then suggest your Khmer accounts first,
+   and accounts set to another language are marked. Reconnecting keeps this setting.
 
 YouTube notes (tested): while your Google project is in *Testing*, add your Gmail under **Test users**, enable
 **YouTube Data API v3**, and choose the account **that has the channel**. Uploads stay **private** until Google
@@ -148,11 +201,44 @@ audits your project. Facebook and TikTok are built but not yet live-tested.
 3. **Auto Publisher**: **Approve**, **Cancel**, **Retry**, open the link. Nothing is posted without approval.
 4. **Content Calendar → New schedule**: automatic daily/weekly reels. Default times 07:00, 12:00, 19:00
    (Asia/Phnom_Penh), up to three per day; every post waits for your approval by default.
+5. No direct publishing for a platform yet? Use **Download posting kit** (AI Assistant → Preview & schedule) and post
+   by hand.
+
+### Content agent (top of Content Calendar)
+- **Running**: schedules make videos at their times. Each finished video is checked: a generic offline template
+  script, too little narration or a rights problem puts it under **Held for your review** instead of creating posts.
+  **Reviewed: create posts for approval** releases it; the posts still wait for your approval.
+- **Pause**: no new scheduled videos start; videos already rendering finish; approved posts still upload.
+- **Emergency stop**: cancels scheduled renders, starts and retries no uploads, and asks uploads in progress to stop.
+  Nothing is deleted. Press **Resume** to start again. You can type a reason; it is shown on the card.
+
+### Comment replies
+Reads comments of your YouTube videos through the official API (click **Allow comment access** once and approve it on Google). Comments are
+sorted into questions, complaints, praise and spam, with a draft reply. A reply is posted only when you press
+**Post reply** on that comment.
 
 ---
 
-## 6. Grow
+## 7. Grow
 
+Nothing here guarantees views, followers or income.
+
+- **Content research**: *Discover* (what people read yesterday on Khmer and English Wikipedia, optional YouTube
+  trending), *Keyword* (interest over the last 7 days vs the 7 before), *Public channel* (official API), *Content
+  gaps*, *Your audience* (from your own statistics) and *Fact check* (is each sentence of a script found in the source;
+  names that are not found are listed). Every result keeps its sources and retrieval time; a number that could not be
+  fetched is shown as unavailable, not 0. "Found in source" does not mean proven.
+- **Content planner**: daily/weekly plans with topic, hook, script, visuals, platforms and time slot, with duplicate
+  warnings. **Make reel** renders an item; publishing still needs your approval. Without a text AI the script is
+  built from the source text; rewrite it in your own words.
+- **YouTube Trend Finder**: trending videos by region and keyword search through the official YouTube API (free API key
+  or the connected account), with a daily quota budget. Use it for ideas; never copy titles or videos.
+- **Monetization & revenue**: *Monetization Center* shows each program's official requirements (YouTube Partner
+  Program, TikTok Creator Rewards, Facebook programs) with the source link and the date checked, next to numbers you
+  copy from the platforms. Unknown numbers stay unknown; the platform still reviews you. *Revenue* records income and
+  costs as actual, platform-reported or estimate (never added together), per currency, with CSV export/import.
+- **Weekly report** (Analytics): statistics refresh every 12 hours; every Monday a report compares the week with the
+  one before, with recommendations.
 - **Analytics** / **Organic Boost**: statistics come only from the official platform APIs. A missing number is shown
   as *missing*, never as 0. Best platform/language/hour/length appear after at least 3 measured posts; suggested
   posting times from your own data after 10 measured posts (before that: 07:00, 12:00, 19:00 defaults).
@@ -164,7 +250,7 @@ audits your project. Facebook and TikTok are built but not yet live-tested.
 
 ---
 
-## 7. AI providers and keys (all optional, free)
+## 8. AI providers and keys (all optional, free)
 
 - **Text AI**: paste a free Gemini key (Google AI Studio) → **Save** → **Test connection**. Gemini writes first;
   local Ollama is used when Gemini fails or when you choose *Ollama only*. Gemini's free tier lets Google use what
@@ -176,20 +262,26 @@ audits your project. Facebook and TikTok are built but not yet live-tested.
 
 ---
 
-## 8. Good practice
+## 9. Good practice
 
 - Use only media you own or that is licensed. Stock items keep author/licence in the library and `CREDITS.txt`.
 - Keep **Label as AI-generated content** on for AI visuals or voices.
-- Check facts, translations and hashtags before approving a post.
+- Check facts, translations and hashtags before approving a post. Check Khmer captions in **Language check**.
+- Add recurring names (people, places, brands) to the **Dictionary** once; they are spelled and pronounced right after.
 - Do the first post on a new platform as **private** or **draft**.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | What to do |
 |---|---|
 | Page does not open | `docker compose ps`; start Docker Desktop; `docker compose up -d` |
 | AI text is slow or fails | Gemini free limit reached → it falls back to Ollama; check **AI Providers** |
-| Khmer captions look wrong | Report the video; Noto Sans Khmer is used — check line breaks in the preview |
+| Khmer captions look wrong | **Language check → Review & captions**: fix the text, **Fix timing**, **Save captions**; burned-in captions need a new render |
+| "Khmer text not yet checked by a person" | Open the video in **Language check**, check it, press **Text checked: OK** |
+| A name is misspelled or mispronounced every time | Add it to **Language check → Dictionary** (correct spelling, *Say it as*, wrong forms) |
+| Posting kit / approval refused: "Built from imported footage" | AI Assistant → **Rights & monetization** → **Confirm my rights** |
+| A scheduled video is "Held for your review" | Check it, fix the script or rights, or press **Reviewed: create posts for approval** |
+| Nothing is generated or uploaded any more | Content Calendar → Content agent may be paused or stopped → **Resume** |
 | Google "Error 403: access_denied" | Add your Gmail as a **Test user** in the Google project |
 | "YouTube … 403" after sign-in | Enable **YouTube Data API v3** in the same Google project |
 | "This Google account has no YouTube channel" | Pick the channel (Brand Account) at sign-in, or create a channel |
