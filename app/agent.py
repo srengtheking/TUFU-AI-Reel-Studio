@@ -121,7 +121,7 @@ def gate(settings: Settings, job: dict, file: str = "reel.mp4") -> list[str]:
 
     out = quality_issues(job)
     try:
-        out += rights.blockers(settings, job["id"], file)
+        out += rights.blockers(settings, job["id"], file, include_review=False)  # language check happens at approval
     except Exception as e:  # noqa: BLE001 - a check failure must hold, never pass
         out.append(f"Rights check failed: {e}")
     return out

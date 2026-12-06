@@ -14,6 +14,7 @@ import re
 import shutil
 from pathlib import Path
 
+from .. import lexicon
 from ..context import JobContext
 from ..providers import ProviderError
 from . import common
@@ -153,7 +154,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             ctx.check()
             ctx.progress(70 + 20 * i / max(1, len(tsegs)), f"Dubbing sentence {i + 1}/{len(tsegs)}")
             path = ctx.work / f"dub-{i}.mp3"
-            r = tts.synthesize(ctx.settings, s["text"], target, voice, rate, path)
+            r = tts.synthesize(ctx.settings, lexicon.spoken_for(ctx.settings, s["text"], target)[0], target, voice, rate, path)
             nxt = tsegs[i + 1]["start"] if i + 1 < len(tsegs) else dur
             slot = max(0.4, nxt - s["start"] - 0.05)
             tempo = min(MAX_TEMPO, max(1.0, r.duration / slot))

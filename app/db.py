@@ -442,6 +442,30 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE social_accounts ADD COLUMN langs TEXT NOT NULL DEFAULT '';
     """,
+    # v16: custom vocabulary / name + pronunciation dictionary, and human language review of finished videos
+    """
+    CREATE TABLE IF NOT EXISTS lexicon (
+        id TEXT PRIMARY KEY,
+        lang TEXT NOT NULL,
+        term TEXT NOT NULL,
+        spoken TEXT NOT NULL DEFAULT '',
+        variants TEXT NOT NULL DEFAULT '[]',
+        kind TEXT NOT NULL DEFAULT 'vocab',
+        note TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (lang, term)
+    );
+    CREATE TABLE IF NOT EXISTS language_reviews (
+        job_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        status TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        fingerprint TEXT NOT NULL DEFAULT '',
+        reviewed_at REAL NOT NULL,
+        PRIMARY KEY (job_id, file)
+    );
+    """,
 ]
 
 

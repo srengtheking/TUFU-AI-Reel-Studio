@@ -930,12 +930,55 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
   stop → "emergency stop" (no runs or uploads existed in dev data), Resume → running; no new console errors.
 - Not verified live: a real scheduled render being held/cancelled (dev data has no schedules; covered by tests).
 
+### Khmer quality tools — spec section 12 (2026-12-07)
+- New page **Language check** (Publish group, `#/language`), EN + KM UI, three tabs:
+  - **Review & captions**: Khmer videos with their check status; caption editor for any finished video (text and
+    start/end per cue, click a time to play the video there, proofreading issues per cue with one-click fixes,
+    **Fix timing**, save). Translated videos show the original-language cue above each line (translation editing).
+    Saving rewrites the SRT/VTT sidecars used for uploads and posting kits; the first edit keeps `<name>.orig.srt`.
+    Burned-in captions and dubbed audio need a re-render (stated in the UI).
+  - **Proofread & listen**: rule checks (Khmer: sign typed before vowel, COENG without consonant, vowel sign without a
+    base, doubled vowel/sign, U+FFFD, `.` → `។`, repeated word via ICU words; English: repeated word, space before
+    punctuation, lower-case sentence start; both: double spaces, control characters, dictionary wrong forms), the
+    text with certain fixes applied, optional AI suggestions (configured text AI, labelled, only kept when the quoted
+    fragment exists, never auto-applied), voice preview, and "the voice will say ..." from the dictionary.
+  - **Dictionary**: term, optional spoken form, wrong forms, type (word/person/place/brand/term), note; edit, delete,
+    search, CSV export (formula-safe) and import with a dry-run check first.
+- Dictionary use (`app/lexicon.py`, DB v16 `lexicon`): TTS narration and previews read the spoken form and the timed
+  words are mapped back, so captions keep the written term (all engines, via `voices.narrate`; dubbing too);
+  transcription corrects wrong forms and adds a note; the general Whisper model gets the terms as `initial_prompt`.
+  The Khmer fine-tuned model gets no prompt: it spends ~1 token per byte and the prompt would shrink its 448-token
+  window (the cause of the earlier cut-off output). Khmer wrong forms are not matched inside a longer correct word.
+- Human review before publishing (`app/assistant/langreview.py`, DB v16 `language_reviews`, `REQUIRE_KHMER_REVIEW=true`
+  default): a Khmer video is a rights-check blocker (publish approval, posting kit) until a person marks its text as
+  checked; the check is tied to the caption file, so editing captions afterwards needs a new check. The content
+  agent does not hold scheduled videos for it (the posts wait for approval anyway).
+- Subtitle timing (`app/textcheck.py`, `POST /api/captions/fix-timing`): sort, offset, clamp to the video, remove real
+  overlaps (touching cues are fine), lengthen cues too short to read (Khmer 14 / English 20 characters per second),
+  borrowing spare time from the next cue, warnings when still too fast or longer than 7 s. Text is never changed.
+- API: `/api/lexicon` (GET/POST/PUT/DELETE, `export.csv`, `import?dry_run`, `spoken`), `/api/proofread`,
+  `/api/captions/fix-timing`, `/api/language/captions` (GET/PUT), `/api/language/reviews`, `/api/language/review`.
+- Evidence: `tests/test_language.py` 6 passed (dictionary CRUD/CSV/correction incl. the prefix case, pronunciation
+  applied to TTS and mapped back, Khmer + English proofreading, timing fixes incl. back-to-back cues, review gate on
+  publish/export with caption edit invalidation and the setting off, transcription corrections and prompt only for the
+  general model). Full suite 378 passed, 2 deselected (338 s); ruff clean; frontend built.
+- Live (native dev server): real Edge TTS was given `សូមស្វាគមន៍មកកាន់ ទូហ្វូ។` for the script `... TUFU។` and the
+  timed words came back as `TUFU។`; a Khmer preview reel (11.2 s, Edge TTS) rendered with captions showing `TUFU`;
+  Review list showed it "not checked", publish blocker present; marked checked → no blocker; caption edit + save →
+  "changed since check", kit export 400 again. Proofread tab: 4 issues found and fixed in a Khmer sample; Khmer
+  voice preview 13.8 KB MP3. Fixed after live checks: the dictionary flagged the correct អង្គរវត្ត (wrong form is a
+  prefix), Fix timing changed back-to-back cues, Khmer in `<code>` was not shaped (monospace font) → page font.
+- **Not verified**: real (human) Khmer recordings: none are available on this machine and the two benchmark clips in
+  `data/bench/asr` are Edge TTS speech. faster-whisper is only in the Docker image and Docker Desktop was not running,
+  so dictionary corrections on Whisper output are tested with a fake model only. AI proofreading not run live.
+
 ## Next action
 Creator Business Platform spec — remaining, in order:
 A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.
 B. Done 2026-12-07 (content agent pause/resume/emergency stop, quality + rights gate, held/release).
-C. Khmer quality tools: custom vocabulary / name + pronunciation dictionary applied to TTS and captions,
-   transcript/subtitle correction editor, human-review flag; test with real Khmer recordings.
+C. Done 2026-12-07 (Language check page: dictionary, proofreading, caption/translation editor, timing fix,
+   Khmer review gate). Still open: test with real Khmer recordings (needs a recording from you, or approval to
+   download a few CC BY clips from Google FLEURS) and in Docker with faster-whisper.
 D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REPORT updated 2026-12-07).
 0. Long Video to Reels from links: done and live-verified (direct link, Khmer, 30 min, restart). Optional next:
    test a Drive public file and your own YouTube upload when available, and check clip choice on a real talk video.

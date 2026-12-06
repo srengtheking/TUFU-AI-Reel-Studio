@@ -26,6 +26,7 @@ import Comments from "./pages/Comments.jsx";
 import Research from "./pages/Research.jsx";
 import Planner from "./pages/Planner.jsx";
 import Money from "./pages/Money.jsx";
+import Language from "./pages/Language.jsx";
 import { Analytics, AutoPublisher, PublishForm, PublishHistory, Settings, SocialAccounts } from "./pages/Publisher.jsx";
 import ContentCalendar from "./pages/Schedule.jsx";
 import Assistant, { AssistantPanel } from "./pages/Assistant.jsx";
@@ -96,6 +97,7 @@ const NAV_GROUPS = [
   ]],
   ["grp_publish", FiShare2, [
     ["assistant", "nav_assistant", FiMessageSquare],
+    ["language", "nav_language", FiBookOpen],
     ["publisher", "nav_publisher", FiShare2],
     ["accounts", "nav_accounts", FiUsers],
     ["calendar", "nav_content_calendar", FiCalendar],
@@ -234,6 +236,9 @@ function Shell() {
       break;
     case "money":
       page = <Money />;
+      break;
+    case "language":
+      page = <Language tab={sub} key={sub || "review"} />;
       break;
     case "planner":
       page = <Planner />;

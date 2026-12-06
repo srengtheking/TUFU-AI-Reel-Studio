@@ -144,6 +144,25 @@ def narrate(
     path: Path,
     check: Callable[[], None] | None = None,
 ) -> tts.TTSResult:
+    """Speak ``text``. Dictionary pronunciations are applied, and the timed words map back to the written terms."""
+    from . import lexicon
+
+    spoken, used = lexicon.spoken_for(settings, text, lang)
+    res = _narrate(settings, spec, spoken, lang, path, check)
+    if used:
+        res.words = lexicon.restore_timed(list(res.words or []), used)
+        res.sentences = [(a, b, lexicon.restore_text(t, used)) for a, b, t in res.sentences or []]
+    return res
+
+
+def _narrate(
+    settings: Settings,
+    spec: VoiceSpec,
+    text: str,
+    lang: str,
+    path: Path,
+    check: Callable[[], None] | None = None,
+) -> tts.TTSResult:
     if spec.engine == "voxcpm":
         return voxcpm.synthesize(  # type: ignore[no-any-return]
             settings,
@@ -167,13 +186,16 @@ def narrate(
 
 
 def preview(settings: Settings, spec: VoiceSpec, text: str, lang: str) -> Path:
+    from . import lexicon
+
+    text = lexicon.spoken_for(settings, text, lang)[0]  # preview says names the way the video will
     if spec.engine == "edge":
         return tts.preview(settings, text, lang, spec.edge_voice, spec.rate)
     key = hashlib.sha256(f"{spec.key()}|{lang}|{text}".encode()).hexdigest()[:32]
     out = settings.cache_dir / f"{spec.engine}-preview-{key}.wav"
     if not out.exists():
         tmp = settings.cache_dir / f"{spec.engine}-preview-{key}.part.wav"
-        narrate(settings, spec, text, lang, tmp)
+        _narrate(settings, spec, text, lang, tmp)
         tmp.replace(out)
     return out
 

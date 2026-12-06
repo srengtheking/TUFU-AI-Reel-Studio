@@ -110,8 +110,10 @@ def revoke(settings: Settings, job_id: str, file: str) -> bool:
         return c.execute("DELETE FROM rights_confirmations WHERE job_id=? AND file=?", (job_id, file)).rowcount > 0
 
 
-def blockers(settings: Settings, job_id: str, file: str) -> list[str]:
-    """Cheap publish gate (no video analysis): problems that must be fixed or confirmed before publishing."""
+def blockers(settings: Settings, job_id: str, file: str, include_review: bool = True) -> list[str]:
+    """Cheap publish gate (no video analysis): problems that must be fixed or confirmed before publishing.
+
+    ``include_review``: also require the human Khmer language check (see ``langreview``)."""
     job = JobRepo(settings).get(job_id)
     if not job:
         return []
@@ -122,6 +124,11 @@ def blockers(settings: Settings, job_id: str, file: str) -> list[str]:
     for a in _meta(settings, job_id).get("assets") or []:
         if classify_license(a.get("license", ""), a.get("origin", ""))["code"] == "no_derivatives":
             out.append(f"'{a.get('name')}' has a no-derivatives licence: replace it")
+    if include_review:
+        from . import langreview
+
+        if why := langreview.blocker(settings, job_id, file):
+            out.append(why)
     return out
 
 

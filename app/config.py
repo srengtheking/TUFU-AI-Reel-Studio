@@ -131,6 +131,7 @@ class Settings:
     public_base_url: str = "http://localhost:8090"
     auto_publish_enabled: bool = False
     require_publish_approval: bool = True
+    require_khmer_review: bool = True  # Khmer videos need a person to check narration/captions before publishing
     organic_boost_enabled: bool = True
     paid_boost_enabled: bool = False  # paid promotion prep; never spends without per-campaign budget approval
     app_timezone: str = "Asia/Phnom_Penh"
@@ -269,6 +270,7 @@ def get_settings() -> Settings:
         public_base_url=os.getenv("PUBLIC_BASE_URL", "http://localhost:8090").strip().rstrip("/"),
         auto_publish_enabled=_bool("AUTO_PUBLISH_ENABLED", False),
         require_publish_approval=_bool("REQUIRE_PUBLISH_APPROVAL", True),
+        require_khmer_review=_bool("REQUIRE_KHMER_REVIEW", True),
         organic_boost_enabled=_bool("ORGANIC_BOOST_ENABLED", True),
         paid_boost_enabled=_bool("PAID_BOOST_ENABLED", False),
         app_timezone=os.getenv("APP_TIMEZONE", "Asia/Phnom_Penh").strip() or "Asia/Phnom_Penh",

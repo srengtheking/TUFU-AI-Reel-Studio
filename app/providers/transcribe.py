@@ -136,12 +136,15 @@ def _transcribe(
         )
     # Decode the 16 kHz mono WAV ourselves: avoids PyAV version incompatibilities inside faster-whisper.
     samples = _read_wav16k(audio)
+    from .. import lexicon
+
+    hint = {"initial_prompt": p} if (p := lexicon.whisper_prompt(settings, lang)) else {}  # your vocabulary
     km_ref = _km_model_ref(settings)
     if lang == "km" and km_ref:
         segments, info, detected = None, None, "km"  # user chose Khmer: skip the general model
     else:
         model = _load(settings, settings.whisper_model)
-        segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=False)  # type: ignore[attr-defined]
+        segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=False, **hint)  # type: ignore[attr-defined]
         detected = getattr(info, "language", lang)
     used_model = settings.whisper_model
     if detected == "km" and km_ref:
@@ -150,12 +153,17 @@ def _transcribe(
         # roughly one token per byte of Khmer, so 30 s windows hit Whisper's 448-token limit and the text
         # is cut off; 6 s windows were best in our benchmark (CER 0.18 vs 0.73 at 30 s).
         km_model = _load(settings, km_ref)
+        # No vocabulary prompt here: this model spends ~1 token per byte of Khmer, and a prompt would take tokens
+        # from the 448-token window (the cause of the cut-off output measured before). Dictionary corrections
+        # below still apply.
         segments, info = km_model.transcribe(  # type: ignore[attr-defined]
             samples, language="km", vad_filter=True, word_timestamps=False,
             chunk_length=settings.whisper_km_chunk,
         )
         used_model = settings.whisper_model_km
     out = []
+    fixes = 0
+    vocab = lexicon.entries(settings, detected) if detected in lexicon.LANGS else []
     total = max(1.0, float(getattr(info, "duration", 0) or 1))
     for seg in segments:
         if check:
@@ -163,6 +171,9 @@ def _transcribe(
         text = seg.text.strip()
         if used_model == settings.whisper_model_km and used_model:
             text = khmer_unspace(text)
+        if vocab:
+            text, hits = lexicon.correct(text, vocab)
+            fixes += len(hits)
         out.append(
             {
                 "start": round(seg.start, 2),
@@ -173,6 +184,8 @@ def _transcribe(
         if progress:
             progress(min(1.0, seg.end / total))
     notes: list[str] = []
+    if fixes:
+        notes.append(f"Your dictionary corrected {fixes} word(s) in the transcript.")
     if used_model and used_model == settings.whisper_model_km:
         notes.append(
             f"Khmer transcript from '{used_model}'. In our test about 1 in 5 characters was wrong "
