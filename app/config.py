@@ -99,6 +99,12 @@ class Settings:
     wikimedia_enabled: bool = True  # keyless Wikimedia Commons video search (free licences, online)
     wikimedia_contact: str = ""  # your email or website for the User-Agent (Wikimedia robot policy)
     stock_max_download_mb: int = 80
+    # Video link import (Long Video to Reels): limits for user-pasted links
+    url_import_enabled: bool = True
+    import_max_mb: int = 2048
+    import_max_seconds: int = 3 * 3600
+    import_timeout_s: int = 1800
+    import_max_height: int = 1080
     stock_safe_search: bool = True  # provider safe-search + local explicit-content filter on results
     # Generative AI video (cloud APIs; see PROVIDERS.md). FREE_ONLY blocks anything not verified free.
     free_only: bool = True
@@ -225,6 +231,11 @@ def get_settings() -> Settings:
         wikimedia_enabled=_bool("WIKIMEDIA_ENABLED", True),
         wikimedia_contact=os.getenv("WIKIMEDIA_CONTACT", "").strip()[:120],
         stock_max_download_mb=_int("STOCK_MAX_DOWNLOAD_MB", 80),
+        url_import_enabled=_bool("URL_IMPORT_ENABLED", True),
+        import_max_mb=max(10, _int("IMPORT_MAX_MB", 2048)),
+        import_max_seconds=max(60, _int("IMPORT_MAX_SECONDS", 3 * 3600)),
+        import_timeout_s=max(60, _int("IMPORT_TIMEOUT_S", 1800)),
+        import_max_height=min(2160, max(360, _int("IMPORT_MAX_HEIGHT", 1080))),
         stock_safe_search=_bool("STOCK_SAFE_SEARCH", True),
         free_only=_bool("FREE_ONLY", True),
         video_generation_enabled=_bool("VIDEO_GENERATION_ENABLED", True),

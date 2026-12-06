@@ -47,6 +47,10 @@ export function JobActions({ job, onChange, onOpenEditor }) {
   };
   return (
     <div className="row wrap gap">
+      {job.status === "queued" && !job.paused && (
+        <button className="ghost" onClick={() => act("/pause")}>{t("pause")}</button>
+      )}
+      {job.paused && <button onClick={() => act("/resume")}>{t("resume")}</button>}
       {isActive(job) && (
         <button className="danger" onClick={() => act("/cancel")}>
           {t("cancel")}

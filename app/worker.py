@@ -60,6 +60,17 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .schemas import AutoReelRequest
 
         return run(ctx, AutoReelRequest.model_validate(ctx.params))
+    if kind == "reels":
+        from .reels import run as run_reels
+        from .schemas import ReelsRequest
+
+        return run_reels(ctx, ReelsRequest.model_validate(ctx.params))
+    if kind == "import":
+        from .reels import ensure_asset
+        from .schemas import ReelsRequest
+
+        asset, info = ensure_asset(ctx, ReelsRequest.model_validate(ctx.params))
+        return [], {"asset": asset, "import": info}
     if kind == "movie":
         from .movie import run as run_movie
         from .schemas import MovieRequest

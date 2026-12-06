@@ -241,6 +241,92 @@ The local ComfyUI clone and CPU torch venv (data/comfyui, 769 MB, no weights) we
   tests.
 - Character consistency is best effort.
 
+## 2026-12-06 (afternoon): Long Video to Reels — import a link and generate reels automatically
+Spec: paste a link / upload / library → Generate Reels → import, analysis, clips, captions, titles, hashtags, ZIP,
+scheduling. Details and safety rules: `URL_IMPORT.md`.
+
+### Implemented
+- `app/importer.py`: link parsing and normalization (YouTube id forms → one key, tracking parameters removed, Drive
+  file id), SSRF protection (http/https, ports 80/443, no credentials, private/loopback/link-local/reserved addresses
+  and local names blocked, every redirect re-validated, the connected peer address re-checked against DNS rebinding),
+  streamed direct downloads with size/time limits, the public Google Drive download form, and yt-dlp (pinned
+  2026.12.6, Unlicense) restricted to the YouTube/Facebook/TikTok/Vimeo extractors with no cookies, netrc or login.
+  Private, members-only, age-restricted, live, playlist and DRM videos are refused with actionable messages, and URLs
+  are never put in messages. Migration v7 adds the `imports` table (download history and duplicate URLs) and an
+  assets.sha256 index.
+- `app/reels.py`: a new job kind, `reels`, runs these stages one at a time:
+  1. Import or library video. Duplicate URLs and identical files are re-used.
+  2. Analysis via the existing `media/long.analyze` (Whisper, Khmer Whisper, scenes, loudness, optional Ollama),
+     cached in `data/cache/analysis/`.
+  3. Selection of up to 10 best non-overlapping clips that are not near-duplicates, fitted to 30–60 s and ending on
+     sentence boundaries. Clips scoring under 40 % of the best are skipped.
+  4. Render via `render_long`: face tracking, 9:16 1080×1920, captions, normalized audio.
+  5. A title, description and cleaned hashtags per clip, written to `reels.json`.
+  Job kind `import` covers import only. `long.py` was not modified (it has uncommitted user/Codex changes).
+- `app/api_reels.py`, with these endpoints:
+  - `/api/import/status`, `/detect` (offline), `/probe` (metadata, no download);
+  - `/api/import` and `/api/imports` (history, redacted);
+  - `/api/reels`, plus `/api/reels/batch` (one job per link, duplicates skipped, 409 for a link already in progress);
+  - `/api/jobs/{id}/pause` and `/resume` (queued jobs);
+  - `/api/reels/{id}/schedule`: one post per clip × account on the 07:00/12:00/19:00 Asia/Phnom_Penh slots. These
+    are *awaiting approval* unless the user presses "Approve & schedule"; TikTok uses inbox/draft.
+- UI: Long Video to Shorts now has **Automatic reels** and **Manual clip editor** tabs (`ReelsAuto.jsx`).
+  - Automatic reels has four source tabs: Paste video link (validate → title, thumbnail, duration, platform, licence;
+    permission tick box; import progress; history), Upload video, Media library, and Batch links (queue with
+    pause/resume/cancel/retry and download all as ZIP).
+  - Settings: clip count, length, language, caption style, aspect ratio, resolution, face tracking, LLM, auto title
+    and hashtags.
+  - Results: previews, editable titles and hashtags, MP4/SRT/ZIP downloads, and the schedule panel.
+  - JobPanel gained Pause/Resume. EN + KM strings.
+
+### Test evidence
+- `pytest -q` (2 known test_visuals failures deselected): **252 passed**. `tests/test_import_reels.py` has 42 tests:
+  - URL forms and refusals: file/ftp, credentials, ports, localhost, 10/8, 169.254.169.254, ::1, .lan.
+  - DNS to a private address, IPv4-mapped IPv6, redirects to private addresses, redirect loops, peer re-check.
+  - HTML pages, 403, size limits (by header and while streaming), and partial-file cleanup.
+  - Drive: public confirm form and private links.
+  - Fake yt-dlp: safe options plus 9 refusal cases, none of which leak the URL.
+  - Direct link → reels end to end, verified with ffprobe: 720×1280 h264 yuv420p + AAC. Signed query strings never
+    show up in messages, assets or history.
+  - Duplicate link re-use with no second download; batch duplicates; pause/resume.
+  - Restart recovery re-uses the import.
+  - Khmer transcript (mocked Whisper) → Khmer SRT, 1080×1920, and an analysis cache hit.
+  - Clip selection; Phnom Penh slots; scheduling stays *awaiting_approval* and is idempotent.
+  ruff clean; frontend built.
+- **Live (Docker, http://localhost:8090)**:
+  - **Direct link**, archive.org *Elephants Dream* `ed_1024_512kb.mp4` (CC-BY 3.0, 45 MB, 10.9 min), job 5f82a681.
+    The probe followed archive.org's redirect. With the defaults it produced **10 clips of 43–47 s, each 1080×1920
+    30 fps h264 yuv420p + AAC**, checked with ffprobe in the container. It took 941 s on CPU (download, scenes,
+    Whisper base, Ollama ranking, face tracking, render, titles). English captions were checked visually (frame of
+    reel-1). Two weak points were fixed afterwards (score threshold, `clean_hashtags`):
+    - the LLM hashtags were partly malformed (merged words, CJK characters);
+    - the 10th clip was the end credits (score 22 vs 79.5).
+  - **Khmer** (job 2875496d, a 39 s Edge TTS Khmer narration, language "auto"):
+    - Detected **km** and transcribed with whisper-small-khmer-v2-ct2. About 1 in 5 characters were wrong, as the
+      app's own note already says.
+    - Made 2 clips of 19–20 s at 1080×1920, with Khmer titles and hashtags.
+    - Khmer captions were checked visually: shaped correctly (stacked consonants and vowels intact).
+  - **30-minute video** (job 68b8036f, synthetic 640×360, tone only, uploaded): **10 clips × 45.0 s at 1080×1920**.
+    The worker was **restarted mid-render** (Docker rebuild); the job was re-claimed, re-used the cached analysis
+    ("Analysis re-used from cache.") and finished 248 s after the restart. It correctly reported "no transcript, no
+    captions".
+  - **YouTube**: `/api/import/probe` on Blender's *Big Buck Bunny* (CC-BY) returned the title, 635 s, thumbnail,
+    uploader and "Creative Commons Attribution license", and the UI shows them after Validate link. **No YouTube
+    download was made.**
+  - Vimeo probe → "needs a login" (actionable).
+  - Wikimedia Commons direct file → HTTP 403/429 for our client. Their robot policy asks for contact information, so
+    the message now says so; the existing `WIKIMEDIA_CONTACT` is added to the User-Agent when set.
+  - SSRF probe of `169.254.169.254` → blocked.
+
+### Not tested / limits
+- Platform downloads (YouTube/Facebook/TikTok) were not run. Only use them for your own or openly licensed videos;
+  YouTube may ask for a sign-in ("not a bot"), and the studio then asks for a manual upload rather than using cookies.
+- Google Drive was tested with mocks only (no public test file).
+- The large-download test was the 45 MB / 10.9 min live file plus the mocked limit tests; no multi-GB download.
+- Scheduling with real accounts was not done (no connected accounts); it was tested against the publisher with a
+  stored test account.
+- `useJob` stops polling a finished job, so a job resumed from a finished state needs a page refresh.
+
 ## Next action
 0. Done 2026-12-05: stock safe search (v0.4.6) and full regression (v0.4.7, below). Open from the regression: stock relevance for loosely described scenes (Khmer one-click picked weakly related images); one-click visuals time depends on Commons download speed.
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
@@ -571,6 +657,8 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
   or a labelled fallback" notice; Settings page has no BigModel/Agnes entry; no console errors.
 
 ## Next action
+0. Long Video to Reels from links: done and live-verified (direct link, Khmer, 30 min, restart). Optional next:
+   test a Drive public file and your own YouTube upload when available, and check clip choice on a real talk video.
 1. Gemini text AI: done and live-verified. Improve visual matching for abstract scene prompts (scene 3 nebula) —
    overlaps the open Codex stock-relevance work in stock.py/visuals.py.
 2. AI video: free Hugging Face Spaces work (live). Recommend a free HF read token for 5 GPU min/day; live-test

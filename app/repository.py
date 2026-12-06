@@ -120,6 +120,21 @@ class JobRepo:
                 (resume_at, message[:500], time.time(), jid),
             )
 
+    HOLD_UNTIL = 4102444800.0  # 2100-01-01: "paused by the user" (resume clears it)
+
+    def hold(self, jid: str) -> dict | None:
+        """User pause of a queued job (a running job must be cancelled; it can be retried later)."""
+        with session(self.s) as c:
+            n = c.execute("UPDATE jobs SET not_before=?, message='Paused (press Resume to continue)', updated_at=? "
+                          "WHERE id=? AND status='queued'", (self.HOLD_UNTIL, time.time(), jid)).rowcount
+        return self.get(jid) if n else None
+
+    def resume(self, jid: str) -> dict | None:
+        with session(self.s) as c:
+            n = c.execute("UPDATE jobs SET not_before=NULL, message='Waiting in queue', updated_at=? "
+                          "WHERE id=? AND status='queued'", (time.time(), jid)).rowcount
+        return self.get(jid) if n else None
+
     def heartbeat(self, jid: str, worker_id: str) -> None:
         with session(self.s) as c:
             c.execute(
@@ -337,6 +352,16 @@ class AssetRepo:
             row = c.execute(
                 "SELECT id FROM assets WHERE origin=? ORDER BY created_at DESC LIMIT 1",
                 (origin,),
+            ).fetchone()
+        return self.get(row["id"]) if row else None
+
+    def find_by_sha256(self, sha: str, kind: str | None = None) -> dict | None:
+        if not sha:
+            return None
+        with session(self.s) as c:
+            row = c.execute(
+                "SELECT id FROM assets WHERE sha256=? AND (? IS NULL OR kind=?) ORDER BY created_at LIMIT 1",
+                (sha, kind, kind),
             ).fetchone()
         return self.get(row["id"]) if row else None
 

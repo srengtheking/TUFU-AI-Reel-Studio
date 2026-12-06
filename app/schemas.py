@@ -475,3 +475,33 @@ class MovieRequest(BaseModel):
         if v in ("auto", "none") or re.fullmatch(r"[0-9a-f]{32}", v):
             return v
         raise ValueError("music must be 'auto', 'none' or an audio asset id")
+
+
+class ReelsRequest(BaseModel):
+    """Long video -> reels in one job: (import a link or use a library video) -> analyze -> pick clips -> render."""
+
+    url: str = Field(default="", max_length=2000)
+    asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    permission_confirmed: bool = False  # user owns the video or has permission to reuse it (required for links)
+    title: str = Field(default="", max_length=200)
+    clip_count: int = Field(default=10, ge=1, le=10)
+    min_seconds: int = Field(default=30, ge=5, le=180)
+    max_seconds: int = Field(default=60, ge=5, le=180)
+    lang: Lang | Literal["auto"] = "auto"
+    face_tracking: bool = True
+    use_llm: bool = True  # Ollama highlight ranking when available (heuristic fallback)
+    auto_title: bool = True
+    auto_hashtags: bool = True
+    options: RenderOptions = Field(default_factory=RenderOptions)
+    scheduled_for: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def _check(self) -> ReelsRequest:
+        if bool(self.url.strip()) == bool(self.asset_id):
+            raise ValueError("Give either a video link or a media-library video (not both)")
+        if self.url.strip() and not self.permission_confirmed:
+            raise ValueError("Confirm that you own this video or have permission to reuse it")
+        if self.min_seconds > self.max_seconds:
+            raise ValueError("Minimum clip length is longer than the maximum")
+        return self

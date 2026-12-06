@@ -20,3 +20,4 @@ piper-tts==1.9.0
 # Official Kaggle CLI for the experimental Kaggle notebook provider (Apache-2.0); 2.2.5 imports six without declaring it
 kaggle==2.2.5
 six==1.17.0
+yt-dlp==2026.12.6  # video link import (Unlicense); platform links only, no cookies/logins

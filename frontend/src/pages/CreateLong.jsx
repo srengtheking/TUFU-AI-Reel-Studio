@@ -2,6 +2,7 @@ import { FiArrowLeft, FiArrowRight, FiPlay, FiPlus, FiRefreshCw, FiX } from "rea
 import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, loadLocal, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
+import ReelsAuto from "./ReelsAuto.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import {
   RenderSettings,
@@ -54,6 +55,7 @@ export default function CreateLong({ initial }) {
   const [jobId, setJobId] = useState(null);
   const [error, setError] = useState(null);
   const [caps, setCaps] = useState(null);
+  const [mode, setMode] = useState(initial ? "manual" : loadLocal("tufu.long.mode", "auto"));
   const player = useRef(null);
   const { job: analysis } = useJob(analysisJob);
   const video = videoId ? assets[videoId] : null;
@@ -159,7 +161,17 @@ export default function CreateLong({ initial }) {
     <div className="page">
       <header className="page-head">
         <h1>{t("mode_long")}</h1>
+        <p className="muted">{t("mode_long_d")}</p>
       </header>
+      <div className="tabs" role="tablist">
+        {["auto", "manual"].map((m) => (
+          <button key={m} type="button" role="tab" className="ghost" aria-selected={mode === m}
+            onClick={() => { setMode(m); saveLocal("tufu.long.mode", m); }}>
+            {t(m === "auto" ? "long_auto" : "long_manual")}
+          </button>
+        ))}
+      </div>
+      {mode === "auto" ? <ReelsAuto /> : (<>
       <ErrorBox error={error} />
       <section className="card">
         <div className="row gap wrap">
@@ -501,6 +513,7 @@ export default function CreateLong({ initial }) {
         </section>
       )}
       {jobId && <JobPanel id={jobId} />}
+      </>)}
     </div>
   );
 }

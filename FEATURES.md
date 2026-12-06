@@ -8,6 +8,7 @@ network/provider · **impl** = implemented, not tested · **blocked** = needs cr
 | Reels | One-click reel (topic → script → visuals → voice → captions → music → MP4), EN/KM | live (v0.4.7 regression) |
 | Reels | Text/Image to Reel editor, storyboard, captions (Khmer-safe wrapping), transitions, effects, brand | live |
 | Reels | Long video → shorts (scene/energy analysis, transcript, crop/face track) | live (face track: fixture only) |
+| Reels | Long video → reels from a **link** (direct file, public Google Drive, YouTube/Facebook/TikTok/Vimeo via yt-dlp) or upload/library: auto import → transcript → highlights → 10 × 30–60 s 9:16 clips with face tracking, captions, titles, hashtags; batch links, pause/resume, ZIP, schedule with approval (URL_IMPORT.md) | **live** 2026-12-06: direct link (archive.org, 10 clips), Khmer auto-detect + captions, 30-min source with restart recovery, YouTube metadata probe; platform downloads and Drive: mock only |
 | AI video | Text-to-Video via Hugging Face Spaces (LTX-Video distilled, free ZeroGPU) | **live** 2026-12-06 (anonymous, 480×832 1.9 s clip) + mock |
 | AI video | Image-to-Video via Hugging Face Spaces (LTX, Wan 2.2 14B) | **live** 2026-12-06 (Wan 2.2, free token, 480×832 3 s clip in 45 s) + mock |
 | AI video | Remote ComfyUI templates Wan 2.2 TI2V 5B / LTX-Video 2B (+ custom workflow), server node/model check | mock; live **blocked** (no GPU server) |

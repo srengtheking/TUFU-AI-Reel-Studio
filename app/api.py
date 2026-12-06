@@ -87,6 +87,9 @@ def job_out(job: dict) -> dict:
         )
     }
     out["cancel_requested"] = job["cancel_requested"]
+    nb = job.get("not_before")
+    out["paused"] = bool(job["status"] == "queued" and nb and nb >= JobRepo.HOLD_UNTIL)
+    out["not_before"] = nb if job["status"] == "queued" else None
     out["files"] = job["outputs"]
     out["outputs"] = (
         [

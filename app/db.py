@@ -242,6 +242,26 @@ MIGRATIONS: list[str] = [
         note TEXT NOT NULL DEFAULT ''
     );
     """,
+    # v7: video link imports (download history + duplicate URL detection; URLs stored normalized, shown redacted)
+    """
+    CREATE TABLE IF NOT EXISTS imports (
+        id TEXT PRIMARY KEY,
+        url_key TEXT NOT NULL UNIQUE,
+        url TEXT NOT NULL DEFAULT '',
+        display_url TEXT NOT NULL DEFAULT '',
+        platform TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'new',
+        title TEXT NOT NULL DEFAULT '',
+        asset_id TEXT,
+        job_id TEXT,
+        error TEXT NOT NULL DEFAULT '',
+        meta TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_imports_updated ON imports(updated_at);
+    CREATE INDEX IF NOT EXISTS idx_assets_sha ON assets(sha256);
+    """,
 ]
 
 
