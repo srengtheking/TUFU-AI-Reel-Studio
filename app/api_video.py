@@ -139,6 +139,14 @@ def settings_set_key(body: KeySetting) -> dict:
             raise HTTPException(400, "TEXT_PROVIDER must be auto, gemini or ollama")
     if body.name == "HF_SPACES_ENABLED":
         value = "true" if value.lower() in ("1", "true", "yes", "on") else "false"
+    if body.name == "KAGGLE_WEEKLY_GPU_H":
+        try:
+            hours = float(value)
+        except ValueError:
+            raise HTTPException(400, "Enter the weekly GPU hours as a number, e.g. 30") from None
+        if not 0 <= hours <= 168:
+            raise HTTPException(400, "Weekly GPU hours must be between 0 and 168")
+        value = f"{hours:g}"
     if body.name == "KAGGLE_USERNAME" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,48}", value):
         raise HTTPException(400, "Invalid Kaggle username")
     if body.name == "GEMINI_MODEL" and not re.fullmatch(r"(models/)?[a-z0-9][a-z0-9.\-]{1,80}", value):

@@ -439,6 +439,7 @@ function ProviderExtras({ p, keys, onSaved }) {
     return (
       <div>
         <KeyField name="KAGGLE_USERNAME" info={keys.KAGGLE_USERNAME} onSaved={onSaved} publicValue />
+        <KeyField name="KAGGLE_WEEKLY_GPU_H" label={t("kaggle_hours")} info={keys.KAGGLE_WEEKLY_GPU_H} onSaved={onSaved} publicValue />
         <p className="small muted">{t("kaggle_note")}</p>
       </div>
     );

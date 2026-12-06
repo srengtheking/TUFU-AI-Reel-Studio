@@ -113,3 +113,18 @@ def test_kaggle_off_has_no_quota_shown(settings):
 
     st = next(p for p in videogen.status(settings) if p["name"] == "kaggle")
     assert st["quota_state"] == {"tracked": False, "exhausted": False}
+
+
+def test_kaggle_weekly_hours_saved_from_ui(client, settings):
+    from app.videogen.kaggle_nb import KaggleVideo
+
+    kv = KaggleVideo(settings)
+    assert kv.weekly_hours() == 0 and kv.quota() is None and "Kaggle is off" in kv.configured()[1]
+    assert client.put("/api/settings/keys", json={"name": "KAGGLE_WEEKLY_GPU_H", "value": "abc"}).status_code == 400
+    assert client.put("/api/settings/keys", json={"name": "KAGGLE_WEEKLY_GPU_H", "value": "500"}).status_code == 400
+    r = client.put("/api/settings/keys", json={"name": "KAGGLE_WEEKLY_GPU_H", "value": "30"})
+    assert r.status_code == 200
+    keys = client.get("/api/settings").json()["keys"]
+    assert keys["KAGGLE_WEEKLY_GPU_H"] == {"configured": True, "source": "ui", "value": "30"}
+    assert kv.weekly_hours() == 30 and kv.quota().limit_s == 30 * 3600
+    assert "Kaggle is off" not in kv.configured()[1]  # next missing piece is the token/username

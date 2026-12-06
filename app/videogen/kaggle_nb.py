@@ -51,9 +51,16 @@ class KaggleVideo(VideoProvider):
                           [2, 3, 4, 5], ["480p"], supports_seed=True, supports_negative=True,
                           price_note="Free Kaggle notebook GPU hours (weekly allowance you enter); experimental, slow (model download each run)")]
 
+    def weekly_hours(self) -> float:
+        """KAGGLE_WEEKLY_GPU_H from .env, else the value saved on the AI Video page (0 = off)."""
+        try:
+            return max(0.0, float(vault.get(self.s, "KAGGLE_WEEKLY_GPU_H") or 0))
+        except ValueError:
+            return 0.0
+
     def configured(self) -> tuple[bool, str]:
-        if self.s.kaggle_weekly_gpu_h <= 0:
-            return False, "Kaggle is off: set KAGGLE_WEEKLY_GPU_H to the weekly GPU hours shown on your Kaggle account"
+        if self.weekly_hours() <= 0:
+            return False, "Kaggle is off: enter the weekly GPU hours shown on your Kaggle account (AI Providers > Kaggle, or KAGGLE_WEEKLY_GPU_H)"
         if not vault.get(self.s, "KAGGLE_API_TOKEN") or not self._user():
             return False, "Add KAGGLE_API_TOKEN and KAGGLE_USERNAME (kaggle.com > Settings > API > Create New Token)"
         try:
@@ -66,7 +73,7 @@ class KaggleVideo(VideoProvider):
         return True, ""
 
     def quota(self) -> QuotaSpec | None:
-        h = self.s.kaggle_weekly_gpu_h
+        h = self.weekly_hours()
         if h <= 0:
             return None  # provider off
         return QuotaSpec("weekly_rolling", h * 3600, f"Kaggle GPU {h:g} h per week (your entry)", "https://www.kaggle.com/docs/notebooks")
