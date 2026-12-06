@@ -102,6 +102,14 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         return [], {"asset": asset, "generation": info}
     if kind == "aivideo":
         return _aivideo(ctx)
+    if kind == "translate":
+        from .assistant.translate import run as run_translate
+
+        return run_translate(ctx)
+    if kind == "revision":
+        from .assistant.hook import render_revision
+
+        return render_revision(ctx)
     raise ValueError(f"Unknown job kind: {kind}")
 
 

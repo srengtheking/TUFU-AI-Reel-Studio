@@ -35,6 +35,15 @@ VOICES: dict[str, list[dict[str, str]]] = {
         {"id": "km-KH-SreymomNeural", "label": "ស្រីមុំ Sreymom (female)"},
         {"id": "km-KH-PisethNeural", "label": "ពិសិដ្ឋ Piseth (male)"},
     ],
+    # Used by the AI Video Translator (dubbing). Same unofficial online Edge TTS service.
+    "th": [{"id": "th-TH-PremwadeeNeural", "label": "Premwadee (female)"}, {"id": "th-TH-NiwatNeural", "label": "Niwat (male)"}],
+    "vi": [{"id": "vi-VN-HoaiMyNeural", "label": "HoaiMy (female)"}, {"id": "vi-VN-NamMinhNeural", "label": "NamMinh (male)"}],
+    "zh": [{"id": "zh-CN-XiaoxiaoNeural", "label": "Xiaoxiao (female)"}, {"id": "zh-CN-YunxiNeural", "label": "Yunxi (male)"}],
+    "ja": [{"id": "ja-JP-NanamiNeural", "label": "Nanami (female)"}, {"id": "ja-JP-KeitaNeural", "label": "Keita (male)"}],
+    "ko": [{"id": "ko-KR-SunHiNeural", "label": "SunHi (female)"}, {"id": "ko-KR-InJoonNeural", "label": "InJoon (male)"}],
+    "fr": [{"id": "fr-FR-DeniseNeural", "label": "Denise (female)"}, {"id": "fr-FR-HenriNeural", "label": "Henri (male)"}],
+    "es": [{"id": "es-ES-ElviraNeural", "label": "Elvira (female)"}, {"id": "es-ES-AlvaroNeural", "label": "Alvaro (male)"}],
+    "id": [{"id": "id-ID-GadisNeural", "label": "Gadis (female)"}, {"id": "id-ID-ArdiNeural", "label": "Ardi (male)"}],
 }
 
 

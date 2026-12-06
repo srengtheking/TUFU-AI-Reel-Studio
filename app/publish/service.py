@@ -18,6 +18,7 @@ from pathlib import Path
 from .. import vault
 from ..config import Settings
 from ..db import immediate, session
+from ..providers import ProviderError
 from ..repository import JobRepo
 from . import accounts, platform
 from .base import PublishContext, PublishError
@@ -141,7 +142,20 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
     if dup:
         return _decode(dup), False
     opts = dict(options or {})
-    if acc["platform"] == "youtube" and opts.get("thumbnail", True):
+    cover_name = str(opts.pop("cover", "") or "")
+    if cover_name:  # a cover made on the Assistant page (validated name inside jobs/<id>/covers/)
+        from ..assistant import cover as covers
+
+        try:
+            if acc["platform"] == "youtube":
+                opts["thumbnail_path"] = str(covers.file_for(settings, video_job_id, video_file, cover_name))
+            elif acc["platform"] == "tiktok" and cover_name.startswith("cand-"):
+                t = covers.frame_time(settings, video_job_id, video_file, cover_name)
+                if t is not None:
+                    opts["cover_timestamp_ms"] = int(t * 1000)
+        except ProviderError as e:
+            raise PublishError(f"Cover: {e}") from e
+    if acc["platform"] == "youtube" and opts.get("thumbnail", True) and "thumbnail_path" not in opts:
         try:
             opts["thumbnail_path"] = str(thumbnail(settings, video_job_id, path))
         except (subprocess.SubprocessError, OSError):

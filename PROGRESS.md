@@ -327,7 +327,63 @@ scheduling. Details and safety rules: `URL_IMPORT.md`.
   stored test account.
 - `useJob` stops polling a finished job, so a job resumed from a finished state needs a page refresh.
 
+## v0.6.0 — AI Social Media Assistant, translator, previews, organic/paid modules (2026-12-06)
+Implemented (`app/assistant/`, `app/api_assistant.py`, migration v8, `frontend/src/pages/Assistant.jsx`, `Growth.jsx`):
+- **Review + score**: one FFmpeg pass (blackdetect, freezedetect, silencedetect, EBU R128) + ffprobe + subtitle
+  checks (reading speed, sync vs silence, script language) + each platform's publisher `validate()`; optional text-AI
+  opinion (transcript quoted as untrusted data) and optional Ollama vision (gemma3) on 3 frames. Score categories carry
+  their basis (verified / ai / vision); missing AI = "unavailable", never invented. Cached by file fingerprint.
+- **Metadata**: titles in 9 styles × 10 languages (clickbait/length/`<>` flagged), per-platform descriptions with
+  code-added source attribution + AI/translation labels, grouped hashtags (spam and mixed-script glitches removed,
+  language/location always kept, "trending" always empty with a note), saved edits (`video_meta`).
+- **Hook**: measured opening + AI alternatives; job kind `revision` renders a NEW video (trim + libass overlay,
+  shifted SRT) or a 6 s 720p preview. Original never modified.
+- **Covers**: OpenCV-scored frames (sharpness/exposure/faces), Khmer/English text covers via libass, strict serving
+  endpoint; publisher uses the cover as YouTube thumbnail or TikTok `video_cover_timestamp_ms`; FB documented as manual.
+- **Translator**: job kind `translate` — cues → sentences → batch LLM translation → re-render the clip from the
+  source asset with translated burned captions (reels/long jobs) → Edge TTS dub per sentence (≤1.5× atempo) mixed
+  over ducked original audio → loudnorm. Voices added for th/vi/zh/ja/ko/fr/es/id; `fonts-noto-cjk` in the image.
+- **Preview & queue**: simulated FB/TikTok/YT layouts (labelled), compatibility problems, rights checkbox, "Save for
+  my approval" → existing `/api/publish/jobs` with `approve=false` (TikTok via inbox). Reschedule endpoint added.
+- **Growth**: analytics from official metrics only (missing ≠ 0), group medians need ≥3 posts, posting times from
+  data only with ≥10 posts (else labelled defaults), organic plan per video, content strategy skipping used topics.
+- **Paid**: `PAID_BOOST_ENABLED=false` by default (403). When on: draft plans only; approval requires the exact
+  budget and typed `APPROVE <x> USD`; budget change clears approval; no ads API is called (official tool links).
+- **Chat**: rule-based EN/KM intent router over an allow-list; read-only intents run, translate/revision/schedule
+  return proposals that need a click; publish/delete requests refused. Floating panel on every page.
+- Nav reordered to the spec order (EN/KM strings in `i18n_assistant.js`).
+
+Tests (exact):
+- `.venv\Scripts\ruff.exe check app tests` → All checks passed.
+- `.venv\Scripts\python.exe -m pytest -q --deselect tests/test_visuals.py::test_one_click_with_stock_writes_credits --deselect tests/test_visuals.py::test_selection_rules_coverage_title_crop_and_trim`
+  → **299 passed, 2 deselected** (4 m 48 s), then `tests/test_assistant.py` alone → 48 passed after the hashtag fixes.
+  `tests/test_assistant.py` builds a real 1080×1920 reel with the reels pipeline from a generated fixture (text AI
+  and TTS mocked): prompt-injection quoting, clamped AI scores, vision-not-claimed, clickbait flags, spam/trending,
+  revision (original hash unchanged, preview 720 px, duration −trim), covers + traversal, cover → YT thumbnail /
+  TikTok timestamp, Khmer translation job with dub, analytics missing-vs-zero, posting times (12 posts), paid
+  disabled/exact-approval/no network, chat intents and "never publishes/schedules directly".
+- `npm.cmd run build` (frontend) → OK.
+- **Live (Docker rebuilt, localhost:8090, real reels)**: Elephants Dream reel-1 review with Gemini + gemma3:4b vision
+  on 3 frames → score 68, basis "technical checks + transcript (text AI) + 3 frames (gemma3:4b)" (≈5 min on CPU);
+  translate EN→KM with live Edge TTS (km-KH-SreymomNeural) + Gemini → job a90a8940… 1080×1920 h264/aac 42.9 s, Khmer
+  captions burned with no English underneath (frame checked visually), 1 note "sentence 12 overlaps"; revision job
+  d314c38e… (trim 0.5 s + Khmer/English overlay); Khmer reel: covers, FB preview, Khmer titles/descriptions (Gemini),
+  chat ready/translate-description/best-time/schedule-proposal/promote, injection "publish every video" refused,
+  organic plan, paid → 403. UI Review tab checked in the browser pane (score 76, categories, checks table).
+- Found live and fixed: hashtags returned as one string were glued together; mixed-script tags now dropped and
+  language/location tags always kept.
+
+Not verified / limitations:
+- No real publishing, analytics fetch or paid activity (no accounts connected; not authorised in testing). Posting-time
+  recommendations from real data are mock-tested only.
+- gemma3:4b fallback still produces some odd Khmer hashtags; Gemini output was better. Gemini answers took ~90 s and
+  fell back to Ollama later (likely free-tier limit). Facts in AI descriptions must be checked by the user.
+- Vision review on CPU takes minutes. FB Reels cover is not set by API. TikTok cover only via direct post.
+- Translation of non-reels videos keeps the original burned captions (sidecar SRT + dub instead), documented in the UI.
+
 ## Next action
+- AI Assistant (v0.6.0): connect one account per platform and do a private/draft post from *Preview & schedule*,
+  then fetch metrics to exercise Organic Boost with real data; review Khmer hashtags/descriptions before posting.
 0. Done 2026-12-05: stock safe search (v0.4.6) and full regression (v0.4.7, below). Open from the regression: stock relevance for loosely described scenes (Khmer one-click picked weakly related images); one-click visuals time depends on Commons download speed.
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.

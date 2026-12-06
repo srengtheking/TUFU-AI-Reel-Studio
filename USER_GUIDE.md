@@ -48,6 +48,40 @@ See FREE_VIDEO_API_SETUP.md.
 5. **Publishing History** and **Analytics** (YouTube statistics from the official API).
 See AUTO_PUBLISHER_GUIDE.md.
 
+## AI Assistant (review → metadata → hook → cover → translate → preview → approve)
+Workflow: *Shorts first, translation second, publishing last.* Open **AI Assistant** (or the round chat button at the
+bottom-right of every page), pick a finished reel, then use the tabs:
+1. **Review** — verified checks (resolution, 9:16, duration per platform, codecs, loudness, silence, black/frozen
+   frames, subtitle speed/sync/language, rights, Facebook/TikTok/YouTube limits) plus an optional text-AI opinion of
+   the hook, story and clarity. The 0–100 score is an *estimate of quality*, never a prediction of views. Frames are
+   judged by AI only if a vision model (e.g. `gemma3`) is installed in Ollama and you tick the option.
+2. **Title & text** — titles in 9 styles and 10 languages (Khmer is written as natural Cambodian Khmer), separate
+   Facebook / TikTok / YouTube descriptions, grouped hashtags (main, niche, language, location). Nothing is called
+   “trending” (no verified trend data). Source attribution and the AI label are added automatically. Edit, then **Save**.
+3. **Hook** — measures the first seconds (silence, black, first subtitle) and suggests better openings and on-screen
+   text. **Preview** renders 6 s at 720p; **Create improved video** makes a NEW video (trim + text); the original stays.
+4. **Cover** — the sharpest well-exposed frames (faces preferred), optional Khmer/English text. YouTube can use it as a
+   custom thumbnail (verified channel); TikTok only uses a frame time; Facebook covers are set in Facebook itself.
+5. **Translate** (also the **AI Video Translator** page) — new version with translated subtitles and an Edge TTS voice
+   in km/en/th/vi/zh/ja/ko/fr/es/id. Reels cut from a long video are re-rendered so the old captions are not underneath.
+   Check the translation before publishing.
+6. **Preview & schedule** — simulated Facebook Reels / TikTok / YouTube Shorts layouts with your text, compatibility
+   problems, rights confirmation and AI label. **Save for my approval** queues it; approve it in **Auto Publisher**.
+7. **Organic Boost** — free improvement plan from the review, your saved text and real analytics.
+
+Chat examples: “Analyze this video”, “Generate a better title”, “Translate the description into Khmer”, “Improve the
+first three seconds”, “Prepare this video for TikTok”, “Schedule three videos tomorrow”, “Recommend which video I
+should promote”. The chat only reads; anything that creates something shows a button you must click, and it never
+publishes or deletes.
+
+**Organic Boost page** — official metrics per post (missing ≠ zero), best platform/language/hour/length once there are
+at least 3 measured posts, posting times from your data after 10 measured posts (otherwise the default 07:00, 12:00,
+19:00), and a daily/weekly content plan that skips used topics.
+
+**Paid Promotion page** — off by default (`PAID_BOOST_ENABLED=false`). When enabled it only prepares a plan; you type
+`APPROVE <amount> USD` for that exact plan, then create and pay for it yourself in Meta Ads Manager, TikTok Ads Manager
+or Google Ads. The app never creates, activates or funds campaigns, and any budget change needs a new approval.
+
 ## Good practice
 - Check facts, names and dates in AI scripts before approving posts.
 - Keep *Label as AI-generated content* on for AI visuals or voices.

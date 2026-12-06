@@ -153,7 +153,9 @@ class TikTok(Platform):
                         "is_aigc": bool(o.get("ai_generated", True)),
                         "brand_content_toggle": bool(o.get("brand_content", False)),
                         "brand_organic_toggle": bool(o.get("brand_organic", False))}
-                d = self._post("post/publish/video/init/", ctx.token, {"post_info": post, "source_info": source})
+                if isinstance(o.get("cover_timestamp_ms"), int) and o["cover_timestamp_ms"] >= 0:
+                    post["video_cover_timestamp_ms"] = o["cover_timestamp_ms"]  # cover = a frame of the video
+                d =self._post("post/publish/video/init/", ctx.token, {"post_info": post, "source_info": source})
             else:
                 d = self._post("post/publish/inbox/video/init/", ctx.token, {"source_info": source})
             ctx.save_state({"publish_id": d["publish_id"], "upload_url": d["upload_url"], "upload_url_at": time.time(),

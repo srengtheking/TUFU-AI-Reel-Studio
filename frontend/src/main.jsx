@@ -1,4 +1,4 @@
-import { FiBarChart2, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
+import { FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,6 +23,8 @@ import AIImage from "./pages/AIImage.jsx";
 import Movie from "./pages/Movie.jsx";
 import { Analytics, AutoPublisher, PublishForm, PublishHistory, Settings, SocialAccounts } from "./pages/Publisher.jsx";
 import ContentCalendar from "./pages/Schedule.jsx";
+import Assistant, { AssistantPanel } from "./pages/Assistant.jsx";
+import { OrganicBoost, PaidPromotion } from "./pages/Growth.jsx";
 
 function useHashRoute() {
   const get = () =>
@@ -68,27 +70,32 @@ function useTheme() {
   return [theme, setTheme];
 }
 
+// Order follows the product spec; the remaining tools follow.
 const NAV = [
   ["dashboard", "nav_dashboard", FiGrid],
-  ["create/auto", "nav_quick", FiZap],
-  ["movie", "nav_movie", FiVideo],
+  ["create/long", "nav_long", FiScissors],
+  ["translator", "nav_translator", FiGlobe],
   ["t2v", "nav_t2v", FiFilm],
   ["i2v", "nav_i2v", FiImage],
-  ["aiimage", "nav_aiimage", FiFeather],
-  ["voices", "nav_tts", FiVolume2],
-  ["create/long", "nav_long", FiScissors],
   ["create/text", "nav_editor", FiEdit3],
   ["media", "nav_media", FiLayers],
-  ["projects", "nav_projects", FiFolder],
+  ["assistant", "nav_assistant", FiMessageSquare],
   ["publisher", "nav_publisher", FiShare2],
   ["accounts", "nav_accounts", FiUsers],
   ["calendar", "nav_content_calendar", FiCalendar],
-  ["history", "nav_history", FiClock],
+  ["organic", "nav_organic", FiTrendingUp],
+  ["paid", "nav_paid", FiDollarSign],
   ["analytics", "nav_analytics", FiBarChart2],
   ["providers", "nav_providers", FiCpu],
+  ["settings", "nav_settings", FiSliders],
+  ["create/auto", "nav_quick", FiZap],
+  ["movie", "nav_movie", FiVideo],
+  ["aiimage", "nav_aiimage", FiFeather],
+  ["voices", "nav_tts", FiVolume2],
+  ["projects", "nav_projects", FiFolder],
+  ["history", "nav_history", FiClock],
   ["batch", "nav_batch", FiPlusSquare],
   ["brand", "nav_brand", FiDroplet],
-  ["settings", "nav_settings", FiSliders],
   ["system", "nav_system", FiSettings],
 ];
 
@@ -152,6 +159,18 @@ function Shell() {
       break;
     case "analytics":
       page = <Analytics />;
+      break;
+    case "assistant":
+      page = <Assistant tab={sub} />;
+      break;
+    case "translator":
+      page = <Assistant key="translator" tab="translate-only" />;
+      break;
+    case "organic":
+      page = <OrganicBoost />;
+      break;
+    case "paid":
+      page = <PaidPromotion />;
       break;
     case "settings":
       page = <Settings />;
@@ -240,6 +259,7 @@ function Shell() {
       <main id="main" tabIndex={-1}>
         {page}
       </main>
+      {section !== "assistant" && <AssistantPanel />}
     </div>
   );
 }

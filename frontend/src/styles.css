@@ -1542,3 +1542,46 @@ button.small,
   max-width: 200px;
   border-radius: 8px;
 }
+
+/* AI assistant */
+.as-picker { align-items: flex-end; }
+.as-picker .field { flex: 1 1 320px; }
+.as-mini { width: 120px; max-height: 200px; border-radius: 8px; background: #000; }
+.as-score { display: flex; gap: 16px; align-items: center; margin: 12px 0; }
+.as-score-big { font-size: 3rem; font-weight: 800; line-height: 1; min-width: 110px; text-align: center; }
+.as-score-big small { font-size: 1rem; color: var(--muted); }
+.as-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; }
+.as-cat { display: grid; gap: 4px; }
+.chip.basis-verified { background: #14532d; color: #dcfce7; }
+.chip.basis-ai, .chip.basis-vision-ai { background: #3730a3; color: #e0e7ff; }
+.chip.basis-analytics { background: #075985; color: #e0f2fe; }
+.as-titles li { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.as-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin: 10px 0; }
+.as-frame { display: flex; flex-direction: column; gap: 4px; padding: 4px; background: var(--panel-2); border: 2px solid transparent; }
+.as-frame.on { border-color: var(--accent); }
+.as-frame img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 6px; }
+.as-cover { width: 180px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; }
+.phone { position: relative; width: min(300px, 100%); aspect-ratio: 9 / 16; border-radius: 28px; overflow: hidden; background: #000;
+  border: 8px solid #222; box-shadow: 0 8px 30px rgb(0 0 0 / 35%); margin: 0 auto; }
+.phone video { width: 100%; height: 100%; object-fit: cover; }
+.phone-overlay { position: absolute; left: 10px; right: 52px; bottom: 44px; color: #fff; text-shadow: 0 1px 3px #000;
+  font-size: 0.8rem; display: grid; gap: 3px; pointer-events: none; }
+.phone-name { font-weight: 700; }
+.phone-title { font-weight: 700; font-size: 0.9rem; }
+.phone-tags { color: #c7d2fe; }
+.phone-label { font-size: 0.7rem; background: rgb(0 0 0 / 50%); padding: 1px 6px; border-radius: 4px; justify-self: start; }
+.phone-side { position: absolute; right: 8px; bottom: 60px; display: grid; gap: 14px; font-size: 1.3rem; color: #fff; pointer-events: none; }
+.phone-youtube { border-color: #3f0d0d; }
+.phone-facebook { border-color: #0b2a5b; }
+.as-chat { display: flex; flex-direction: column; gap: 8px; }
+.as-msgs { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 4px; }
+.as-msg { display: flex; flex-direction: column; gap: 4px; max-width: 92%; }
+.as-msg.user { align-self: flex-end; align-items: flex-end; }
+.as-bubble { white-space: pre-wrap; padding: 8px 10px; border-radius: 12px; background: var(--panel-2); font-size: 0.9rem; }
+.as-msg.user .as-bubble { background: var(--accent); color: var(--accent-ink); }
+.as-chat form input { flex: 1; }
+.as-fab { position: fixed; right: 18px; bottom: 18px; width: 52px; height: 52px; border-radius: 50%; z-index: 40;
+  display: grid; place-items: center; font-size: 1.3rem; box-shadow: 0 6px 20px rgb(0 0 0 / 35%); }
+.as-panel { position: fixed; right: 18px; bottom: 80px; width: min(420px, calc(100vw - 36px)); max-height: calc(100vh - 110px);
+  overflow-y: auto; z-index: 40; box-shadow: 0 10px 40px rgb(0 0 0 / 45%); }
+@media (max-width: 700px) { .as-panel { right: 8px; left: 8px; width: auto; bottom: 76px; } }

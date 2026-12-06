@@ -262,6 +262,37 @@ MIGRATIONS: list[str] = [
     CREATE INDEX IF NOT EXISTS idx_imports_updated ON imports(updated_at);
     CREATE INDEX IF NOT EXISTS idx_assets_sha ON assets(sha256);
     """,
+    # v8: AI assistant (saved post metadata per video, paid-promotion plans, chat history)
+    """
+    CREATE TABLE IF NOT EXISTS video_meta (
+        job_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        data TEXT NOT NULL DEFAULT '{}',
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (job_id, file)
+    );
+    CREATE TABLE IF NOT EXISTS paid_plans (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        job_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft',
+        budget_usd REAL NOT NULL DEFAULT 0,
+        days INTEGER NOT NULL DEFAULT 1,
+        data TEXT NOT NULL DEFAULT '{}',
+        approved_budget_usd REAL,
+        approved_at REAL,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS assistant_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        data TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL
+    );
+    """,
 ]
 
 

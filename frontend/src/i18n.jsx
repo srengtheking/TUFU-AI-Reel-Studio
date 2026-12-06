@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import { loadLocal, saveLocal } from "./api.js";
+import { ASSIST } from "./i18n_assistant.js";
 
 const en = {
   app: "TUFU AI Reel Studio",
@@ -677,6 +678,7 @@ const en = {
   quota_reset_confirm: "Reset the studio's local quota counter? Only do this if the provider's allowance has really reset.",
   resets: "resets",
   voice_piper: "Piper (local, offline)",
+  ...ASSIST.en,
 };
 
 const km = {
@@ -1352,6 +1354,7 @@ const km = {
   quota_reset_confirm: "កំណត់បញ្ជររាប់កូតាក្នុងស្ទូឌីយោឡើងវិញ? សូមធ្វើបែបនេះ តែពេលកូតារបស់អ្នកផ្តល់ពិតជាបានកំណត់ឡើងវិញប៉ុណ្ណោះ។",
   resets: "កំណត់ឡើងវិញ",
   voice_piper: "Piper (ក្នុងម៉ាស៊ីន គ្មានអ៊ីនធឺណិត)",
+  ...ASSIST.km,
 };
 
 const DICTS = { en, km };
