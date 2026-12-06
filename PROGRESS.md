@@ -894,6 +894,16 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
   scopes not requested; manual entry used instead).
 
 ## Next action
+Creator Business Platform spec — remaining, in order:
+A. Phase 4 publisher gaps: manual export package per platform (MP4 + title/description/hashtags + SRT + cover +
+   credits + disclosure notes) when direct publishing is unavailable; language-specific default accounts;
+   live-test Facebook/TikTok once their apps exist.
+B. Phase 6 content agent: global pause/resume/emergency stop over scheduler + publisher, daily quality and
+   rights gates (no filler: block items with generic template scripts or rights blockers), 3/day at
+   07:00/12:00/19:00 Asia/Phnom_Penh as the default plan, persistent runs, duplicate prevention.
+C. Khmer quality tools: custom vocabulary / name + pronunciation dictionary applied to TTS and captions,
+   transcript/subtitle correction editor, human-review flag; test with real Khmer recordings.
+D. Docs: USER_GUIDE.md; README.md + TEST_REPORT.md have uncommitted user/Codex edits — update only with approval.
 0. Long Video to Reels from links: done and live-verified (direct link, Khmer, 30 min, restart). Optional next:
    test a Drive public file and your own YouTube upload when available, and check clip choice on a real talk video.
 1. Gemini text AI: done and live-verified. Improve visual matching for abstract scene prompts (scene 3 nebula) —
