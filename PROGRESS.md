@@ -381,9 +381,19 @@ Not verified / limitations:
 - Vision review on CPU takes minutes. FB Reels cover is not set by API. TikTok cover only via direct post.
 - Translation of non-reels videos keeps the original burned captions (sidecar SRT + dub instead), documented in the UI.
 
+### Live YouTube test (2026-12-06, user-approved, private)
+- User created their own Google OAuth client (Testing mode) and connected channel "Tufu" via Social Accounts → Connect.
+  Setup errors hit and fixed by the user (now in SOCIAL_MEDIA_SETUP.md troubleshooting): access_denied (not a test
+  user), channels 403 (API not enabled), "no YouTube channel" (wrong identity picked).
+- Publish job 203b1387ee8b43c5a628675de06dce44: Khmer reel 508051a0…/reel.mp4, privacy private, AI label on, no
+  thumbnail; queued with approve=false → approved at the user's request → queued → uploaded → processing → `published`
+  ("YouTube: private"), https://www.youtube.com/watch?v=W6EoTnPd3tE. Metrics fetch returned real zeros from
+  `videos.statistics` (viewCount 0, likeCount 0, commentCount 0).
+- Still not live-tested: Facebook, TikTok, scheduled publishAt, custom thumbnails, Analytics with real traffic.
+
 ## Next action
-- AI Assistant (v0.6.0): connect one account per platform and do a private/draft post from *Preview & schedule*,
-  then fetch metrics to exercise Organic Boost with real data; review Khmer hashtags/descriptions before posting.
+- AI Assistant (v0.6.0): YouTube live-tested (private). Next: Facebook/TikTok draft posts when the user has developer
+  apps; re-fetch YouTube metrics after a few days to exercise Organic Boost with real data.
 0. Done 2026-12-05: stock safe search (v0.4.6) and full regression (v0.4.7, below). Open from the regression: stock relevance for loosely described scenes (Khmer one-click picked weakly related images); one-click visuals time depends on Commons download speed.
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
 1. (User) Optional free Pexels/Pixabay keys in `.env` → live-test those providers.

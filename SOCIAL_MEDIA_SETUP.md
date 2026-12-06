@@ -5,8 +5,8 @@ uses passwords, browser automation or unofficial endpoints. Tokens are stored en
 (key: `data/secret.key` or `TOKEN_ENCRYPTION_KEY`), refreshed automatically and never returned by the API.
 Back up `data/secret.key` together with the database, or you will need to reconnect accounts.
 
-**Status: implemented and mock-tested only. No live post was made** (no developer credentials were available).
-Do the first real test with a private/draft post.
+**Status:** YouTube was live-tested on 2026-12-06: connect + one private upload + statistics fetch. Facebook and
+TikTok are implemented and mock-tested only (no live post). Do the first real test with a private/draft post.
 
 ## YouTube (YouTube Data API v3)
 1. https://console.cloud.google.com/ → create a project → enable **YouTube Data API v3**.
@@ -21,6 +21,15 @@ Limits: unverified API projects (created after 28 July 2020) can upload only **p
 project passes Google's audit; default quota ≈ 100 uploads/day; custom thumbnails need a verified channel.
 Privacy defaults to *private*. A scheduled time sets `publishAt` (YouTube keeps the video private until then).
 YouTube decides whether a vertical/square video ≤ 3 min becomes a Short — `#Shorts` does not guarantee it.
+
+Troubleshooting (seen in the first live setup):
+- **Google page "Error 403: access_denied"** → the app is in *Testing* and the Google account you signed in with
+  is not a test user. Google Auth Platform → Audience → Test users → add that exact Gmail; keep status *Testing*.
+- **"Connection failed: YouTube … 403"** after sign-in → YouTube Data API v3 is not enabled in the same project
+  (or a permission box was unticked). Enable it, wait a few minutes, connect again.
+- **"This Google account has no YouTube channel"** → you picked an identity without a channel. If the channel is
+  a Brand Account, choose the channel on Google's second picker; otherwise create a channel on youtube.com.
+  To get the picker again, remove the app at https://myaccount.google.com/permissions and reconnect.
 
 ## Facebook Page Reels (Graph API v27.0)
 1. https://developers.facebook.com/ → create an app (type *Business*) → add **Facebook Login for Business**.
