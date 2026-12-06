@@ -1,4 +1,4 @@
-import { FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
+import { FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiChevronDown, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -70,34 +70,87 @@ function useTheme() {
   return [theme, setTheme];
 }
 
-// Order follows the product spec; the remaining tools follow.
-const NAV = [
-  ["dashboard", "nav_dashboard", FiGrid],
-  ["create/long", "nav_long", FiScissors],
-  ["translator", "nav_translator", FiGlobe],
-  ["t2v", "nav_t2v", FiFilm],
-  ["i2v", "nav_i2v", FiImage],
-  ["create/text", "nav_editor", FiEdit3],
-  ["media", "nav_media", FiLayers],
-  ["assistant", "nav_assistant", FiMessageSquare],
-  ["publisher", "nav_publisher", FiShare2],
-  ["accounts", "nav_accounts", FiUsers],
-  ["calendar", "nav_content_calendar", FiCalendar],
-  ["organic", "nav_organic", FiTrendingUp],
-  ["paid", "nav_paid", FiDollarSign],
-  ["analytics", "nav_analytics", FiBarChart2],
-  ["providers", "nav_providers", FiCpu],
-  ["settings", "nav_settings", FiSliders],
-  ["create/auto", "nav_quick", FiZap],
-  ["movie", "nav_movie", FiVideo],
-  ["aiimage", "nav_aiimage", FiFeather],
-  ["voices", "nav_tts", FiVolume2],
-  ["projects", "nav_projects", FiFolder],
-  ["history", "nav_history", FiClock],
-  ["batch", "nav_batch", FiPlusSquare],
-  ["brand", "nav_brand", FiDroplet],
-  ["system", "nav_system", FiSettings],
+// Sidebar groups (dropdowns). Inside each group the order follows the product spec.
+const NAV_GROUPS = [
+  ["grp_create", FiFilm, [
+    ["create/long", "nav_long", FiScissors],
+    ["translator", "nav_translator", FiGlobe],
+    ["t2v", "nav_t2v", FiFilm],
+    ["i2v", "nav_i2v", FiImage],
+    ["create/text", "nav_editor", FiEdit3],
+    ["create/auto", "nav_quick", FiZap],
+    ["movie", "nav_movie", FiVideo],
+    ["aiimage", "nav_aiimage", FiFeather],
+    ["voices", "nav_tts", FiVolume2],
+    ["batch", "nav_batch", FiPlusSquare],
+  ]],
+  ["grp_library", FiFolder, [
+    ["media", "nav_media", FiLayers],
+    ["projects", "nav_projects", FiFolder],
+    ["brand", "nav_brand", FiDroplet],
+  ]],
+  ["grp_publish", FiShare2, [
+    ["assistant", "nav_assistant", FiMessageSquare],
+    ["publisher", "nav_publisher", FiShare2],
+    ["accounts", "nav_accounts", FiUsers],
+    ["calendar", "nav_content_calendar", FiCalendar],
+    ["history", "nav_history", FiClock],
+  ]],
+  ["grp_grow", FiTrendingUp, [
+    ["organic", "nav_organic", FiTrendingUp],
+    ["paid", "nav_paid", FiDollarSign],
+    ["analytics", "nav_analytics", FiBarChart2],
+  ]],
+  ["grp_system", FiSettings, [
+    ["providers", "nav_providers", FiCpu],
+    ["settings", "nav_settings", FiSliders],
+    ["system", "nav_system", FiSettings],
+  ]],
 ];
+const NAV = [["dashboard", "nav_dashboard", FiGrid], ...NAV_GROUPS.flatMap(([, , items]) => items)];
+
+function activeKey(section, sub) {
+  const full = sub ? `${section}/${sub}` : section;
+  if (NAV.some(([k]) => k === full)) return full;
+  if (NAV.some(([k]) => k === section)) return section;
+  return "dashboard";
+}
+
+function SideNav({ section, sub, onNavigate }) {
+  const { t } = useI18n();
+  const current = activeKey(section, sub);
+  const [open, setOpen] = useState(() => loadLocal("tufu-nav-open", { grp_create: true }));
+  const currentGroup = NAV_GROUPS.find(([, , items]) => items.some(([k]) => k === current))?.[0];
+  useEffect(() => {  // always reveal the group of the page you are on
+    if (currentGroup && !open[currentGroup]) setOpen((o) => ({ ...o, [currentGroup]: true }));
+  }, [currentGroup]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { saveLocal("tufu-nav-open", open); }, [open]);
+  const link = ([key, label, Icon]) => (
+    <a key={key} href={`#/${key}`} className={key === current ? "active" : ""} aria-current={key === current ? "page" : undefined}
+      onClick={onNavigate}>
+      <Icon aria-hidden="true" /> <span>{t(label)}</span>
+    </a>
+  );
+  return (
+    <nav id="studio-nav" aria-label={t("menu")}>
+      {link(NAV[0])}
+      {NAV_GROUPS.map(([gid, GIcon, items]) => {
+        const isOpen = !!open[gid];
+        const hasActive = gid === currentGroup;
+        return (
+          <div key={gid} className={`nav-group ${isOpen ? "open" : ""}`}>
+            <button type="button" className={`nav-group-btn ${hasActive ? "has-active" : ""}`} aria-expanded={isOpen}
+              aria-controls={`nav-${gid}`} onClick={() => setOpen({ ...open, [gid]: !isOpen })}>
+              <GIcon aria-hidden="true" /> <span>{t(gid)}</span>
+              <FiChevronDown className="nav-chevron" aria-hidden="true" />
+            </button>
+            {isOpen && <div id={`nav-${gid}`} className="nav-group-items">{items.map(link)}</div>}
+          </div>
+        );
+      })}
+    </nav>
+  );
+}
 
 function Shell() {
   const { t, lang, setLang } = useI18n();
@@ -218,21 +271,7 @@ function Shell() {
         <a className="button generate-cta" href="#/t2v">
           <FiFilm aria-hidden="true" /> {t("generate_video_btn")}
         </a>
-        <nav id="studio-nav" aria-label={t("menu")} onClick={() => setMenu(false)}>
-          {NAV.map(([key, label, Icon]) => {
-            const full = sub ? `${section}/${sub}` : section;
-            const exact = NAV.some(([k]) => k === full);
-            const on =
-              key === full ||
-              (!exact && key === section) ||
-              (key === "dashboard" && !NAV.some(([k]) => k === section || k === full));
-            return (
-              <a key={key} href={`#/${key}`} className={on ? "active" : ""} aria-current={on ? "page" : undefined}>
-                <Icon aria-hidden="true" /> <span>{t(label)}</span>
-              </a>
-            );
-          })}
-        </nav>
+        <SideNav section={section} sub={sub} onNavigate={() => setMenu(false)} />
         <button
           className="ghost lang-toggle"
           onClick={() => setLang(lang === "en" ? "km" : "en")}

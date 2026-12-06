@@ -171,6 +171,60 @@ pre {
   height: 18px;
   flex-shrink: 0;
 }
+.sidebar nav {
+  overflow-y: auto;
+  min-height: 0;
+}
+.nav-group-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+}
+.nav-group-btn:hover {
+  background: var(--panel-2);
+}
+.nav-group-btn span {
+  flex: 1;
+}
+.nav-group-btn .nav-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s ease;
+  color: var(--muted);
+}
+.nav-group.open .nav-chevron {
+  transform: rotate(180deg);
+}
+.nav-group-btn.has-active:not([aria-expanded="true"])::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, #2e75b6);
+}
+.nav-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+.nav-group-items a {
+  padding: 7px 10px;
+  font-size: 0.94em;
+}
 button.menu-btn {
   display: none;
 }
