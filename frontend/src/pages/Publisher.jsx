@@ -514,7 +514,6 @@ export function Settings() {
   const s = usePoll("/api/settings");
   if (!s.data) return <div className="page"><ErrorBox error={s.error} /><Spinner /></div>;
   const groups = {
-    [t("nav_providers")]: ["BIGMODEL_API_KEY", "AGNES_API_KEY"],
     YouTube: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URI"],
     Facebook: ["META_APP_ID", "META_APP_SECRET", "META_REDIRECT_URI"],
     TikTok: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET", "TIKTOK_REDIRECT_URI"],

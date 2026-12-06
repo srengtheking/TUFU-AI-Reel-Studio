@@ -454,11 +454,23 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
   checked: Khmer captions shaped correctly. Weak point (stock matching, not Gemini): scene 3 ("millions of sandstone
   blocks") got a space-nebula image.
 
+### Removed CogVideoX-Flash and Agnes (user request)
+- Deleted `app/videogen/cogvideox.py`, `app/videogen/agnes.py`, their config/vault keys (`BIGMODEL_API_KEY`,
+  `AGNES_API_KEY`), the Settings-page group and .env.example entries; docs updated (PROVIDERS, FREE_VIDEO_API_SETUP,
+  FEATURES). Registry now `{"comfyui"}`; the schemas accept any registered provider name and `choose()` refuses an
+  unknown/removed name with a clear 409 instead of a 500. The busy-retry, policy, cache, resume and cancel logic is kept.
+- The background Agnes retry loop was stopped and its running job cancelled; the Agnes key saved in the UI was deleted
+  from `app_settings` (1 row). Old `video_generations` history rows are kept.
+- `tests/test_videogen.py` rewritten around stand-in providers (22 tests incl. "only comfyui remains").
+  Full suite: 174 passed, 2 failed (the known test_visuals stock-matching expectations). ruff clean, frontend built.
+- Docker rebuilt: `/api/video/providers` → `["comfyui"]`; Text to Video shows the new "only your own ComfyUI server …
+  or a labelled fallback" notice; Settings page has no BigModel/Agnes entry; no console errors.
+
 ## Next action
 1. Gemini text AI: done and live-verified. Improve visual matching for abstract scene prompts (scene 3 nebula) —
    overlaps the open Codex stock-relevance work in stock.py/visuals.py.
-2. Agnes: check the background retry result; if the queue stays full, retry at another time of day. BigModel needs a
-   phone number from a supported country.
+2. AI video: no cloud provider left. Real generative video needs a ComfyUI server with a GPU, or a new provider the
+   user chooses (paid ones only with approval + budget).
 2. Create a Google OAuth client and do the first real YouTube upload as **private**; then Facebook (draft) and
    TikTok (SELF_ONLY / inbox) once their apps are set up with HTTPS redirect URIs.
 3. Let the Codex stock-relevance task finish and fix/accept the two `tests/test_visuals.py` expectations.

@@ -305,7 +305,7 @@ class AIVideoRequest(BaseModel):
     mode: Literal["text", "image"] = "text"
     prompt: str = Field(min_length=3, max_length=2000)
     negative_prompt: str = Field(default="", max_length=1000)
-    provider: Literal["auto", "cogvideox", "agnes", "comfyui"] = "auto"
+    provider: str = Field(default="auto", pattern=r"^[a-z0-9_]{1,30}$")  # auto | a registered provider (comfyui)
     model: str = Field(default="", max_length=80)
     duration: int = Field(default=5, ge=2, le=12)
     aspect: Aspect = "9:16"
@@ -353,7 +353,7 @@ class AutoReelRequest(BaseModel):
     # Generative AI video for scenes: off | prefer (AI clips where possible, other visuals for the rest,
     # labelled per scene) | only (fail clearly when a scene cannot get an AI clip)
     ai_video: Literal["off", "prefer", "only"] = "off"
-    ai_video_provider: Literal["auto", "cogvideox", "agnes", "comfyui"] = "auto"
+    ai_video_provider: str = Field(default="auto", pattern=r"^[a-z0-9_]{1,30}$")  # auto | a registered provider
     ai_video_scenes: int = Field(default=4, ge=1, le=12)  # quota guard: AI clips per reel
     ai_video_style: VideoStyle = "cinematic"
     image_to_video: bool = False  # animate each scene's chosen image with AI video (where supported)

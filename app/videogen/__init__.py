@@ -26,12 +26,11 @@ from .. import vault
 from ..config import Settings
 from ..db import immediate, session
 from ..providers import ProviderError
-from .agnes import Agnes
-from .base import FREE, ProviderBusy, FREE_TRIAL, PAID, UNKNOWN, ModelInfo, VideoProvider, VideoRequest
-from .cogvideox import CogVideoX
+from .base import FREE, FREE_TRIAL, PAID, UNKNOWN, ModelInfo, ProviderBusy, VideoProvider, VideoRequest
 from .comfyui_video import ComfyUIVideo
 
-PROVIDERS: dict[str, type[VideoProvider]] = {"cogvideox": CogVideoX, "agnes": Agnes, "comfyui": ComfyUIVideo}
+# Cloud adapters (Zhipu CogVideoX-Flash, Agnes) were removed at the user's request on 2026-12-06.
+PROVIDERS: dict[str, type[VideoProvider]] = {"comfyui": ComfyUIVideo}
 COST_RANK = {FREE: 0, FREE_TRIAL: 1, PAID: 2, UNKNOWN: 3}
 POLL_TIMEOUT_S = 30 * 60
 # Provider busy at submit (429/503, queue full): resubmit with backoff for up to this long
@@ -179,6 +178,8 @@ def status(settings: Settings) -> list[dict]:
 def choose(settings: Settings, req: VideoRequest, name: str = "auto", model: str = "",
            approve_cost: bool = False) -> list[tuple[VideoProvider, ModelInfo]]:
     """Candidates in priority order that pass the policy; raises PolicyError with every reason if none do."""
+    if name != "auto" and name not in PROVIDERS:
+        raise PolicyError(f"Unknown or removed AI video provider '{name}'. Available: {', '.join(PROVIDERS) or 'none'}")
     names = list(PROVIDERS) if name == "auto" else [name]
     if name == "auto" and settings.video_provider in PROVIDERS:
         names.remove(settings.video_provider)

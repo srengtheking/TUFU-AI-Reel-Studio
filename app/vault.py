@@ -24,8 +24,6 @@ from .providers import ProviderError
 
 # Settings that may be saved from the UI (name -> Settings attribute used for the .env value)
 CONFIGURABLE: dict[str, str] = {
-    "BIGMODEL_API_KEY": "bigmodel_api_key",
-    "AGNES_API_KEY": "agnes_api_key",
     "GEMINI_API_KEY": "gemini_api_key",
     "GEMINI_MODEL": "gemini_model",
     "TEXT_PROVIDER": "text_provider",

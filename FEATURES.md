@@ -8,8 +8,8 @@ network/provider · **impl** = implemented, not tested · **blocked** = needs cr
 | Reels | One-click reel (topic → script → visuals → voice → captions → music → MP4), EN/KM | live (v0.4.7 regression) |
 | Reels | Text/Image to Reel editor, storyboard, captions (Khmer-safe wrapping), transitions, effects, brand | live |
 | Reels | Long video → shorts (scene/energy analysis, transcript, crop/face track) | live (face track: fixture only) |
-| AI video | Text-to-Video with provider/model/duration/aspect/resolution/style/camera/motion/seed/negative | mock; live **blocked** (no BigModel/Agnes key) |
-| AI video | Image-to-Video (CogVideoX inline image; ComfyUI workflow) | mock (CogVideoX); ComfyUI impl |
+| AI video | Text-to-Video with provider/model/duration/aspect/resolution/style/camera/motion/seed/negative | mock (stand-in provider); only ComfyUI left (cloud adapters removed 2026-12-06), live **blocked** (no ComfyUI server/GPU) |
+| AI video | Image-to-Video (ComfyUI workflow) | ComfyUI impl, not tested |
 | AI video | FREE_ONLY, budget, approval, daily limits, cache, resume after restart, auto fallthrough | mock |
 | AI video | Explicit labelled fallbacks (animated still, stock) | mock (animated still rendered with real FFmpeg) |
 | AI video | One-click "AI video: prefer / only", image-to-video scenes, per-scene labels | mock (real render) |

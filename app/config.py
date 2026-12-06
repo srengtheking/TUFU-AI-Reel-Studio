@@ -103,11 +103,9 @@ class Settings:
     # Generative AI video (cloud APIs; see PROVIDERS.md). FREE_ONLY blocks anything not verified free.
     free_only: bool = True
     video_generation_enabled: bool = True
-    video_provider: str = "auto"  # auto | cogvideox | agnes | comfyui
+    video_provider: str = "auto"  # auto | comfyui
     daily_ai_budget_usd: float = 0.0
     video_daily_limit: int = 20  # AI video generations per provider per day (protects free quotas)
-    bigmodel_api_key: str = ""  # Zhipu BigModel (open.bigmodel.cn): CogVideoX-Flash, free model
-    agnes_api_key: str = ""  # Agnes AI (apihub.agnes-ai.com): agnes-video-2.5-flash, $0 trial price
     # Text AI (scripts, topics, post text): auto = Gemini when a key is saved, else Ollama
     text_provider: str = "auto"  # auto | gemini | ollama
     gemini_api_key: str = ""
@@ -225,8 +223,6 @@ def get_settings() -> Settings:
         video_provider=os.getenv("VIDEO_PROVIDER", "auto").strip().lower() or "auto",
         daily_ai_budget_usd=_float("DAILY_AI_BUDGET_USD", 0.0),
         video_daily_limit=max(0, _int("VIDEO_DAILY_LIMIT", 20)),
-        bigmodel_api_key=os.getenv("BIGMODEL_API_KEY", "").strip(),
-        agnes_api_key=os.getenv("AGNES_API_KEY", "").strip(),
         text_provider=os.getenv("TEXT_PROVIDER", "").strip().lower(),
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "").strip(),
