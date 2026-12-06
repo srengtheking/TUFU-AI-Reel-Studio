@@ -339,7 +339,7 @@ function CaptionEditor({ video, onClose, onChanged }) {
                 ))}
               </div>
               <div className="row gap wrap">
-                <button className="ghost" onClick={fixTiming}><FiClock aria-hidden="true" /> {t("lq_fix_timing")}</button>
+                <button className="ghost" onClick={fixTiming}><FiClock aria-hidden="true" /> {t("lq_fix_timing")}{!dirty && d.timing_fixable > 0 ? ` (${d.timing_fixable})` : ""}</button>
                 <button onClick={save} disabled={busy || !dirty}>{busy ? <Spinner /> : <FiSave aria-hidden="true" />} {t("lq_save_captions")}</button>
               </div>
               {timing && <p className="small">{t("lq_timing_res")}: {timing.changes.length}{timing.warnings.length > 0 && ` · ${timing.warnings.map((w) => w.what).join("; ")}`}</p>}

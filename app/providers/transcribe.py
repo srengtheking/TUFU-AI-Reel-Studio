@@ -186,10 +186,17 @@ def _transcribe(
     notes: list[str] = []
     if fixes:
         notes.append(f"Your dictionary corrected {fixes} word(s) in the transcript.")
+    from ..textcheck import loops
+
+    looped = [x for x in out if loops(x["text"])]
+    if looped:
+        at = ", ".join(f"{int(x['start'] // 60)}:{int(x['start'] % 60):02d}" for x in looped[:5])
+        notes.append(f"Repeated syllables at {at}: the recognizer looped there (often at the end of a clip). Check and edit those lines.")
     if used_model and used_model == settings.whisper_model_km:
         notes.append(
-            f"Khmer transcript from '{used_model}'. In our test about 1 in 5 characters was wrong "
-            "(similar-sounding spellings); review it, or paste the correct script to keep the timing."
+            f"Khmer transcript from '{used_model}'. In our tests about 1 in 5 characters was wrong on clean synthetic "
+            "speech and about half on real read speech (similar-sounding spellings, names, numbers): review it in "
+            "Language check, add recurring names to your dictionary, or paste the correct script to keep the timing."
         )
     if detected == "km" and out and khmer_ratio(" ".join(x["text"] for x in out)) < 0.5:
         notes.append(

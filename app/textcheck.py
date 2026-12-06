@@ -83,6 +83,14 @@ def _english_rules(text: str) -> list[dict]:
     return out
 
 
+_LOOP = re.compile(r"(\S{2,8}?)(?:​?\1){3,}")
+
+
+def loops(text: str) -> list[tuple[int, int]]:
+    """Spans where a short chunk repeats 4+ times in a row ("ស្លីស្លីស្លីស្លី"): a typical speech-recognition loop."""
+    return [(m.start(), m.end()) for m in _LOOP.finditer(text) if not m.group(1).isdigit()]
+
+
 def proofread(text: str, lang: str, vocab: list[dict] | None = None) -> dict:
     """Issues + the text with every certain fix applied. ``vocab``: dictionary entries of the language."""
     from . import lexicon
@@ -94,8 +102,12 @@ def proofread(text: str, lang: str, vocab: list[dict] | None = None) -> dict:
         issues.append(_issue(m.start(), m.end(), repr(m.group(0)), "control", "Invisible control character", "", "error"))
     for m in re.finditer(r"(?<=\S)( {2,})(?=\S)", text):
         issues.append(_issue(m.start(1), m.end(1), m.group(1), "space", "Double space", " ", "info"))
+    looped = loops(text)
+    for a, b in looped:
+        issues.append(_issue(a, b, text[a:b], "loop", "Repeated syllables: usually a speech-recognition loop; check what was said", None, "error"))
     km = lang == "km" or is_khmer(text)
-    issues += _khmer_rules(text) if km else _english_rules(text)
+    rules = _khmer_rules(text) if km else _english_rules(text)
+    issues += [i for i in rules if not (i["kind"] == "repeat" and any(a <= i["start"] < b for a, b in looped))]  # one issue per loop
     for h in lexicon.find_variants(text, vocab or []):
         issues.append(_issue(h["start"], h["end"], h["found"], "dictionary", f"Your dictionary spells this '{h['term']}'", h["term"]))
     issues.sort(key=lambda i: (i["start"], -i["end"]))

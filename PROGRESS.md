@@ -972,13 +972,49 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
   `data/bench/asr` are Edge TTS speech. faster-whisper is only in the Docker image and Docker Desktop was not running,
   so dictionary corrections on Whisper output are tested with a fake model only. AI proofreading not run live.
 
+### Real Khmer speech test — Google FLEURS (2026-12-07)
+- Data (user-approved download): first 6 clips of FLEURS `km_kh/audio/dev.tar.gz` (streamed, 6.3 MB kept, not the
+  233 MB archive) + `dev.tsv` transcripts, CC BY 4.0, in `data/bench/asr-real/` (original float WAV) and
+  `data/bench/asr-real16/` (16 kHz mono), with `SOURCE.txt`. Real read speech, 6 male speakers' clips, 9.5–25.7 s,
+  several with English names. `data/` is gitignored.
+- Run: Docker Desktop started; `tufu-reel-studio:local` (faster-whisper 1.2.1, ctranslate2 4.9.2), current `app/`
+  mounted read-only, `--network none`, scratch `DATA_DIR` (models mounted read-only, real DB untouched), model
+  `whisper-small-khmer-v2-ct2`, the app's own `transcribe.transcribe(..., "km")` (6 s windows). Script:
+  `scripts/bench_khmer_app_asr.py`.
+- Results (CER, spaces/punctuation ignored):
+  | Clip | 10054233 | 10109620 | 10179577 | 10285284 | 10290323 | 10304855 | mean |
+  |---|---|---|---|---|---|---|---|
+  | Khmer model (app path) | 0.420 | 0.460 | 0.662 | 0.405 | 0.440 | 0.512 | **0.483** |
+  | + dictionary (same output) | 0.203 | 0.460 | 0.590 | 0.364 | 0.440 | 0.502 | **0.426** |
+  Real speech is far harder than the synthetic clips (0.18): about half the characters are wrong. The dictionary
+  rows were added after seeing these errors (Byzantine, Sentinel Range, Mount Vinson, NSA, Rockhampton,
+  Antarctic): this shows the "fix a recurring name once" workflow, not an unbiased accuracy gain. A second full run
+  differed only by a random hallucinated tail on 10304855 (temperature fallback), so the dictionary effect was
+  measured on the same baseline output.
+- Vocabulary prompt on the Khmer model (temperature 0, 4 clips, mean CER): none 0.459, Latin-name prompt 0.546,
+  Khmer-name prompt 0.609 (one clip 1.37). Confirms: no prompt for the Khmer model.
+- Fixed from the real output: dictionary did not match across the zero-width spaces Whisper puts between Khmer words
+  (`រក​ខែម​ថន`) or Latin names touching Khmer letters (`mount vinsonស្វី`); recognition loops
+  (`ស្លីស្លីស្លីស្លី…`) are now flagged in proofreading (one issue per loop, no false hits in the 6 references or on
+  ៗ/repetition) and in transcript notes with their time; the Khmer transcript note now states the real-speech error
+  rate; the caption editor shows how many timing problems Fix timing can repair (real Whisper segments overlap,
+  e.g. 0.56–6.70 / 6.56–12.56).
+- Live (native dev server): test video from clip 10304855 with its real Whisper segments as captions → Review list
+  "not checked"; editor showed the repeated word (`លុះលុះ`, reference `លុកលុយ`), both loops, "Fix timing (2)" and
+  one too-fast warning on the hallucinated last line; Fix timing + save → overlaps gone, `.orig.srt` kept. Khmer
+  captions shaped correctly in the editor (screenshot checked).
+- Evidence: `tests/test_language.py` 7 passed (adds strings from the real output); full suite 379 passed,
+  2 deselected (342 s); ruff clean; frontend built.
+- Not verified: female speakers and noisy/music recordings (the first 6 dev clips are all male read speech);
+  Khmer captions burned into a rendered video from real ASR output.
+
 ## Next action
 Creator Business Platform spec — remaining, in order:
 A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.
 B. Done 2026-12-07 (content agent pause/resume/emergency stop, quality + rights gate, held/release).
 C. Done 2026-12-07 (Language check page: dictionary, proofreading, caption/translation editor, timing fix,
-   Khmer review gate). Still open: test with real Khmer recordings (needs a recording from you, or approval to
-   download a few CC BY clips from Google FLEURS) and in Docker with faster-whisper.
+   Khmer review gate); real-speech test with 6 FLEURS clips done (CER 0.48, dictionary 0.43). Optional: female/noisy
+   recordings; temperature-0 decoding was mixed (lower CER on 2 of 4 clips, higher on 2): more clips before changing the default.
 D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REPORT updated 2026-12-07).
 0. Long Video to Reels from links: done and live-verified (direct link, Khmer, 30 min, restart). Optional next:
    test a Drive public file and your own YouTube upload when available, and check clip choice on a real talk video.

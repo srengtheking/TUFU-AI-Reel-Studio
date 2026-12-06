@@ -176,3 +176,23 @@ def test_transcription_uses_dictionary(settings, monkeypatch, tmp_path):
     r = transcribe.transcribe(s, wav, "km")
     assert r["segments"][0]["text"] == "ទៅ​អង្គរវត្ត​ថ្ងៃនេះ"
     assert calls[-1] == ("someone/whisper-small-khmer-ct2", None)  # no prompt: it would cost the Khmer model output tokens
+
+
+def test_real_asr_output_cases():
+    """Strings from the khmer Whisper model on real FLEURS km_kh speech (CC BY 4.0)."""
+    items = [{"term": "រ៉កខាមថុន", "variants": ["រកខែមថន"], "spoken": ""}, {"term": "Mount Vinson", "variants": ["mount vinson"], "spoken": ""},
+             {"term": "NSA", "variants": ["nsa"], "spoken": ""}]
+    text = "ភាគ​ឃើង​នៃ​ពីក្រុង​រក​ខែម​ថន ភ្នំ mount vinsonស្វី លោក nsa"
+    fixed, hits = lexicon.correct(text, items)
+    assert [h["term"] for h in hits] == ["រ៉កខាមថុន", "Mount Vinson", "NSA"]  # across zero-width spaces; Latin touching Khmer
+    assert "ពីក្រុង​រ៉កខាមថុន" in fixed and "Mount Vinsonស្វី" in fixed
+    tail = "ឆ្នាំ​៧៧៩ស្លីស្ស​ស្លីស្លីស្លីស្លីស្រី​ប៉ុន្ដីស្រេស ពីស្សុវីស្សីលីលីលីលីលីស"
+    assert len(textcheck.loops(tail)) == 2
+    r = textcheck.proofread(tail, "km")
+    assert [i["kind"] for i in r["issues"]].count("loop") == 2 and not any(i["kind"] == "repeat" for i in r["issues"])
+    for ok in ("ម្ដងៗ លឿនៗ យឺតៗ​យឺតៗ", "ហាហាហា", "ឆ្នាំ 1111 និង ២០០០០", "ក្នុងចំណោមប្រជាជន 1,400 នាក់"):
+        assert textcheck.loops(ok) == []
+    # real Whisper segments overlap; touching is fine, overlaps are fixable
+    segs = [{"start": 0.56, "end": 6.7, "text": "ក្នុង​នាម​ជា NSA លោក​បាន​ជួយ"}, {"start": 6.56, "end": 12.56, "text": "ការទូត​វិភពលោក"}]
+    out = textcheck.fix_timing(segs, 25.68)
+    assert out["cues"][0]["end"] <= out["cues"][1]["start"] and any("Overlap" in c["what"] for c in out["changes"])

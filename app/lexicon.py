@@ -171,6 +171,7 @@ def import_csv(settings: Settings, text: str, dry_run: bool = True) -> dict:
 
 
 # ------------------------------------------------------------------ applying the dictionary
+ZWSP_OR_SPACE = "​ "
 _KM_DEPENDENT = re.compile("[ា-៓៝]")  # vowel signs, signs and COENG continue the previous syllable
 
 
@@ -181,8 +182,12 @@ def _is_latin(s: str) -> bool:
 def _pattern(s: str) -> re.Pattern[str]:
     """Latin words match whole words, case-insensitively; Khmer (no spaces between words) matches as written."""
     if _is_latin(s):
-        return re.compile(rf"(?<![\w]){re.escape(s)}(?![\w])", re.IGNORECASE)
-    return re.compile(re.escape(s))
+        # Whole Latin words; Khmer letters may touch them directly (e.g. "mount vinsonស្វី" in real transcripts)
+        return re.compile(rf"(?<![A-Za-z0-9]){re.escape(s)}(?![A-Za-z0-9])", re.IGNORECASE)
+    # Transcripts put zero-width spaces between Khmer words (khmer_unspace); match across them, and across a typed
+    # space where the entry has none.
+    chars = [c for c in s if c not in ZWSP_OR_SPACE]
+    return re.compile("[​ ]?".join(re.escape(c) for c in chars))
 
 
 def find_variants(text: str, items: list[dict]) -> list[dict]:

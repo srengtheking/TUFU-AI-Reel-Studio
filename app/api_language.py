@@ -129,7 +129,8 @@ def captions_get(job_id: str = Query(pattern=JOB), file: str = Query(pattern=FIL
     vocab = lexicon.entries(s, d["lang"])
     d["issues"] = [{"index": i, **{k: v for k, v in x.items()}} for i, c in enumerate(d["cues"])
                    for x in textcheck.proofread(c["text"], d["lang"], vocab)["issues"]]
-    d["timing"] = textcheck.fix_timing(d["cues"], d["duration"])["warnings"] if d["cues"] else []
+    tf = textcheck.fix_timing(d["cues"], d["duration"]) if d["cues"] else {"warnings": [], "changes": []}
+    d["timing"], d["timing_fixable"] = tf["warnings"], len(tf["changes"])
     return d
 
 
