@@ -74,7 +74,9 @@ Command: `.\.venv\Scripts\python.exe -m pytest -q` → **45 passed** (was 43; +K
 - AI images need an external ComfyUI server (adapter tested only against a fake ComfyUI HTTP server in tests; no real ComfyUI/SD model on this machine). No image-to-video. Templates and stock are labelled as such, never as AI.
 - Pexels/Pixabay need free user API keys (not tested live: no keys). Openverse (keyless) tested live; some Flickr-hosted originals fail (HTTP 403/424) and are skipped with a note.
 - Khmer AI scripts: gemma3:4b with Khmer-only decoding is on-topic and pure Khmer but still contains odd/invented words — a draft to edit. Khmer ASR with the converted Khmer Whisper: ~18 % character errors on clean TTS speech; real recordings untested.
-- Khmer caption line breaks: no word-segmentation dictionary; breaks prefer common joining words, otherwise the middle of a run (can split a word).
+- Khmer caption line breaks: since 2026-12-06 lines break between ICU dictionary words (`app/media/khmer_words.py`,
+  system ICU via ctypes: Docker `libicuuc.so.72`, Windows `icu.dll`). A single word longer than the line, or a system
+  without ICU, still uses the old heuristic (joining words, otherwise mid-run).
 - No offline TTS; Khmer narration needs internet (Edge TTS, unofficial) or user audio.
 - Caption timing: Edge TTS word boundaries (EN word-level, KM phrase-level). Uploaded narration timing is still approximate per scene.
 - Face tracking uses OpenCV Haar cascades (frontal faces only); falls back to center crop.
@@ -390,6 +392,20 @@ Not verified / limitations:
   ("YouTube: private"), https://www.youtube.com/watch?v=W6EoTnPd3tE. Metrics fetch returned real zeros from
   `videos.statistics` (viewCount 0, likeCount 0, commentCount 0).
 - Still not live-tested: Facebook, TikTok, scheduled publishAt, custom thumbnails, Analytics with real traffic.
+
+### Khmer word-aware captions (2026-12-06)
+- `app/media/khmer_words.py`: ICU word break iterator through ctypes (no pip package, no download; ICU 72 with its
+  Khmer dictionary is already in the image as an FFmpeg dependency, Windows ships `icu.dll`). Falls back cleanly.
+- `captions.wrap` cuts unspaced Khmer runs only between words (balanced two lines, otherwise last boundary; never
+  before punctuation). Karaoke/word-highlight units are now Khmer words instead of 3-cluster groups.
+  Applies everywhere `wrap` is used (reel captions, translator, hook overlays, text covers).
+- System page / `GET /api/capabilities` → `khmer_word_breaks` shows the engine.
+- Evidence: `tests/test_khmer_words.py` 17 passed (Windows ICU); full suite 318 passed, 2 deselected; ruff clean.
+  Docker: `ICU libicuuc.so.72 v72`, live render 096f722c70234da7a5c400dcc5a864a1 (1080×1920 h264, 14.97 s):
+  SRT lines "ប្រាសាទអង្គរវត្តគឺជាប្រាសាទ / ដ៏ធំបំផុតនៅលើពិភពលោក។", "…ជួយឲ្យរាងកាយ / របស់យើងមានសុខភាពល្អ";
+  frames checked visually. Found and fixed during testing: a run with no balanced 2-line split was cut mid-word
+  ("រប|ស់") → now breaks at the last word boundary (3 lines). Edge TTS was temporarily failing (1006) so the
+  live render had no voice; word-timed Khmer karaoke with real TTS timings not re-checked live.
 
 ## Next action
 - AI Assistant (v0.6.0): YouTube live-tested (private). Next: Facebook/TikTok draft posts when the user has developer

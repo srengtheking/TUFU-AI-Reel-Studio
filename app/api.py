@@ -19,7 +19,7 @@ from . import assets as asset_svc
 from . import music, presets
 from .config import VERSION, get_settings
 from .media import captions as cap
-from .media import ffmpeg
+from .media import ffmpeg, khmer_words
 from .providers import ProviderError, aiimage, llm, ollama, piper, script, stock, transcribe, tts, voxcpm
 from .providers.visual import TEMPLATE_INFO
 from .repository import AssetRepo, JobRepo, VoicePresetRepo
@@ -177,6 +177,8 @@ def capabilities() -> dict:
         "transitions": [*[t for t in get_args(Transition) if t != "cut"], "cut"],
         "motions": list(get_args(Motion)),
         "caption_animations": list(cap.ANIMATIONS),
+        "khmer_word_breaks": {"available": khmer_words.available(), "engine": khmer_words.info(),
+                              "note": "Khmer captions break between dictionary words (ICU); without ICU a heuristic is used."},
         "grades": list(get_args(EffectOptions.model_fields["grade"].annotation)),
         "export": ["standard", "high", "small"],
         "stock": (stock_st := stock.status(s)),

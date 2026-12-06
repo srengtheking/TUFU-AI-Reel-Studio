@@ -592,6 +592,15 @@ export function SystemStatus() {
                   <small className="muted">{caps.tts.offline_khmer.note}</small>
                 </td>
               </tr>
+              {caps.khmer_word_breaks && (
+                <tr>
+                  <th>Khmer word breaks (ICU)</th>
+                  <td>
+                    {ok(caps.khmer_word_breaks.available)}{" "}
+                    <small className="muted">{caps.khmer_word_breaks.engine} — {caps.khmer_word_breaks.note}</small>
+                  </td>
+                </tr>
+              )}
               <tr>
                 <th>Transcription (faster-whisper)</th>
                 <td>

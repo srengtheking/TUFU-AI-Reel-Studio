@@ -7,6 +7,8 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import khmer_words
+
 COENG = "្"  # Khmer sign coeng: joins the next consonant as a subscript
 ZWSP = "​"
 ZWJ = "‍"
@@ -63,9 +65,9 @@ def display_len(text: str) -> int:
     return len([c for c in clusters(text) if c not in (ZWSP,)])
 
 
-# Khmer is written without spaces between words and we have no word-segmentation dictionary, so long
-# runs are broken before these frequent conjunctions/prepositions when possible (a heuristic; a line
-# can still end inside a word when none of them appears near the line end).
+# Khmer is written without spaces between words. Long runs are cut between ICU dictionary words
+# (khmer_words.py); without ICU they are broken before these frequent conjunctions/prepositions when
+# possible (a heuristic; a line can then still end inside a word). The words also give a small bonus.
 KHMER_BREAK_BEFORE = (
     "ដើម្បី",
     "សម្រាប់",
@@ -91,19 +93,53 @@ def _joins_at(cl: list[str], i: int) -> bool:
     return any(rest.startswith(w) for w in KHMER_BREAK_BEFORE)
 
 
-def khmer_soft_break(cl: list[str], width: int) -> int:
+def word_breaks(cl: list[str]) -> set[int] | None:
+    """Cluster indices where a line may break between two Khmer words (ICU dictionary), or None.
+
+    Never before punctuation/spaces (no line starting with "!" or "។"), never inside a grapheme cluster.
+    """
+    text = "".join(cl)
+    if not is_khmer(text):
+        return None
+    b = khmer_words.boundaries(text)
+    if b is None:
+        return None
+    out: set[int] = set()
+    pos = 0
+    for i, c in enumerate(cl[:-1]):
+        pos += len(c)
+        nxt = cl[i + 1][0]
+        if pos in b and not nxt.isspace() and not unicodedata.category(nxt).startswith("P") and nxt not in "៖ៗ៘៙៚":
+            out.add(i + 1)
+    return out
+
+
+def khmer_soft_break(cl: list[str], width: int, allowed: set[int] | None = None) -> int:
     """Index (in clusters) at which to cut a long run.
 
+    ``allowed``: word boundaries from :func:`word_breaks` (ICU). When given, the cut is made between two
+    words whenever one fits; the cluster/joining-word heuristic below is only the fallback.
+
     If the run fits on two lines, the cut keeps both lines within ``width`` and avoids an orphan
-    (e.g. a lone "ត!"): a joining word closest to the middle, otherwise the middle. Longer runs are
-    cut before a joining word within the last ~45% of the line, otherwise exactly at ``width``.
+    (e.g. a lone "ត!"): a boundary closest to the middle, otherwise the middle. Longer runs are
+    cut at the last boundary within the line, otherwise exactly at ``width``.
     """
     n = len(cl)
     if n <= 2 * width:
         lo, hi = max(1, n - width), min(width, n - 1)
         mid = (n + 1) // 2
-        cands = [i for i in range(lo, hi + 1) if _joins_at(cl, i)]
-        return min(cands, key=lambda i: abs(i - mid)) if cands else mid
+        if allowed:
+            cands = [i for i in range(lo, hi + 1) if i in allowed]
+            if cands:  # balanced lines; a joining word ("និង", "ដែល"...) at the cut is a small bonus
+                return min(cands, key=lambda i: abs(i - mid) - (1.5 if _joins_at(cl, i) else 0))
+            # no two-line split between words: rather three lines than a broken word (below)
+        else:
+            cands = [i for i in range(lo, hi + 1) if _joins_at(cl, i)]
+            return min(cands, key=lambda i: abs(i - mid)) if cands else mid
+    if allowed:
+        for i in range(min(width, n - 1), max(1, int(width * 0.4)) - 1, -1):
+            if i in allowed:
+                return i
     for i in range(min(width, n - 1), max(1, int(width * 0.55)) - 1, -1):
         if _joins_at(cl, i):
             return i
@@ -129,7 +165,7 @@ def wrap(text: str, width: int) -> list[str]:
         # joining word so lines do not end in the middle of a word
         cl = clusters(tok)
         while display_len("".join(cl).rstrip(" " + ZWSP)) > width:
-            k = khmer_soft_break(cl, width)
+            k = khmer_soft_break(cl, width, word_breaks(cl))
             lines.append("".join(cl[:k]))
             cl = cl[k:]
         cur = "".join(cl)
@@ -486,6 +522,25 @@ def word_events(
     return out
 
 
+def khmer_units(run: str) -> list[str] | None:
+    """Highlight units for an unspaced Khmer run: ICU words, with punctuation and one-cluster words
+    attached to their neighbour so units are not too small to see. None without ICU."""
+    ws = khmer_words.words(run)
+    if not ws:
+        return None
+    units: list[str] = []
+    for w in ws:
+        tiny = all(unicodedata.category(ch).startswith("P") or ch in "៖ៗ" for ch in w) or len(clusters(w)) <= 1
+        if units and tiny:
+            units[-1] += w
+        else:
+            units.append(w)
+    if len(units) > 1 and len(clusters(units[0])) <= 1:  # tiny first word: join the next one
+        units[1] = units[0] + units[1]
+        units.pop(0)
+    return units
+
+
 def karaoke_tokens(text: str) -> list[str]:
     """Split a cue into highlight units: words for spaced text; small grapheme groups for unspaced Khmer.
 
@@ -502,8 +557,8 @@ def karaoke_tokens(text: str) -> list[str]:
             cl = clusters(word)
             if (
                 is_khmer(word) and len(cl) > 6
-            ):  # long unspaced Khmer run: groups of 3 clusters
-                parts = ["".join(cl[i : i + 3]) for i in range(0, len(cl), 3)]
+            ):  # long unspaced Khmer run: one unit per word (ICU), else groups of 3 clusters
+                parts = khmer_units(word) or ["".join(cl[i : i + 3]) for i in range(0, len(cl), 3)]
                 out.append(sep + parts[0])
                 out.extend(parts[1:])
             else:
