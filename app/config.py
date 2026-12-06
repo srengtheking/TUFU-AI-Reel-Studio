@@ -135,6 +135,9 @@ class Settings:
     paid_boost_enabled: bool = False  # paid promotion prep; never spends without per-campaign budget approval
     app_timezone: str = "Asia/Phnom_Penh"
     daily_video_limit: int = 3  # scheduler: videos generated per day
+    analytics_refresh_hours: int = 12  # re-fetch official metrics of published posts this often (0 = off)
+    weekly_report_enabled: bool = True  # build last week's report automatically every Monday
+    weekly_report_hour: int = 8  # local hour (APP_TIMEZONE) on Monday when the report is built
     meta_app_id: str = ""
     meta_app_secret: str = ""
     meta_redirect_uri: str = ""
@@ -263,6 +266,9 @@ def get_settings() -> Settings:
         paid_boost_enabled=_bool("PAID_BOOST_ENABLED", False),
         app_timezone=os.getenv("APP_TIMEZONE", "Asia/Phnom_Penh").strip() or "Asia/Phnom_Penh",
         daily_video_limit=max(0, min(24, _int("DAILY_VIDEO_LIMIT", 3))),
+        analytics_refresh_hours=max(0, min(168, _int("ANALYTICS_REFRESH_HOURS", 12))),
+        weekly_report_enabled=_bool("WEEKLY_REPORT_ENABLED", True),
+        weekly_report_hour=max(0, min(23, _int("WEEKLY_REPORT_HOUR", 8))),
         meta_app_id=os.getenv("META_APP_ID", "").strip(),
         meta_app_secret=os.getenv("META_APP_SECRET", "").strip(),
         meta_redirect_uri=os.getenv("META_REDIRECT_URI", "").strip(),

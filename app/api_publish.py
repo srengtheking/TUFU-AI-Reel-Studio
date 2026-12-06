@@ -5,16 +5,16 @@ from __future__ import annotations
 import html
 import json
 import time
-import uuid
 from datetime import datetime
 from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 
 from . import vault
+from .assistant import report
 from .config import get_settings
 from .db import session
 from .publish import PLATFORMS, PublishError, accounts, platform, service
@@ -249,18 +249,10 @@ def delete_job(pid: str) -> dict:
 # ------------------------------------------------------------------ analytics (official APIs only)
 @router.post("/api/publish/jobs/{pid}/metrics")
 def fetch_metrics(pid: str) -> dict:
-    s = get_settings()
-    j = service.get(s, pid)
-    if not j or not j["remote_id"] or j["status"] not in ("published", "scheduled"):
-        raise HTTPException(400, "Metrics are available for published posts only")
     try:
-        m = platform(s, j["platform"]).metrics(accounts.token(s, j["account_id"]), j["remote_id"])
-    except PublishError as e:
-        return {"ok": False, "message": vault.redact(s, str(e))}
-    with session(s) as c:
-        c.execute("INSERT INTO analytics (id, publish_job_id, fetched_at, metrics) VALUES (?, ?, ?, ?)",
-                  (uuid.uuid4().hex, pid, time.time(), json.dumps(m)))
-    return {"ok": True, "metrics": m}
+        return report.fetch_and_store(get_settings(), pid)
+    except report.ReportError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.get("/api/analytics")
@@ -272,6 +264,61 @@ def analytics() -> list[dict]:
                          "JOIN publish_jobs p ON p.id=a.publish_job_id WHERE a.fetched_at = (SELECT MAX(fetched_at) FROM analytics "
                          "b WHERE b.publish_job_id=a.publish_job_id) ORDER BY a.fetched_at DESC").fetchall()
     return [dict(r) | {"metrics": json.loads(r["metrics"])} for r in rows]
+
+
+# ------------------------------------------------------------------ automatic refresh + weekly report
+@router.get("/api/analytics/status")
+def analytics_status() -> dict:
+    return report.status(get_settings())
+
+
+@router.post("/api/analytics/refresh")
+def analytics_refresh() -> dict:
+    """Fetch official metrics for all tracked posts now (at most 50 per click)."""
+    return report.refresh_due(get_settings(), force=True, limit=50)
+
+
+@router.get("/api/reports/weekly")
+def weekly_reports() -> list[dict]:
+    return report.list_reports(get_settings())
+
+
+class WeeklyIn(BaseModel):
+    week_start: str | None = Field(default=None, max_length=10)
+    refresh: bool = True
+
+
+@router.post("/api/reports/weekly")
+def weekly_generate(b: WeeklyIn) -> dict:
+    s = get_settings()
+    try:
+        return report.generate(s, report.parse_week(s, b.week_start), refresh=b.refresh)
+    except report.ReportError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+def _stored(week: str) -> dict:
+    s = get_settings()
+    try:
+        report.parse_week(s, week)
+    except report.ReportError as e:
+        raise HTTPException(400, str(e)) from e
+    d = report.get(s, week)
+    if not d:
+        raise HTTPException(404, "No report for that week yet")
+    return d
+
+
+@router.get("/api/reports/weekly/{week}")
+def weekly_get(week: str) -> dict:
+    return _stored(week)
+
+
+@router.get("/api/reports/weekly/{week}/markdown")
+def weekly_markdown(week: str, lang: str = Query(default="en", pattern=r"^(en|km)$")) -> Response:
+    md = report.markdown(_stored(week), lang)
+    return Response(md, media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="tufu-weekly-{week}-{lang}.md"'})
 
 
 # ------------------------------------------------------------------ topics, metadata, scheduler, calendar

@@ -276,6 +276,12 @@ class Worker:
             scheduler.tick(self.s)
         except Exception:  # noqa: BLE001
             log.exception("scheduler tick failed")
+        try:
+            from .assistant import report
+
+            report.tick(self.s)
+        except Exception:  # noqa: BLE001
+            log.exception("analytics/report tick failed")
 
     def _background_loop(self, every: float = 10.0) -> None:
         while not self.stop.wait(every):

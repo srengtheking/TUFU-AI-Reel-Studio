@@ -478,6 +478,132 @@ export function PublishHistory() {
   );
 }
 
+const fmtN = (v) => (v === null || v === undefined ? null : Math.round(v).toLocaleString());
+
+function Num({ v }) {
+  const { t } = useI18n();
+  return v === null || v === undefined ? <em className="muted">{t("wr_missing")}</em> : fmtN(v);
+}
+
+function Change({ pct }) {
+  const { t } = useI18n();
+  if (pct === null || pct === undefined) return null;
+  return <small className={pct >= 0 ? "ok-text" : "danger-text"}>{pct > 0 ? "+" : ""}{pct}% {t("wr_vs_prev")}</small>;
+}
+
+export function WeeklyReport() {
+  const { t, lang } = useI18n();
+  const toast = useToast();
+  const status = usePoll("/api/analytics/status");
+  const list = usePoll("/api/reports/weekly");
+  const [week, setWeek] = useState("");
+  const [rep, setRep] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (!week && list.data?.length) setWeek(list.data[0].week_start);
+  }, [list.data, week]);
+  useEffect(() => {
+    if (!week) return;
+    api(`/api/reports/weekly/${week}`).then((d) => { setRep(d); setError(null); }).catch(setError);
+  }, [week]);
+  const generate = async () => {
+    setBusy("gen");
+    try {
+      const d = await api("/api/reports/weekly", { method: "POST", json: { refresh: true } });
+      setRep(d);
+      setWeek(d.week_start);
+      list.reload();
+      status.reload();
+      if (d.refresh?.failed) toast(`${t("wr_fetch_failed")}: ${d.refresh.errors.map((e) => e.message).join("; ")}`, "error");
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy("");
+    }
+  };
+  const refresh = async () => {
+    setBusy("ref");
+    try {
+      const r = await api("/api/analytics/refresh", { method: "POST" });
+      toast(`${t("wr_refreshed")}: ${r.refreshed}${r.failed ? ` · ${t("wr_fetch_failed")}: ${r.failed}` : ""}`, r.failed ? "error" : "info");
+      status.reload();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy("");
+    }
+  };
+  const st = status.data;
+  const KEYS = [["views", "wr_views"], ["likes", "wr_likes"], ["comments", "wr_comments"], ["shares", "wr_shares"]];
+  return (
+    <section className="card" aria-labelledby="wr-title">
+      <div className="row between wrap">
+        <h2 id="wr-title">{t("wr_title")}</h2>
+        <div className="row gap wrap">
+          {list.data?.length > 0 && (
+            <Select value={week} onChange={setWeek} aria-label={t("wr_week")}
+              options={list.data.map((r) => ({ value: r.week_start, label: `${r.week_start}${r.auto ? ` · ${t("wr_auto")}` : ""}` }))} />
+          )}
+          <button className="ghost" onClick={refresh} disabled={!!busy}>{busy === "ref" ? <Spinner /> : <FiRefreshCw aria-hidden="true" />} {t("wr_refresh_now")}</button>
+          <button onClick={generate} disabled={!!busy}>{busy === "gen" ? <Spinner /> : <FiBarChart2 aria-hidden="true" />} {t("wr_generate")}</button>
+        </div>
+      </div>
+      {st && (
+        <p className="small muted">
+          {st.auto_refresh ? `${t("wr_auto_on")} ${st.refresh_hours} h` : t("wr_auto_off")} · {st.weekly_enabled ? `${t("wr_weekly_on")} ${String(st.weekly_hour).padStart(2, "0")}:00 (${st.timezone})` : t("wr_weekly_off")}
+          {" · "}{t("wr_tracked")}: {st.tracked_posts}{st.last_fetch ? ` · ${t("wr_last_fetch")}: ${fmtDate(st.last_fetch)}` : ""}
+        </p>
+      )}
+      {st?.failing?.length > 0 && (
+        <div className="small danger-text">{t("wr_failing")}: {st.failing.map((f) => `${PLATFORM_LABEL[f.platform]} “${f.title}” — ${f.message}`).join(" · ")}</div>
+      )}
+      <ErrorBox error={error} />
+      {!rep ? (list.data && list.data.length === 0 && <Empty>{t("wr_empty")}</Empty>) : (
+        <>
+          <h3>{rep.week_start} → {rep.week_end} <span className="small muted">({rep.timezone})</span></h3>
+          <div className="stats">
+            {KEYS.map(([k, label]) => (
+              <div className="stat" key={k}><span>{t(label)}</span><strong><Num v={rep.totals[k]} /></strong><Change pct={rep.change_pct[k]} /></div>
+            ))}
+          </div>
+          <p className="small">{t("wr_new_posts")}: <strong>{rep.new_posts}</strong> · {t("wr_measured")}: <strong>{rep.measured_posts}</strong></p>
+          {rep.top_posts.length > 0 && (
+            <>
+              <h3>{t("wr_top")}</h3>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>{t("title")}</th><th>{t("platform")}</th><th>{t("wr_views")}</th><th>{t("wr_likes")}</th></tr></thead>
+                  <tbody>
+                    {rep.top_posts.map((p) => (
+                      <tr key={p.id}>
+                        <td>{p.url ? <a href={p.url} target="_blank" rel="noreferrer noopener">{p.title}</a> : p.title}{p.new && <span className="chip small">{t("wr_new")}</span>}</td>
+                        <td>{PLATFORM_LABEL[p.platform]}</td>
+                        <td>+<Num v={p.gain.views} /></td>
+                        <td>+<Num v={p.gain.likes} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          <h3>{t("wr_recs")}</h3>
+          <ul className="notes">
+            {rep.recommendations.map((r, i) => <li key={i}>{r[lang] || r.en} <span className="chip small">{t(`wr_basis_${r.basis}`)}</span></li>)}
+          </ul>
+          {rep.unmeasurable.length > 0 && <p className="small muted">{t("wr_unmeasurable")}: {rep.unmeasurable.map((p) => p.title).join(", ")}</p>}
+          <p className="small muted">{rep.note[lang] || rep.note.en}</p>
+          <div className="row gap wrap">
+            <a className="button ghost" href={`/api/reports/weekly/${rep.week_start}/markdown?lang=en`}>{t("wr_download")} (English)</a>
+            <a className="button ghost" href={`/api/reports/weekly/${rep.week_start}/markdown?lang=km`}>{t("wr_download")} (ខ្មែរ)</a>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function Analytics() {
   const { t } = useI18n();
   const a = usePoll("/api/analytics");
@@ -487,7 +613,9 @@ export function Analytics() {
         <h1><FiBarChart2 className="inline-icon" aria-hidden="true" /> {t("nav_analytics")}</h1>
         <p className="muted">{t("analytics_d")}</p>
       </header>
+      <WeeklyReport />
       <section className="card">
+        <h2>{t("wr_latest")}</h2>
         {!a.data ? <Spinner /> : a.data.length === 0 ? <Empty action={<a className="button" href="#/history">{t("nav_history")}</a>}>{t("no_analytics")}</Empty> : (
           <table className="table">
             <thead><tr><th>{t("platform")}</th><th>{t("title")}</th><th>{t("metrics")}</th><th>{t("fetched")}</th></tr></thead>

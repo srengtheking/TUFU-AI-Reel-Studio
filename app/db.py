@@ -293,6 +293,21 @@ MIGRATIONS: list[str] = [
         created_at REAL NOT NULL
     );
     """,
+    # v9: automatic metrics refresh bookkeeping and stored weekly reports
+    """
+    CREATE TABLE IF NOT EXISTS analytics_refresh (
+        publish_job_id TEXT PRIMARY KEY,
+        last_attempt REAL NOT NULL,
+        last_error TEXT NOT NULL DEFAULT '',
+        failures INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS weekly_reports (
+        week_start TEXT PRIMARY KEY,
+        created_at REAL NOT NULL,
+        auto INTEGER NOT NULL DEFAULT 0,
+        data TEXT NOT NULL DEFAULT '{}'
+    );
+    """,
 ]
 
 

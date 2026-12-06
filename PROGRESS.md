@@ -407,6 +407,29 @@ Not verified / limitations:
   ("រប|ស់") → now breaks at the last word boundary (3 lines). Edge TTS was temporarily failing (1006) so the
   live render had no voice; word-timed Khmer karaoke with real TTS timings not re-checked live.
 
+### Automatic analytics + weekly report (2026-12-06)
+- New `app/assistant/report.py`, migration v9 (`analytics_refresh`, `weekly_reports`), settings
+  `ANALYTICS_REFRESH_HOURS=12` (0 = off), `WEEKLY_REPORT_ENABLED=true`, `WEEKLY_REPORT_HOUR=8` (APP_TIMEZONE).
+- Worker background loop (every 10 min): re-fetches official metrics of posts published in the last 90 days whose
+  newest snapshot is older than the interval (5 per tick, backoff ×2…×8 after failures, errors redacted); every
+  Monday from 08:00 builds and stores last week's report once (catches up later in the week if the app was off).
+- Weekly gain = snapshot at week end − snapshot at week start (0 for posts new that week; 12 h grace so the Monday
+  refresh closes the week). Older posts without a pre-week snapshot are "not measurable", never counted as 0;
+  metrics a platform does not return stay "missing". Week-over-week % change, top posts, by platform,
+  bilingual (en/km) recommendations each labelled with its basis (analytics / default / rule / data note).
+- API: `GET /api/analytics/status`, `POST /api/analytics/refresh`, `GET|POST /api/reports/weekly`,
+  `GET /api/reports/weekly/{week}`, `GET /api/reports/weekly/{week}/markdown?lang=en|km` (download).
+  `POST /api/publish/jobs/{id}/metrics` now shares the same fetch code.
+- UI: Analytics page has a "Weekly report" card (week picker, Refresh metrics now, Build last week's report,
+  auto status, KPI cards, top posts, recommendations, English/Khmer Markdown download).
+- Evidence: `tests/test_weekly_report.py` 5 tests (gain/unmeasurable/missing, week-over-week, refresh interval +
+  backoff, Monday tick once + throttle, API + markdown + validation). Full suite 323 passed, 2 deselected; ruff
+  clean; frontend built. Docker rebuilt: worker log `weekly report 2026-11-23 generated` (automatic, empty week);
+  report for 2026-11-30 refreshed the private test video live through YouTube Data API (1 view, 0 likes,
+  0 comments, shares missing); Analytics page rendered with no console errors; Khmer Markdown download checked.
+- Not verified: Facebook/TikTok metrics (permissions not requested); a real multi-week comparison (needs a week
+  of history).
+
 ## Next action
 - AI Assistant (v0.6.0): YouTube live-tested (private). Next: Facebook/TikTok draft posts when the user has developer
   apps; re-fetch YouTube metrics after a few days to exercise Organic Boost with real data.
