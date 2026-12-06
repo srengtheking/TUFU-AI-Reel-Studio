@@ -908,12 +908,32 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
   in the page. Wording fixed after reading the real kit (neutral AI-label note, hint when no hashtags saved).
 - Not verified: language toggles on a real connected account (dev data has none; covered by tests).
 
+### Phase 6 — Content agent controls and quality gate (2026-12-07)
+- `app/agent.py`: one global mode stored in `app_settings` (`agent_state`). **Running**: schedules work as before.
+  **Paused**: no new scheduled videos start; renders already running finish and are still gated; approved posts
+  keep uploading. **Emergency stop**: scheduler does nothing, scheduled renders that have not finished are
+  cancelled (runs marked `cancelled`, "Emergency stop"), the publisher starts and retries nothing, and uploads in
+  progress are asked to cancel. Nothing is deleted; Resume is a deliberate click.
+- Quality + rights gate on every finished scheduled video before posts are created: offline generic template
+  script, no narration, too little narration for the length (EN words / KM characters), text-AI failure notes,
+  and `rights.blockers` (e.g. imported footage not confirmed). A failing video is **held** ("Held for your
+  review: ...") instead of queued; **Release** creates its posts, which still wait for approval (never auto-approved).
+- API: `GET /api/agent`, `POST /api/agent/mode` {mode, reason}, `POST /api/agent/runs/{id}/release`.
+  UI: Content agent card at the top of Content Calendar (mode, Resume/Pause/Emergency stop with confirm and
+  reason, videos today / daily limit, schedules, approval and upload queues, time zone, held list). EN + KM strings.
+- Already in place from earlier phases: default plan 3/day at 07:00/12:00/19:00 Asia/Phnom_Penh, persistent
+  schedule runs with `UNIQUE(schedule_id, slot_key)` duplicate prevention, daily video limit.
+- Evidence: `tests/test_agent.py` 3 passed (filler held then released into awaiting-approval posts, good video
+  passes, pause stops new generation, emergency stop cancels the scheduled render and run and blocks the
+  publisher); scheduler test updated to use a realistic script. Full suite 372 passed, 2 deselected (336 s);
+  ruff clean; frontend built. Live (native dev server, #/calendar): Pause → "paused" with reason shown, Emergency
+  stop → "emergency stop" (no runs or uploads existed in dev data), Resume → running; no new console errors.
+- Not verified live: a real scheduled render being held/cancelled (dev data has no schedules; covered by tests).
+
 ## Next action
 Creator Business Platform spec — remaining, in order:
 A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.
-B. Phase 6 content agent: global pause/resume/emergency stop over scheduler + publisher, daily quality and
-   rights gates (no filler: block items with generic template scripts or rights blockers), 3/day at
-   07:00/12:00/19:00 Asia/Phnom_Penh as the default plan, persistent runs, duplicate prevention.
+B. Done 2026-12-07 (content agent pause/resume/emergency stop, quality + rights gate, held/release).
 C. Khmer quality tools: custom vocabulary / name + pronunciation dictionary applied to TTS and captions,
    transcript/subtitle correction editor, human-review flag; test with real Khmer recordings.
 D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REPORT updated 2026-12-07).

@@ -159,8 +159,15 @@ def _generated_today(c, settings: Settings) -> int:  # type: ignore[no-untyped-d
 
 # ------------------------------------------------------------------ tick
 def tick(settings: Settings, now: float | None = None) -> dict:
+    from . import agent
+
     now = now or time.time()
-    stats = {"started": 0, "missed": 0, "prepared": 0}
+    stats = {"started": 0, "missed": 0, "prepared": 0, "mode": agent.state(settings)["mode"]}
+    if stats["mode"] == "stopped":
+        return stats  # emergency stop: nothing starts and nothing is queued
+    if stats["mode"] == "paused":
+        stats["prepared"] = _advance(settings, now)  # finish what is already rendering (still gated)
+        return stats
     z = tz(settings)
     today = datetime.fromtimestamp(now, z).date()
     for sched in list_schedules(settings):
@@ -236,9 +243,9 @@ def _generate(settings: Settings, sched: dict, cfg: ScheduleConfig, rid: str, sl
     _set_run(settings, rid, status="generating", topic=topic, job_id=job["id"], message="Generating the reel")
 
 
-def _advance(settings: Settings, now: float) -> int:
-    """Turn finished generations into publish jobs (one per target account, independent)."""
-    from . import topics
+def _advance(settings: Settings, now: float, skip_gate: set[str] | None = None) -> int:
+    """Turn finished generations into publish jobs (one per target account, independent), after the quality/rights gate."""
+    from . import agent, topics
     from .publish import PublishError, service
 
     n = 0
@@ -255,13 +262,18 @@ def _advance(settings: Settings, now: float) -> int:
             continue
         if job["status"] != "done":
             continue
+        released = r["id"] in (skip_gate or set())
+        hold = [] if released else agent.gate(settings, job)
+        if hold:
+            _set_run(settings, r["id"], status="held", message=("Held for your review: " + "; ".join(hold))[:500])
+            continue
         sched = get(settings, r["schedule_id"])
         cfg = ScheduleConfig.model_validate(sched["config"]) if sched else ScheduleConfig()
         script = ""
         sb = (job["result"] or {}).get("storyboard") or {}
         script = " ".join(sc.get("narration", "") for sc in sb.get("scenes", []))
         meta = topics.metadata(settings, r["topic"], script, cfg.lang, use_llm=cfg.use_llm)
-        approve = cfg.auto_publish and settings.auto_publish_enabled and not settings.require_publish_approval
+        approve = cfg.auto_publish and settings.auto_publish_enabled and not settings.require_publish_approval and not released
         notes = []
         for t in cfg.targets:
             try:

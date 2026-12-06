@@ -376,7 +376,12 @@ def test_scheduler_prepares_posts_awaiting_approval(settings, video_job, monkeyp
     from app.db import session
     from app.publish import service
 
+    from app.repository import JobRepo
+
     acc = _account(settings)
+    JobRepo(settings).finish(video_job, ["reel.mp4"], {"storyboard": {"title": "Sky", "lang": "en", "source": "ollama", "scenes": [
+        {"narration": "Sunlight is made of many colours. Air molecules scatter short blue waves far more than red ones, "
+                      "so blue light reaches your eyes from every part of the sky. At sunset the light travels further and red wins."}]}})
     cfg = scheduler.ScheduleConfig(category="facts", lang="en", use_llm=False, targets=[{"account_id": acc["id"], "privacy": "private"}])
     sc = scheduler.save(settings, "S", cfg, enabled=True)
     with session(settings) as c:

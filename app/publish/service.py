@@ -354,6 +354,10 @@ def process(settings: Settings, j: dict) -> dict:
 
 
 def tick(settings: Settings, worker_id: str, max_jobs: int = 5) -> int:
+    from .. import agent
+
+    if not agent.can_publish(settings):
+        return 0  # emergency stop: no upload starts, continues or retries
     n = 0
     while n < max_jobs:
         j = claim(settings, worker_id)

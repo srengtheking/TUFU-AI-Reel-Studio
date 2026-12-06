@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Modal, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { PubStatus } from "./Publisher.jsx";
+import { AgentPanel } from "./Agent.jsx";
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const VIEW_DAYS = { day: 1, week: 7, month: 31 };
@@ -160,6 +161,7 @@ export default function ContentCalendar() {
         <button onClick={() => setEditing({})}><FiPlus aria-hidden="true" /> {t("new_schedule")}</button>
       </header>
       <ErrorBox error={error} />
+      <AgentPanel />
       {sch && (!sch.auto_publish_enabled || sch.require_publish_approval) && <p className="notice small">{t("approval_mode_note")}</p>}
       <section className="card">
         <h2>{t("schedules")}</h2>

@@ -218,3 +218,33 @@ def money_import(b: ImportIn) -> dict:
         return money.import_csv(get_settings(), b.text, b.platform, b.status, b.currency, b.dry_run)
     except ProviderError as e:
         raise _err(e) from e
+
+
+# ------------------------------------------------------------------ content agent controls
+class ModeIn(BaseModel):
+    mode: str = Field(pattern=r"^(running|paused|stopped)$")
+    reason: str = Field(default="", max_length=300)
+
+
+@router.get("/api/agent")
+def agent_status() -> dict:
+    from . import agent
+
+    return agent.status(get_settings())
+
+
+@router.post("/api/agent/mode")
+def agent_mode(b: ModeIn) -> dict:
+    from . import agent
+
+    return agent.set_mode(get_settings(), b.mode, b.reason)
+
+
+@router.post("/api/agent/runs/{rid}/release")
+def agent_release(rid: str = Path(pattern=ID)) -> dict:
+    from . import agent
+
+    try:
+        return agent.release(get_settings(), rid)
+    except agent.AgentError as e:
+        raise HTTPException(400, str(e)) from e
