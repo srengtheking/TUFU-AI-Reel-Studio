@@ -9,7 +9,7 @@ network/provider · **impl** = implemented, not tested · **blocked** = needs cr
 | Reels | Text/Image to Reel editor, storyboard, captions (Khmer-safe wrapping), transitions, effects, brand | live |
 | Reels | Long video → shorts (scene/energy analysis, transcript, crop/face track) | live (face track: fixture only) |
 | AI video | Text-to-Video via Hugging Face Spaces (LTX-Video distilled, free ZeroGPU) | **live** 2026-12-06 (anonymous, 480×832 1.9 s clip) + mock |
-| AI video | Image-to-Video via Hugging Face Spaces (LTX, Wan 2.2 14B) | mock (same client path as the live text test) |
+| AI video | Image-to-Video via Hugging Face Spaces (LTX, Wan 2.2 14B) | **live** 2026-12-06 (Wan 2.2, free token, 480×832 3 s clip in 45 s) + mock |
 | AI video | Remote ComfyUI templates Wan 2.2 TI2V 5B / LTX-Video 2B (+ custom workflow), server node/model check | mock; live **blocked** (no GPU server) |
 | AI video | Kaggle notebook provider (official CLI, private notebook, weekly GPU budget) | mock; live **blocked** (no Kaggle credentials) |
 | AI video | Google Colab manual notebook (.ipynb download, import result to media library) | mock (notebook parsed); not run on Colab |

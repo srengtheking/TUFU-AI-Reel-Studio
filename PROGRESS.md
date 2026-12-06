@@ -223,13 +223,20 @@ The local ComfyUI clone and CPU torch venv (data/comfyui, 769 MB, no weights) we
 - Real FFmpeg: parallax 4 s 1080×1920 in 1.9 s, dolly in 0.8 s, boomerang 10.7 s 1080p in 1.9 s (frames inspected).
 - Browser (Docker build): Movie, AI Providers and Voices pages work. The Khmer UI renders. No console errors.
 
+- **Free HF token added by the user** (saved encrypted on the AI Providers page). The Hub `whoami` check passed: user
+  account, role **read**. The quota is now 5 min per 24 h.
+- **Live Wan 2.2 image-to-video** (Docker job `3d66de9d`, Space `zerogpu-aoti/wan2-2-fp8da-aoti-faster`):
+  - input: the AI-generated river frame;
+  - output: 480×832 H.264, 3.06 s at 16 fps, made in 44.8 s;
+  - real motion (ripples, light on the water), frames inspected;
+  - 41 s counted, 217.8 s of the 300 s quota left.
+
 ### Not verified / limits
 - **ZeroGPU**: each call reserves about 120 s, so anonymous use gives only about 2 clips per day. A free HF token
   (5 min) is recommended. Our wall-clock count (41 s) was lower than Hugging Face's own accounting.
 - **Kaggle** was not run live (no credentials). Phone verification for Cambodia is unknown.
 - The **Colab / Kaggle notebook** code has not been executed on a GPU.
 - **ComfyUI templates** are tested against a mock only (no GPU server).
-- The **Wan 2.2 Space** (image-to-video) is mocked only. Its live API schema was read, but no generation was sent.
 - Khmer movie narration via Gemini or AI was not live-tested this round; the offline Khmer movie was rendered in
   tests.
 - Character consistency is best effort.
