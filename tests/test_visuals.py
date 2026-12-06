@@ -225,6 +225,22 @@ def test_stock_search_parsing_cache_and_ranking(stock_settings, monkeypatch):
         stock.search(s, "openverse", "soup", "video")
 
 
+@pytest.mark.parametrize(("page", "title"), [
+    ("https://www.pexels.com/video/a-man-drinking-water-1234567/?ref=test", "a man drinking water"),
+    ("https://www.pexels.com/video/1234567/", ""),
+    ("https://www.pexels.com/video/", ""),
+    ("", ""),
+])
+def test_pexels_video_title_from_page(stock_settings, monkeypatch, page, title):
+    from app.providers import stock
+
+    payload = {"videos": [{**PEXELS_VIDEOS["videos"][0], "url": page}]}
+    monkeypatch.setattr(stock, "_get_json", lambda *args: payload)
+    item, = stock._pexels(stock_settings, "drinking water", "video", "portrait", 12)
+    assert item.title == title
+    assert item.page_url == page
+
+
 def test_stock_errors_are_actionable(stock_settings, monkeypatch, settings):
     from app.providers import stock
 
@@ -915,9 +931,9 @@ def test_selection_rules_coverage_title_crop_and_trim():
     assert visuals.query_variants("a b c d") == ["a b c d", "a b c", "a b", "c d"]
     assert visuals.query_variants("ocean") == ["ocean"]
     # broadening keeps the content word: "doing quick" (only generic words) is never searched
-    assert visuals.query_variants("doing quick stretch") == ["doing quick stretch", "stretch", "quick stretch"]
-    assert visuals.query_variants("running together park") == [
-        "running together park", "running park", "running together", "together park"]
+    assert visuals.query_variants("doing quick stretch") == ["doing quick stretch", "stretch"]
+    assert visuals.query_variants("beautiful view") == []  # only generic words: no stock search
+    assert visuals.query_variants("running together park") == ["running together park", "running park"]
     assert visuals.clip_start(5, 5) == 0.0 and visuals.clip_start(20, 5) == 4.5 and visuals.clip_start(300, 5) == 8.0
 
 
@@ -955,6 +971,62 @@ def test_auto_visuals_broadens_query_and_skips_unrelated_clips(stock_settings, m
     assert any("skipped unrelated" in n for n in rep[0]["notes"]) and any("broadened search to 'drinking water'" in n for n in rep[0]["notes"])
     assert ("wikimedia", "video", "drinking water glass") in seen
     assert sb2.scenes[0].trim_start == pytest.approx(2.4)  # 12 s clip, 4 s scene -> start 30 % into the spare 8 s
+
+
+@pytest.mark.parametrize(("case", "expected"), [
+    ("broadened", "angkor"),
+    ("rank-six", "angkor"),
+    ("mixed-metadata", "angkor"),
+    ("unknown-only", "unknown"),
+    ("hit-order", "angkor"),
+])
+def test_auto_stock_selects_using_original_query(stock_settings, monkeypatch, case, expected):
+    from app import visuals
+    from app.providers import stock
+
+    query = "siem reap temple"
+    size = (1080, 1920)
+    provider = "pexels"
+
+    def item(item_id, title, width=1080, height=1920, tags=""):
+        return stock.StockItem(provider, item_id, "video", title, "", "u", width, height, 10, "", "", "p", "L", "", tags)
+
+    relevant = item("angkor", "Angkor temple at Siem Reap")
+    unrelated = item("thailand", "Buddhist temple in Thailand")
+    unknown = item("unknown", "")
+    batches = {query: [unknown, relevant]}
+    if case == "broadened":
+        relevant = item("angkor", relevant.title, 1920, 1080)
+        assert stock.rank([unrelated, relevant], size, 4, query="reap temple")[0] == unrelated
+        batches = {"reap temple": [unrelated, relevant]}
+    elif case == "rank-six":
+        relevant = item("angkor", "Angkor temple", 1920, 1080, "Siem Reap")
+        batch = [item(str(i), unrelated.title) for i in range(5)] + [relevant]
+        assert stock.rank(batch, size, 4, query=query)[5] == relevant
+        batches = {query: batch}
+    elif case == "unknown-only":
+        batches = {query: [unknown, unrelated]}
+    elif case == "hit-order":
+        partial = item("partial", "Siem Reap market")
+        relevant = item("angkor", "Angkor temple view", 1920, 1080, "Siem Reap")
+        assert stock.rank([relevant, partial], size, 4, query=query)[0] == partial
+        batches = {query: [partial, relevant]}
+
+    downloaded = []
+
+    def fake_download(settings, candidate, tags="", check=None):
+        downloaded.append(candidate.id)
+        return {"id": candidate.id}
+
+    monkeypatch.setattr(stock, "search", lambda settings, prov, q, kind, orientation, per_page: batches.get(q, []))
+    monkeypatch.setattr(stock, "download", fake_download)
+    notes = []
+    result = visuals._try_stock(stock_settings, [provider], query, "video", size, 4, set(), "", None, notes)
+    assert result is not None and result[1].id == expected
+    assert downloaded == [expected]
+    if case == "broadened":
+        assert any("skipped unrelated" in note and query in note for note in notes)
+        assert "broadened search to 'reap temple'" in notes
 
 
 def test_wikimedia_user_agent_contact_and_refusals(settings, monkeypatch):

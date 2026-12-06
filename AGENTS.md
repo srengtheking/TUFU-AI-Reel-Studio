@@ -71,3 +71,24 @@ The model pull requires approval if not already installed. If Docker is unavaila
 
 ## First task now
 Read this file, README and actual source. Create PROGRESS.md, run feasible baseline checks, then implement Phase 1. Continue in order, prioritizing a working end-to-end local app over speculative AI integrations. At the end of each session report changed files, actual tests, blockers and the exact next task. Ask only when a consequential decision, permission, credential or hardware requirement cannot be resolved safely.
+
+## Codex assistant workflow (Claude Code = lead, Codex = assistant)
+Added 2026-12-06 at the user's request. The user talks only to Claude Code; Claude delegates to the OpenAI Codex CLI when useful.
+
+**Setup (verified 2026-12-06):** `codex-cli 0.174.0`, logged in with ChatGPT (no paid API key). Delegate with the wrapper, never raw flags:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\codex_task.ps1 -Name <slug> -TaskFile <task.md> [-Sandbox workspace-write -Files a.py,tests/test_a.py] [-TimeoutMin 30]
+```
+The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by default; `workspace-write` only with an explicit `-Files` allow-list (a trailing `/` allows a folder); refuses allowed files that already have uncommitted changes; hashes the tree before/after and flags edits outside the allow-list as `SCOPE VIOLATION` (reported, never auto-reverted); prepends the shared rules below; logs prompt/output/changes to `.codex-runs/<stamp>-<name>/` (gitignored). It never uses `--dangerously-bypass-approvals-and-sandbox`; the sandbox keeps network off.
+
+**Lead loop (Claude):** 1) analyse the requirement and split it into tasks in `TASKS.md`; 2) choose what to delegate (good fits: focused implementation in a few files, unit tests, debugging a failing test, read-only review/analysis); 3) write a precise task file (goal, files, acceptance tests); 4) run the wrapper and wait; 5) review the diff (`git diff -- <files>`) and Codex's report, never trusting claimed results; 6) fix integration issues; 7) run `pytest -q` + `ruff check` (+ `npm.cmd run build` for frontend) yourself; 8) record evidence in `PROGRESS.md`, update `TASKS.md`, commit, continue.
+
+**Rules for both agents**
+- Never edit the same file at the same time: while Codex runs with write access, Claude does not touch its allowed files; Codex touches nothing else. Read-only Codex runs may overlap with Claude's own edits.
+- Never overwrite user changes: uncommitted files not made by the current agent belong to the user, so leave them alone and don't commit them unless asked. The user may also run the Codex VS Code extension in this folder; treat unexpected changes as user edits.
+- Only Claude edits `PROGRESS.md`, `TASKS.md`, `CLAUDE.md`, `AGENTS.md`, commits, and talks to the user. Codex reports through its final message.
+- No credentials in prompts, logs or output; never read `.env` or auth files. No paid APIs without user approval.
+- Only one heavy AI model at a time (Ollama, Whisper, VoxCPM, ComfyUI; see `app/heavy.py`). Codex never starts Docker or heavy models; Claude runs live/Docker tests itself.
+- Use `workspace-write` only when the task needs edits. No package installs, model downloads, git commit/push/reset/stash.
+
+**Codex (when you read this as Codex):** stay inside the allow-list in the task header; keep the repo style (ruff line-length 160, typed Python, no unrelated reformatting); run only fast relevant tests (`.\.venv\Scripts\python.exe -m pytest -q tests/<file>`, `.\.venv\Scripts\ruff.exe check app tests`); report exact commands/results; if blocked, stop and explain.

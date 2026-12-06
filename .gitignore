@@ -17,3 +17,7 @@ release/
 *.wav
 models/
 data-dev/
+
+# Codex assistant run logs
+.codex-runs/
+.ai-bridge/

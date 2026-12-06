@@ -165,6 +165,8 @@ def search(
     if settings.stock_safe_search and EXPLICIT.search(query):
         raise ProviderError("Search blocked by the safe-search filter (STOCK_SAFE_SEARCH)")
     key = json.dumps([provider, kind, query.lower(), orientation, per_page])
+    if provider == "pexels" and kind == "video":
+        key += ":slug-title"
     cp = _cache_path(settings, key)
     if cp.exists() and time.time() - cp.stat().st_mtime < CACHE_TTL:
         try:
@@ -243,12 +245,16 @@ def _pexels(
             if not best:
                 continue
             user = v.get("user") or {}
+            page = v.get("url") or ""
+            match = re.fullmatch(r"/video/([^/]+)/?", urlparse(page).path)
+            slug = match[1] if match else ""
+            title = re.sub(r"(?:^|-)\d+$", "", slug).replace("-", " ").strip()
             out.append(
                 StockItem(
                     "pexels",
                     str(v.get("id")),
                     "video",
-                    "",
+                    title[:200],
                     v.get("image") or "",
                     best["link"],
                     int(best.get("width") or 0),
@@ -256,7 +262,7 @@ def _pexels(
                     float(v.get("duration") or 0),
                     user.get("name") or "",
                     user.get("url") or "",
-                    v.get("url") or "",
+                    page,
                     lic,
                     lic_url,
                 )
@@ -490,11 +496,15 @@ def _stem(w: str) -> str:
     return w
 
 
+def query_terms(query: str) -> set[str]:
+    return {_stem(w) for w in query.split() if len(w) >= 3}
+
+
 def relevance(item: StockItem, query: str) -> float:
     """How well the item's own title/tags match the query (title matches count more).
 
     Returns -1 when the item has no descriptive metadata at all (unknown relevance)."""
-    words = {_stem(w) for w in query.split() if len(w) >= 3}
+    words = query_terms(query)
     if not words:
         return 0.0
     title = {_stem(w) for w in re.findall(r"[A-Za-z]{3,}", item.title)}
@@ -504,15 +514,19 @@ def relevance(item: StockItem, query: str) -> float:
     return 2.0 * len(words & title) + 1.0 * len(words & (tags - title))
 
 
+def evidence(item: StockItem, terms: set[str]) -> int | None:
+    """Count stemmed query terms in the item's title/tags, or return None for unknown relevance."""
+    have = {_stem(w) for w in re.findall(r"[A-Za-z]{3,}", f"{item.title} {item.keywords}")}
+    return len(terms & have) if have else None
+
+
 def coverage(item: StockItem, query: str) -> float:
     """Share of the query's words found in the item's title/tags (0..1); -1 = item has no metadata."""
-    words = {_stem(w) for w in query.split() if len(w) >= 3}
-    if not words:
+    terms = query_terms(query)
+    if not terms:
         return 0.0
-    have = {_stem(w) for w in re.findall(r"[A-Za-z]{3,}", f"{item.title} {item.keywords}")}
-    if not have:
-        return -1.0
-    return len(words & have) / len(words)
+    hits = evidence(item, terms)
+    return -1.0 if hits is None else hits / len(terms)
 
 
 def title_match(item: StockItem, query: str) -> bool:
@@ -520,7 +534,7 @@ def title_match(item: StockItem, query: str) -> bool:
     title = {_stem(w) for w in re.findall(r"[A-Za-z]{3,}", item.title)}
     if len(title) < 2:
         return True
-    return bool(title & {_stem(w) for w in query.split() if len(w) >= 3})
+    return bool(title & query_terms(query))
 
 
 def crop_quality(width: int, height: int, target: tuple[int, int]) -> float:

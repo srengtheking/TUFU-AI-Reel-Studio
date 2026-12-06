@@ -103,7 +103,9 @@ def ingest_file(
         if size == 0:
             raise UploadError(f"'{original_name}' is empty")
         if size > settings.max_upload_mb * 1024 * 1024:
-            raise UploadError(f"'{original_name}' exceeds {settings.max_upload_mb} MB", 413)
+            raise UploadError(
+                f"'{original_name}' exceeds {settings.max_upload_mb} MB", 413
+            )
         vf = validate_file(path, size, h.hexdigest(), settings, expect)
         aid = uuid.uuid4().hex
         dest = store_validated(vf, aid, settings)

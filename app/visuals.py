@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import time
+from math import ceil
 from typing import Callable
 
 from .config import Settings
@@ -23,7 +24,6 @@ from .schemas import RESOLUTIONS, AutoVisualsOptions, Scene, Storyboard
 log = logging.getLogger("tufu.visuals")
 
 AI_STYLE = "vertical composition, natural light, high detail, photographic"
-MIN_COVERAGE = 0.5  # a stock result must match at least half of the query words
 MIN_VIDEO_QUALITY = 0.3  # skip clips that would be upscaled more than ~3x after cropping
 
 
@@ -60,6 +60,9 @@ def _try_stock(
         if size[1] > size[0]
         else "landscape" if size[0] > size[1] else "square"
     )
+    content_query = " ".join(_content_words(query))
+    terms = stock.query_terms(content_query)
+    required_hits = min(len(terms), max(2, ceil(2 * len(terms) / 3)))
     for q in query_variants(query):
         for prov in providers:
             if kind not in next(
@@ -71,17 +74,25 @@ def _try_stock(
             except ProviderError as e:
                 notes.append(f"{prov}: {e}")
                 continue
-            for item in stock.rank(items, size, seconds, used, q)[:4]:
+            described: list[tuple[int, stock.StockItem]] = []
+            unknown: list[stock.StockItem] = []
+            for item in stock.rank(items, size, seconds, used, q):
                 if item.origin in used:
                     continue
-                if 0 <= stock.coverage(item, q) < MIN_COVERAGE or not stock.title_match(item, q):
-                    # Described, but too little matches the query (e.g. glass blowing for "drinking water
-                    # glass"): a broader query, the library or a template beats an unrelated clip.
-                    notes.append(f"{prov}: skipped unrelated result '{item.title[:40]}' for '{q}'")
+                hits = stock.evidence(item, terms)
+                if hits is not None and (hits < required_hits or not stock.title_match(item, content_query)):
+                    notes.append(f"{prov}: skipped unrelated result '{item.title[:40]}' for '{query}'")
                     continue
                 if kind == "video" and stock.crop_quality(item.width, item.height, size) < MIN_VIDEO_QUALITY:
                     notes.append(f"{prov}: skipped low-resolution clip '{item.title[:40]}' ({item.width}x{item.height})")
                     continue
+                if hits is None:
+                    unknown.append(item)
+                else:
+                    described.append((hits, item))
+            described.sort(key=lambda candidate: candidate[0], reverse=True)
+            candidates = [item for _, item in described] or unknown
+            for item in candidates[:4]:
                 try:
                     asset = stock.download(settings, item, tags=tags, check=check)
                 except ProviderError as e:
@@ -93,25 +104,25 @@ def _try_stock(
     return None
 
 
+def _content_words(query: str) -> list[str]:
+    return [word for word in query.split() if word.lower() not in keywords.WEAK]
+
+
 def query_variants(query: str) -> list[str]:
-    """The full query, then broader ones: without generic words, shorter (trailing keywords dropped)
-    and the last two words (English noun phrases end in the noun). A variant made only of generic words
-    (``keywords.WEAK``) is never searched."""
-    words = query.split()
-    if len(words) < 2:
-        return [query]
-
-    def weak(w: str) -> bool:
-        return w.lower() in keywords.WEAK
-
-    strong = [w for w in words if not weak(w)]
+    """Search the full query, then broader ones: without generic words (``keywords.WEAK``), shorter
+    (trailing words dropped, at least two content words) and the last two words. A single content word is
+    searched alone only when it is the scene's only one. Candidates are still validated against the
+    original query in ``_try_stock``, so broadening cannot accept e.g. any temple for "siem reap temple"."""
+    words = _content_words(query)
+    if not words:
+        return []
+    if len(words) == 1:
+        return list(dict.fromkeys([query, words[0]]))
     out = [query]
-    if strong and len(strong) < len(words):
-        out.append(" ".join(strong))
-    out += [" ".join(words[:k]) for k in range(len(words) - 1, 1, -1)]
+    out += [" ".join(words[:k]) for k in range(len(words), 1, -1)]
     if len(words) >= 3:
         out.append(" ".join(words[-2:]))
-    return list(dict.fromkeys(q for q in out if not all(weak(w) for w in q.split())))
+    return list(dict.fromkeys(out))
 
 
 def clip_start(clip_seconds: float, scene_seconds: float) -> float:
