@@ -1,0 +1,134 @@
+"""Built-in ComfyUI video workflows (API format) for a remote ComfyUI server you run yourself.
+
+Transcribed from the official ComfyUI examples (downloaded and read 2026-12-06):
+* Wan 2.2 TI2V 5B: https://comfyanonymous.github.io/ComfyUI_examples/wan22/ (text_to_video_wan22_5B.json,
+  image_to_video_wan22_5B.json). Files: diffusion_models/wan2.2_ti2v_5B_fp16.safetensors,
+  text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors, vae/wan2.2_vae.safetensors. Optimal 1280x704, length 121.
+* LTX-Video 2B 0.9.5: https://comfyanonymous.github.io/ComfyUI_examples/ltxv/ (ltxv_text_to_video_0.9.5.json,
+  ltxv_image_to_video_simple.0.9.5.json). Files: checkpoints/ltx-video-2b-v0.9.5.safetensors,
+  text_encoders/t5xxl_fp16.safetensors.
+
+Before submitting, the adapter checks every node class against the server's ``/object_info`` and fills required
+inputs that a newer ComfyUI added with the server's own defaults, so nothing is guessed silently.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+WAN_NEG = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，"
+           "多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走")
+LTX_NEG = ("low quality, worst quality, deformed, distorted, disfigured, motion smear, motion artifacts, fused fingers, "
+           "bad anatomy, weird hand, ugly")
+FPS = 24
+
+
+@dataclass(frozen=True)
+class Template:
+    id: str
+    label: str
+    sizes: dict[str, tuple[int, int]]
+    files: dict[str, str]  # ComfyUI models folder -> file name
+    frame_step: int  # length must be k*step + 1
+    source: str
+    license_note: str
+
+
+TEMPLATES = {
+    "wan22-5b": Template(
+        "wan22-5b", "Wan 2.2 TI2V 5B (ComfyUI template)", {"9:16": (704, 1280), "16:9": (1280, 704), "1:1": (960, 960)},
+        {"diffusion_models": "wan2.2_ti2v_5B_fp16.safetensors", "text_encoders": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+         "vae": "wan2.2_vae.safetensors"}, 4, "https://comfyanonymous.github.io/ComfyUI_examples/wan22/",
+        "Wan 2.2 weights: Apache-2.0 (Wan-AI model card)"),
+    "ltxv-2b": Template(
+        "ltxv-2b", "LTX-Video 2B 0.9.5 (ComfyUI template)", {"9:16": (512, 768), "16:9": (768, 512), "1:1": (640, 640)},
+        {"checkpoints": "ltx-video-2b-v0.9.5.safetensors", "text_encoders": "t5xxl_fp16.safetensors"}, 8,
+        "https://comfyanonymous.github.io/ComfyUI_examples/ltxv/", "LTX-Video open-weights licence (Lightricks model card)"),
+}
+
+
+def length_for(t: Template, seconds: float) -> int:
+    n = max(t.frame_step + 1, int(round(seconds * FPS)))
+    return (n - 1 + t.frame_step // 2) // t.frame_step * t.frame_step + 1
+
+
+def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, seconds: float, image: str = "") -> dict:
+    """API-format prompt graph. ``image`` = file name returned by ComfyUI /upload/image (image-to-video)."""
+    t = TEMPLATES[tid]
+    w, h = t.sizes.get(aspect, t.sizes["9:16"])
+    length = length_for(t, seconds)
+    save = {"class_type": "SaveWEBM", "inputs": {"filename_prefix": "tufu", "codec": "vp9", "fps": FPS, "crf": 16, "images": ["8", 0]}}
+    if tid == "wan22-5b":
+        g: dict = {
+            "37": {"class_type": "UNETLoader", "inputs": {"unet_name": t.files["diffusion_models"], "weight_dtype": "default"}},
+            "38": {"class_type": "CLIPLoader", "inputs": {"clip_name": t.files["text_encoders"], "type": "wan", "device": "default"}},
+            "39": {"class_type": "VAELoader", "inputs": {"vae_name": t.files["vae"]}},
+            "48": {"class_type": "ModelSamplingSD3", "inputs": {"shift": 8.0, "model": ["37", 0]}},
+            "6": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["38", 0]}},
+            "7": {"class_type": "CLIPTextEncode", "inputs": {"text": negative or WAN_NEG, "clip": ["38", 0]}},
+            "55": {"class_type": "Wan22ImageToVideoLatent", "inputs": {"width": w, "height": h, "length": length, "batch_size": 1,
+                                                                       "vae": ["39", 0]}},
+            "3": {"class_type": "KSampler", "inputs": {"seed": seed, "steps": 30, "cfg": 5.0, "sampler_name": "uni_pc",
+                                                       "scheduler": "simple", "denoise": 1.0, "model": ["48", 0],
+                                                       "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["55", 0]}},
+            "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["39", 0]}},
+            "47": save,
+        }
+        if image:
+            g["57"] = {"class_type": "LoadImage", "inputs": {"image": image}}
+            g["55"]["inputs"]["start_image"] = ["57", 0]
+        return g
+    g = {
+        "44": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": t.files["checkpoints"]}},
+        "38": {"class_type": "CLIPLoader", "inputs": {"clip_name": t.files["text_encoders"], "type": "ltxv", "device": "default"}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["38", 0]}},
+        "7": {"class_type": "CLIPTextEncode", "inputs": {"text": negative or LTX_NEG, "clip": ["38", 0]}},
+        "73": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler" if image else "res_multistep"}},
+        "8": {"class_type": "VAEDecode", "inputs": {"samples": ["72", 0], "vae": ["44", 2]}},
+        "77": save,
+    }
+    if image:
+        g["78"] = {"class_type": "LoadImage", "inputs": {"image": image}}
+        g["82"] = {"class_type": "LTXVPreprocess", "inputs": {"img_compression": 40, "image": ["78", 0]}}
+        g["95"] = {"class_type": "LTXVImgToVideo", "inputs": {"width": w, "height": h, "length": length, "batch_size": 1,
+                                                              "positive": ["6", 0], "negative": ["7", 0], "vae": ["44", 2],
+                                                              "image": ["82", 0]}}
+        pos, neg, latent = ["95", 0], ["95", 1], ["95", 2]
+    else:
+        g["70"] = {"class_type": "EmptyLTXVLatentVideo", "inputs": {"width": w, "height": h, "length": length, "batch_size": 1}}
+        pos, neg, latent = ["6", 0], ["7", 0], ["70", 0]
+    g["69"] = {"class_type": "LTXVConditioning", "inputs": {"frame_rate": float(FPS), "positive": pos, "negative": neg}}
+    g["71"] = {"class_type": "LTXVScheduler", "inputs": {"steps": 30, "max_shift": 2.05, "base_shift": 0.95, "stretch": True,
+                                                         "terminal": 0.1, "latent": latent}}
+    g["72"] = {"class_type": "SamplerCustom", "inputs": {"add_noise": True, "noise_seed": seed, "cfg": 3.0, "model": ["44", 0],
+                                                         "positive": ["69", 0], "negative": ["69", 1], "sampler": ["73", 0],
+                                                         "sigmas": ["71", 0], "latent_image": latent}}
+    return g
+
+
+def check_against_server(graph: dict, object_info: dict) -> list[str]:
+    """Problems (missing node classes / model files). Also fills required inputs a newer ComfyUI added, using the
+    server's defaults. Returns [] when the graph can run on this server."""
+    problems = []
+    for nid, node in graph.items():
+        info = object_info.get(node["class_type"])
+        if not info:
+            problems.append(f"node {node['class_type']} is not installed on the ComfyUI server (update ComfyUI)")
+            continue
+        req = (info.get("input") or {}).get("required") or {}
+        for name, spec in req.items():
+            choices = spec[0] if isinstance(spec, list) and spec else None
+            if choices == "COMBO":  # newer object_info format: ["COMBO", {"options": [...]}]
+                choices = (spec[1] or {}).get("options", []) if len(spec) > 1 and isinstance(spec[1], dict) else []
+            if name not in node["inputs"]:
+                opts = spec[1] if isinstance(spec, list) and len(spec) > 1 and isinstance(spec[1], dict) else {}
+                if "default" in opts:
+                    node["inputs"][name] = opts["default"]
+                elif isinstance(choices, list) and choices:
+                    node["inputs"][name] = choices[0]
+                elif not isinstance(choices, list):
+                    problems.append(f"{node['class_type']} (node {nid}) needs input '{name}' that the template does not set")
+            elif isinstance(choices, list) and isinstance(node["inputs"][name], str) and name.endswith("_name"):
+                if node["inputs"][name] not in choices:
+                    problems.append(f"model file {node['inputs'][name]} is missing on the ComfyUI server ({node['class_type']})")
+    return problems

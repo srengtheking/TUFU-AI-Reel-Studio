@@ -8,6 +8,7 @@ import {
   ErrorBox,
   Field,
   Select,
+  Spinner,
   useAssets,
   useToast,
 } from "../components/ui.jsx";
@@ -40,6 +41,65 @@ export function VoxStatus({ status }) {
       </p>
     );
   return <p className="warn small">{status.reason || t("vox_unavailable")}</p>;
+}
+
+/** Piper: local CPU voices downloaded on request from the official voice list (licence per voice). */
+function PiperCard() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [data, setData] = useState(null);
+  const [lang, setLang] = useState("en");
+  const [pick, setPick] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = (l = lang) => api(`/api/voices/piper?lang=${l}`).then(setData).catch((e) => toast(e.message, "error"));
+  useEffect(() => {
+    load(lang);
+  }, [lang]);
+  const download = async () => {
+    setBusy(true);
+    try {
+      await api("/api/voices/piper/download", { method: "POST", json: { key: pick } });
+      toast(t("piper_downloaded"));
+      load();
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card">
+      <h2>Piper TTS</h2>
+      <p className="muted small">{t("piper_note")}</p>
+      {data && !data.installed && <p className="warn small">{data.reason}</p>}
+      <p className="warn small">{t("piper_no_khmer")}</p>
+      {data?.installed_voices?.length ? (
+        <ul className="small">
+          {data.installed_voices.map((v) => (
+            <li key={v.key}>
+              <strong>{v.key}</strong> · {v.language} · {v.size_mb} MB
+              {v.model_card && (
+                <details><summary>{t("licence_card")}</summary><pre className="small">{v.model_card}</pre></details>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">{t("piper_none")}</p>
+      )}
+      <div className="grid-3 align-end">
+        <Field label={t("language")}>
+          <Select value={lang} onChange={setLang} options={["en", "fr", "de", "es", "vi", "zh"].map((v) => ({ value: v, label: v }))} />
+        </Field>
+        <Field label={t("voice_name")}>
+          <Select value={pick} onChange={setPick} options={[{ value: "", label: "–" },
+            ...(data?.catalog || []).map((v) => ({ value: v.key, label: `${v.key} (${v.quality}, ${v.size_mb} MB)${v.installed ? " ✓" : ""}` }))]} />
+        </Field>
+        <button onClick={download} disabled={!pick || busy}>{busy ? <Spinner /> : null} {t("download")}</button>
+      </div>
+      {data?.catalog_error && <p className="danger-text small">{data.catalog_error}</p>}
+    </section>
+  );
 }
 
 export default function Voices() {
@@ -131,6 +191,7 @@ export default function Voices() {
         <h1>{t("nav_voices")}</h1>
         <p className="muted">{t("voices_intro")}</p>
       </header>
+      <PiperCard />
       <section className="card">
         <h2>VoxCPM2</h2>
         <VoxStatus status={status} />

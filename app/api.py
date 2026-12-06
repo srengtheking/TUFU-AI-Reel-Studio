@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import shutil
 import time
 import zipfile
@@ -19,13 +20,14 @@ from . import music, presets
 from .config import VERSION, get_settings
 from .media import captions as cap
 from .media import ffmpeg
-from .providers import ProviderError, aiimage, llm, ollama, script, stock, transcribe, tts, voxcpm
+from .providers import ProviderError, aiimage, llm, ollama, piper, script, stock, transcribe, tts, voxcpm
 from .providers.visual import TEMPLATE_INFO
 from .repository import AssetRepo, JobRepo, VoicePresetRepo
 from .schemas import (
     AIImageRequest,
     AnalyzeRequest,
     AutoReelRequest,
+    MovieRequest,
     AutoVisualsRequest,
     BatchRequest,
     EffectOptions,
@@ -157,6 +159,7 @@ def capabilities() -> dict:
             },
             "upload": {"enabled": True},
             "none": {"enabled": True},
+            "piper": piper.status(s),
             "voxcpm": {**voxcpm.status(s, timeout=1.0), "emotions": list(voxcpm.EMOTIONS),
                        "note": "VoxCPM2 (OpenBMB, Apache-2.0): local CPU voice design / emotion / authorised cloning. Slow on CPU."},
             "offline_khmer": {
@@ -377,6 +380,30 @@ def voices_status() -> dict:
     return {"voxcpm": voxcpm.status(s), "heavy_task": holder(s) or None}
 
 
+@router.get("/api/voices/piper")
+def piper_voices(lang: str = "en") -> dict:
+    """Installed Piper voices and the official catalog for a language prefix (en, de, ...)."""
+    s = S()
+    out = {**piper.status(s), "installed_voices": piper.installed(s), "catalog": [], "catalog_error": ""}
+    try:
+        out["catalog"] = piper.catalog_list(s, lang[:5])
+    except ProviderError as e:
+        out["catalog_error"] = str(e)
+    return out
+
+
+@router.post("/api/voices/piper/download")
+def piper_download(body: dict) -> dict:
+    """Download one official Piper voice (~60-80 MB) into data/models/piper."""
+    key = str(body.get("key", ""))
+    if not re.fullmatch(r"[A-Za-z]{2,3}_[A-Za-z]{2}-[A-Za-z0-9_]+-(x_low|low|medium|high)", key):
+        raise HTTPException(400, "Invalid Piper voice key")
+    try:
+        return piper.download(S(), key)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
 @router.post("/api/voices/voxcpm/unload")
 def voxcpm_unload() -> dict:
     return {"unloaded": voxcpm.unload(S())}
@@ -571,6 +598,23 @@ def generate_reel(req: AutoReelRequest) -> dict:
     return job_out(job)
 
 
+@router.post("/api/movies", status_code=202)
+def generate_movie(req: MovieRequest) -> dict:
+    """Short AI movie (premise -> characters + scenes -> free AI video or cinematic stills -> MP4) as one job."""
+    o = req.options
+    _check_assets([o.brand.logo_asset_id, o.music.asset_id, None if req.music in ("auto", "none") else req.music])
+    refs = [c.ref_asset_id for c in req.characters if c.ref_asset_id]
+    _check_assets(refs)
+    for rid in refs:
+        if (AssetRepo(S()).get(rid) or {}).get("kind") != "image":
+            raise HTTPException(400, "Character reference must be an image in the media library")
+    if o.voice.provider == "upload":
+        raise HTTPException(400, "Movies support Edge TTS, Piper, VoxCPM or no voice; use the editor for uploaded narration")
+    job = JobRepo(S()).create("movie", req.model_dump(), title=req.title or req.premise[:80],
+                              scheduled_for=req.scheduled_for, notes=req.notes)
+    return job_out(job)
+
+
 class RealignRequest(BaseModel):
     segments: list[TranscriptSegment] = Field(min_length=1, max_length=20000)
     text: str = Field(min_length=1, max_length=100000)
@@ -744,8 +788,8 @@ def duplicate_job(jid: str) -> dict:
     """Re-render with the same parameters as a new job (used for 'render final from preview')."""
     repo = JobRepo(S())
     job = repo.get(jid)
-    if job and job["kind"] == "auto":
-        # One-click jobs re-render the storyboard/visuals they produced (no new script or stock search)
+    if job and job["kind"] in ("auto", "movie"):
+        # One-click and movie jobs re-render the storyboard/visuals they produced (no new script or stock search)
         res = job.get("result") or {}
         if not res.get("storyboard"):
             raise HTTPException(

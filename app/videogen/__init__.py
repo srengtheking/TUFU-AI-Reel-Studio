@@ -1,7 +1,11 @@
 """Generative AI video: provider registry, free-only policy, quotas, cache and the generation loop.
 
 Safety rules enforced here (not in the UI):
-* FREE_ONLY (default) refuses every model whose cost class is not ``free`` / ``free_trial``;
+* FREE_ONLY (default) refuses every model whose cost class is not ``free`` (no trials, promotional credits or
+  paid tiers);
+* free providers with a published allowance (e.g. Hugging Face ZeroGPU minutes) are tracked locally; a provider
+  whose allowance is used up is skipped, and when every permitted provider is out of quota the job pauses
+  (QuotaPaused) until the earliest reset instead of failing;
 * with FREE_ONLY off, a paid request also needs ``approve_cost`` from the user, a known estimate and enough
   room in DAILY_AI_BUDGET_USD (default 0 = nothing paid ever runs);
 * VIDEO_DAILY_LIMIT caps requests per provider per day (app time zone) to protect free quotas;
@@ -26,22 +30,35 @@ from .. import vault
 from ..config import Settings
 from ..db import immediate, session
 from ..providers import ProviderError
-from .base import FREE, FREE_TRIAL, PAID, UNKNOWN, ModelInfo, ProviderBusy, VideoProvider, VideoRequest
+from . import quota
+from .base import FREE, FREE_TRIAL, PAID, UNKNOWN, ModelInfo, ProviderBusy, QuotaExhausted, VideoProvider, VideoRequest
 from .comfyui_video import ComfyUIVideo
+from .hfspace import HFSpaceVideo
+from .kaggle_nb import KaggleVideo
 
 # Cloud adapters (Zhipu CogVideoX-Flash, Agnes) were removed at the user's request on 2026-12-06.
-PROVIDERS: dict[str, type[VideoProvider]] = {"comfyui": ComfyUIVideo}
+# Auto order: the user's own ComfyUI server (no quota), free Hugging Face ZeroGPU Spaces, then Kaggle notebooks
+# (slowest: the model downloads on every run).
+PROVIDERS: dict[str, type[VideoProvider]] = {"comfyui": ComfyUIVideo, "hfspace": HFSpaceVideo, "kaggle": KaggleVideo}
 COST_RANK = {FREE: 0, FREE_TRIAL: 1, PAID: 2, UNKNOWN: 3}
 POLL_TIMEOUT_S = 30 * 60
 # Provider busy at submit (429/503, queue full): resubmit with backoff for up to this long
 BUSY_WAIT_S = 15 * 60
 BUSY_DELAYS = (20, 40, 60, 120)
 
-__all__ = ["PROVIDERS", "VideoRequest", "PolicyError", "status", "choose", "generate", "policy", "today"]
+__all__ = ["PROVIDERS", "VideoRequest", "PolicyError", "QuotaPaused", "status", "choose", "generate", "policy", "today"]
 
 
 class PolicyError(ProviderError):
-    """Refused before any API call (free-only, budget, daily limit, disabled provider)."""
+    """Refused before any API call (free-only, budget, daily limit, disabled provider, used-up free quota)."""
+
+
+class QuotaPaused(PolicyError):
+    """Every permitted free provider is out of quota: pause the job until ``resume_at`` (epoch seconds)."""
+
+    def __init__(self, msg: str, resume_at: float):
+        super().__init__(msg)
+        self.resume_at = resume_at
 
 
 def provider(settings: Settings, name: str) -> VideoProvider:
@@ -135,7 +152,13 @@ def policy(settings: Settings, prov: VideoProvider, m: ModelInfo, req: VideoRequ
     if req.mode not in m.modes:
         raise PolicyError(f"{m.label} does not support {'image' if req.mode == 'image' else 'text'}-to-video. {m.image_note}".strip())
     est = prov.estimate_usd(dataclasses.replace(req, model=m.id))
-    if m.cost_class in (FREE, FREE_TRIAL):
+    if m.cost_class == FREE:
+        quota.check(settings, prov.name, prov.label, prov.quota())
+        return 0.0
+    if m.cost_class == FREE_TRIAL and settings.free_only:
+        raise PolicyError(f"{m.label} is a trial / promotional offer, not a permanent free tier. FREE_ONLY=true blocks it; "
+                          "nothing was sent.")
+    if m.cost_class == FREE_TRIAL:
         return 0.0
     if settings.free_only:
         raise PolicyError(f"{m.label} is not free ({m.price_note or 'pricing unverified'}). FREE_ONLY=true blocks it; "
@@ -161,7 +184,8 @@ def status(settings: Settings) -> list[dict]:
         ok, why = p.configured()
         st = _state(settings, name)
         models = [describe_model(m) for m in p.models()]
-        allowed = [m["id"] for m in models if m["cost_class"] in (FREE, FREE_TRIAL) or not settings.free_only]
+        allowed = [m["id"] for m in models if m["cost_class"] == FREE or not settings.free_only]
+        q = p.quota()
         out.append({
             "name": name, "label": p.label, "docs_url": p.docs_url, "configured": ok, "reason": why,
             "key_name": p.key_name, "key_source": vault.source(settings, p.key_name) if p.key_name else "",
@@ -169,7 +193,9 @@ def status(settings: Settings) -> list[dict]:
             "usage_today": usage(settings, name), "daily_limit": settings.video_daily_limit,
             "last_ok_at": st.get("last_ok_at"), "last_error": st.get("last_error") or "",
             "last_error_at": st.get("last_error_at"), "license": p.license_note,
-            "quota": "Not published by the provider; the studio counts requests per day (VIDEO_DAILY_LIMIT).",
+            "quota": (q.label if q else "No published free allowance; the studio counts requests per day (VIDEO_DAILY_LIMIT)."),
+            "quota_state": quota.state(settings, name, q), "kind": getattr(p, "kind", "api"),
+            "local_only": getattr(p, "local_only", False),
             "ready": ok and bool(st["enabled"]) and bool(allowed) and settings.video_generation_enabled,
         })
     return out
@@ -184,7 +210,7 @@ def choose(settings: Settings, req: VideoRequest, name: str = "auto", model: str
     if name == "auto" and settings.video_provider in PROVIDERS:
         names.remove(settings.video_provider)
         names.insert(0, settings.video_provider)
-    cands, reasons = [], []
+    cands, reasons, resets = [], [], []
     for n in names:
         p = provider(settings, n)
         for m in p.models():
@@ -197,8 +223,14 @@ def choose(settings: Settings, req: VideoRequest, name: str = "auto", model: str
                 policy(settings, p, m, req, approve_cost)
             except PolicyError as e:
                 reasons.append(str(e))
+                if getattr(e, "reset_at", None):
+                    resets.append(e.reset_at)  # type: ignore[attr-defined]
                 continue
             cands.append((p, m))
+    if not cands and resets:
+        when = min(resets)
+        raise QuotaPaused("All permitted free AI video quotas are used up until about "
+                          f"{quota.fmt_time(settings, when)}. " + " | ".join(dict.fromkeys(reasons))[:1200], when)
     if not cands:
         raise PolicyError("No AI video provider can take this request: " + " | ".join(dict.fromkeys(reasons))[:1500])
     if name == "auto":
@@ -257,12 +289,16 @@ def generate(
     if job_id:
         prev = _row(settings, "SELECT * FROM video_generations WHERE job_id=? AND status IN ('submitted','running') "
                     "AND remote_id!='' ORDER BY created_at DESC LIMIT 1", (job_id,))
-        if prev:
+        if prev and prev["provider"] in PROVIDERS:
             p = provider(settings, prev["provider"])
-            prog(0.1, f"Resuming {p.label} task {prev['remote_id']}")
-            return _wait_and_store(settings, p, prev, work, prog, check, poll_interval, timeout_s, assets)
+            if p.resumable:
+                prog(0.1, f"Resuming {p.label} task {prev['remote_id']}")
+                return _wait_and_store(settings, p, prev, work, prog, check, poll_interval, timeout_s, assets)
+            # live session tasks (e.g. a Gradio queue job) do not survive a restart: submit again
+            _update(settings, prev["id"], status="failed", error="Interrupted by a restart; submitted again", finished_at=time.time())
 
     notes: list[str] = []
+    resets: list[float] = []
     for p, m in choose(settings, req, provider_name, model, approve_cost):
         key = cache_key(p.name, m.id, req)
         hit = _row(settings, "SELECT * FROM video_generations WHERE cache_key=? AND status='succeeded' AND asset_id IS NOT NULL "
@@ -280,24 +316,42 @@ def generate(
                       (gid, job_id, p.name, m.id, req.mode, req.prompt, json.dumps(req.cache_dict()), None, key, est,
                        p.license_note, now, now))
         try:
+            est = policy(settings, p, m, req, approve_cost)  # again: an earlier attempt may have used up the quota
             _reserve(settings, p.name, est)
             prog(0.02, f"Submitting to {p.label} ({m.label})")
             req.model = m.id
             remote = _submit_with_retry(p, req, prog, check, busy_wait_s)
         except ProviderError as e:
+            if isinstance(e, QuotaExhausted):
+                resets.append(quota.mark_exhausted(settings, p.name, e.reset_at, str(e), p.quota()))
+            elif getattr(e, "reset_at", None):
+                resets.append(e.reset_at)  # type: ignore[attr-defined]
             msg = vault.redact(settings, str(e))
             _update(settings, gid, status="failed", error=msg, finished_at=time.time())
             if not isinstance(e, PolicyError):
                 _mark(settings, p.name, ok=False, error=msg)
             notes.append(f"{p.label}: {msg}")
             if provider_name != "auto":
+                if resets:
+                    raise QuotaPaused(f"{p.label}: free quota used up. {msg}", resets[-1]) from e
                 raise ProviderError(msg) from e
             continue  # auto mode: try the next verified provider (nothing was generated or charged)
         _update(settings, gid, status="running", remote_id=remote, cost_usd=est)
         row = _row(settings, "SELECT * FROM video_generations WHERE id=?", (gid,))
-        asset, info = _wait_and_store(settings, p, row, work, prog, check, poll_interval, timeout_s, assets)  # type: ignore[arg-type]
+        try:
+            asset, info = _wait_and_store(settings, p, row, work, prog, check, poll_interval, timeout_s, assets)  # type: ignore[arg-type]
+        except QuotaExhausted as e:
+            resets.append(quota.mark_exhausted(settings, p.name, e.reset_at, str(e), p.quota()))
+            notes.append(f"{p.label}: {vault.redact(settings, str(e))}")
+            if provider_name != "auto":
+                raise QuotaPaused(f"{p.label}: free quota used up. {e}", resets[-1]) from e
+            continue
         info["notes"] = notes + info.get("notes", [])
         return asset, info
+    if resets:
+        when = min(resets)
+        raise QuotaPaused("All permitted free AI video quotas are used up until about "
+                          f"{quota.fmt_time(settings, when)}. " + " | ".join(notes)[:1200], when)
     raise ProviderError("Every AI video provider failed: " + " | ".join(notes))
 
 
@@ -325,11 +379,20 @@ def _submit_with_retry(p: VideoProvider, req: VideoRequest, prog, check, busy_wa
 
 def _wait_and_store(settings: Settings, p: VideoProvider, row: dict, work: Path, prog, check, poll_interval: float,
                     timeout_s: float, assets) -> tuple[dict, dict]:
+    t0 = time.monotonic()
+    try:
+        return _wait_and_store_inner(settings, p, row, work, prog, check, poll_interval, timeout_s, assets, t0)
+    finally:
+        # wall-clock time of the remote run is an upper bound of the free GPU time it used
+        quota.consume(settings, p.name, p.quota(), time.monotonic() - t0)
+
+
+def _wait_and_store_inner(settings: Settings, p: VideoProvider, row: dict, work: Path, prog, check, poll_interval: float,
+                          timeout_s: float, assets, t0: float) -> tuple[dict, dict]:
     from ..assets import ingest_file
     from ..media.ffmpeg import Cancelled
 
     gid, remote, model = row["id"], row["remote_id"], row["model"]
-    t0 = time.monotonic()
     created = row.get("created_at") or time.time()
     last_err = ""
     while True:
@@ -340,7 +403,11 @@ def _wait_and_store(settings: Settings, p: VideoProvider, row: dict, work: Path,
             p.cancel(remote)
             _update(settings, gid, status="cancelled", error="Cancelled by user", finished_at=time.time())
             raise
-        st = p.poll(remote, model)
+        try:
+            st = p.poll(remote, model)
+        except QuotaExhausted as e:
+            _update(settings, gid, status="failed", error=vault.redact(settings, str(e)), finished_at=time.time())
+            raise
         if st.state == "succeeded":
             break
         if st.state == "failed":

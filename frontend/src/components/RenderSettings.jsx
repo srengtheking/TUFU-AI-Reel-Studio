@@ -28,7 +28,7 @@ export function defaultOptions() {
     export: "standard",
     transition_seconds: 0.5,
     pacing: "auto",
-    effects: { grade: "none", vignette: false, grain: false, letterbox: false, progress_bar: false },
+    effects: { grade: "none", vignette: false, grain: false, letterbox: false, flicker: false, progress_bar: false },
     voice: { provider: "edge", voice: "", rate: 0, audio_asset_id: null },
     music: {
       asset_id: null,
@@ -241,7 +241,7 @@ export function RenderSettings({
           lang,
           voice: options.voice.voice,
           rate: options.voice.rate,
-          provider: options.voice.provider === "voxcpm" ? "voxcpm" : "edge",
+          provider: ["voxcpm", "piper"].includes(options.voice.provider) ? options.voice.provider : "edge",
           preset_id: options.voice.preset_id || null,
           design: options.voice.design || "",
           emotion: options.voice.emotion || "",
@@ -269,6 +269,7 @@ export function RenderSettings({
               options={[
                 { value: "edge", label: t("voice_edge") },
                 { value: "voxcpm", label: t("voice_voxcpm") },
+                { value: "piper", label: `${t("voice_piper")}${caps && !caps?.tts?.piper?.ready ? ` — ${t("unavailable")}` : ""}` },
                 { value: "upload", label: t("voice_upload") },
                 { value: "none", label: t("voice_none") },
               ]}
@@ -329,6 +330,32 @@ export function RenderSettings({
                   onClick={preview}
                   disabled={previewing}
                 >
+                  <FiPlay aria-hidden="true" /> {previewing ? t("vox_generating") : t("preview_voice")}
+                </button>
+                <audio ref={audioRef} hidden />
+              </>
+            )}
+            {options.voice.provider === "piper" && (
+              <>
+                {caps?.tts?.piper && !caps.tts.piper.ready && <p className="warn small">{caps.tts.piper.reason}</p>}
+                {lang === "km" && <p className="warn small">{t("piper_no_khmer")}</p>}
+                <div className="grid-2">
+                  <Field label={t("voice_name")}>
+                    <Select
+                      value={options.voice.voice || caps?.tts?.piper?.voices?.[0] || ""}
+                      onChange={(v) => set("voice", "voice", v)}
+                      options={(caps?.tts?.piper?.voices || []).length
+                        ? caps.tts.piper.voices.map((v) => ({ value: v, label: v }))
+                        : [{ value: "", label: "–" }]}
+                    />
+                  </Field>
+                  <Field label={`${t("speed")} (${options.voice.rate > 0 ? "+" : ""}${options.voice.rate}%)`}>
+                    <input type="range" min={-50} max={50} step={5} value={options.voice.rate}
+                      onChange={(e) => set("voice", "rate", Number(e.target.value))} aria-label={t("speed")} />
+                  </Field>
+                </div>
+                <p className="muted small">{t("piper_note")}</p>
+                <button type="button" className="ghost" onClick={preview} disabled={previewing || !caps?.tts?.piper?.ready}>
                   <FiPlay aria-hidden="true" /> {previewing ? t("vox_generating") : t("preview_voice")}
                 </button>
                 <audio ref={audioRef} hidden />
@@ -555,6 +582,7 @@ export function RenderSettings({
             <Toggle checked={!!fx.vignette} onChange={(v) => set("effects", "vignette", v)} label={t("vignette")} />
             <Toggle checked={!!fx.grain} onChange={(v) => set("effects", "grain", v)} label={t("grain")} />
             <Toggle checked={!!fx.letterbox} onChange={(v) => set("effects", "letterbox", v)} label={t("letterbox")} />
+            <Toggle checked={!!fx.flicker} onChange={(v) => set("effects", "flicker", v)} label={t("flicker")} />
             <Toggle checked={!!fx.progress_bar} onChange={(v) => set("effects", "progress_bar", v)} label={t("progress_bar")} />
           </div>
         </fieldset>

@@ -137,6 +137,103 @@ Root cause of the truncation: the fine-tune spends roughly one token per byte of
 - Done with approval (2026-12-04): `qwen2.5:3b` pulled; Whisper `base` downloaded.
 - Done with approval: Whisper `small` (Khmer still unusable). Would need approval: Whisper `medium`/`large-v3` (1.5–3 GB) for Khmer; a larger Ollama model (e.g. `qwen2.5:7b` ≈ 4.7 GB, slow on CPU) for better Khmer scripts.
 
+## 2026-12-06 (evening): zero-cost AI generation — free providers, quotas, movie mode, Piper
+User spec: no trials, credits, subscriptions, cards, GPU rental or automatic billing; support Cambodia and this PC
+(Iris Xe, i5-13500H, 16 GB); research official docs; invent no endpoints; install no large GPU models locally.
+The local ComfyUI clone and CPU torch venv (data/comfyui, 769 MB, no weights) were removed at the user's direction.
+
+### Research (official sources, 2026-12-06)
+- **Hugging Face ZeroGPU** docs: per-day quota of 2 min (anonymous), 5 min (free account) or 40 min (PRO), reset 24 h
+  after the first use.
+- **Spaces**: API schemas were read live with `gradio_client.Client.view_api`:
+  - `Lightricks/ltx-video-distilled`: `/text_to_video`, `/image_to_video`;
+  - `zerogpu-aoti/wan2-2-fp8da-aoti-faster`: `/generate_video` (image only);
+  - `Lightricks/ltx-2` is in RUNTIME_ERROR, so it is not used.
+- **Kaggle CLI** docs: `kernels push/status/output`, `kernel-metadata.json` fields, and `KAGGLE_API_TOKEN` auth.
+  kaggle 2.2.5 imports `six` without declaring it, so `six` is pinned.
+- **Colab FAQ**: the free tier is interactive. Web UIs that bypass the notebook, remote desktops and automation are
+  not allowed, so the studio offers a manual notebook only.
+- **diffusers LTX-Video** docs: `LTXPipeline` / `LTXImageToVideoPipeline`, sizes divisible by 32, frame count 8k+1.
+- **ComfyUI official example workflows**: downloaded the JSON for Wan 2.2 TI2V 5B and LTXV 0.9.5 (T2V and I2V) and
+  transcribed the exact node classes, inputs and model file names.
+- **Piper voices.json** (v1.0.0): 190 voices, **no Khmer**.
+
+### Implemented
+- **Zero-cost policy**:
+  - `FREE_ONLY` now allows only `free`; trials and promotional credits (`free_trial`) are blocked.
+  - Quota tracking (`app/videogen/quota.py`, migration v6: `quota_state` table, `jobs.not_before`). A rolling
+    24 h / 7 day window is counted from each run's wall-clock time.
+  - The provider's own "quota used up" replies are parsed ("Try again in H:MM:SS"; 0:00:00 means until the window
+    resets).
+  - Auto mode falls back between free providers.
+  - `QuotaPaused`: the worker requeues the job with `not_before` and the message "Paused: …". The attempt is not
+    counted.
+  - Times are shown in Asia/Phnom_Penh.
+- **Providers**:
+  - `hfspace`: opt-in switch, optional free `HF_TOKEN`, checks the Space stage via the Hub API and the endpoint via
+    `view_api`.
+  - `kaggle`: official CLI as a subprocess. The token is in the environment only, with an empty temporary config
+    dir; the notebook is private; the weekly hours are the user's entry.
+  - Colab: `.ipynb` generator (`POST /api/video/colab-notebook`).
+  - ComfyUI: built-in templates `wan22-5b` / `ltxv-2b`, checked against `/object_info` (missing node or model file
+    means refuse; new required inputs get the server's defaults). Remote or LAN `COMFYUI_URL`.
+- **Movie mode** (`app/movie.py`, `POST /api/movies`, page *AI movie*):
+  - script with a character sheet from Gemini/Ollama, or an offline EN/KM story arc;
+  - the character look is injected verbatim into each scene prompt, with one seed per film and reference images as
+    I2V start frames;
+  - per-scene AI clips, with pause or fallback when quotas run out;
+  - cinematic finish: grade, letterbox, vignette, grain, flicker.
+- **Image-to-movie fallback**:
+  - new motions `dolly` and `parallax` (2.5D pseudo-parallax: blurred background plus a soft-masked foreground);
+  - `flicker` effect;
+  - short AI clips under longer scenes play as a **boomerang** (forward then back, buffered at clip size) instead of
+    a hard loop.
+- **Piper TTS** (piper-tts 1.9.0):
+  - voice download from the official repository, each with its licence card (Voices page);
+  - voice option in all render settings, with preview;
+  - Khmer refused with a clear message.
+- **UI** (EN/KM):
+  - AI movie page;
+  - AI Providers: quota bar with local reset, Hugging Face switch, Kaggle username, notes, Colab card;
+  - Piper card, Piper voice, flicker toggle, new motions in the editor.
+- **Docs**: PROVIDERS, FREE_VIDEO_API_SETUP, FEATURES, USER_GUIDE and .env.example.
+- **requirements.txt**: `gradio_client==2.7.2`, `piper-tts==1.9.0`, `kaggle==2.2.5`, `six==1.17.0`.
+
+### Test evidence
+- `.\.venv\Scripts\python.exe -m pytest -q`: **210 passed**, 2 failed. The failures are the known
+  `test_visuals` stock-credit and keyword expectations from the uncommitted Codex/user stock work; they fail the same
+  way without these changes.
+- New test files: `test_hfspace` (8), `test_notebooks` (6), `test_comfy_templates` (4), `test_movie` (8),
+  `test_piper` (3), plus 8 new tests in `test_videogen`. Covered: worker pause and resume, quota exhaustion,
+  fallback, the 0:00:00 case, timezone and boomerang.
+- `ruff check app tests` is clean. `npm.cmd run build` is OK.
+- **Live Hugging Face (native, anonymous)**: LTX text-to-video, 480×832 H.264, 1.9 s clip in 16 s; 12.4 s of quota
+  counted.
+- **Live Docker, full movie workflow from the UI** (job `d22cf803`, 3 scenes, 30 s target):
+  1. Gemini wrote the script ("The Lake's Ember") with character Sophea.
+  2. Scenes 1–2 are **real AI video from the HF Space** (`ltx-fast`, 832×480, 5.1 s each, same character look
+     visible: braid, white shirt, red scarf).
+  3. Scene 3 hit the **real ZeroGPU quota error** ("120s requested vs. -60s left. Try again in 0:00:00"). It was
+     caught, and the movie finished with a labelled Openverse still (Ken Burns).
+  4. Narration by **Piper** (en_US-lessac-medium) and captions.
+  5. Output: 1920×1080 H.264 + AAC, 25.7 s. Frames inspected.
+
+  Fixes from this run: the boomerang loop, the 0:00:00 handling, Phnom Penh times, and the Kaggle "used up"
+  display when off.
+- Real FFmpeg: parallax 4 s 1080×1920 in 1.9 s, dolly in 0.8 s, boomerang 10.7 s 1080p in 1.9 s (frames inspected).
+- Browser (Docker build): Movie, AI Providers and Voices pages work. The Khmer UI renders. No console errors.
+
+### Not verified / limits
+- **ZeroGPU**: each call reserves about 120 s, so anonymous use gives only about 2 clips per day. A free HF token
+  (5 min) is recommended. Our wall-clock count (41 s) was lower than Hugging Face's own accounting.
+- **Kaggle** was not run live (no credentials). Phone verification for Cambodia is unknown.
+- The **Colab / Kaggle notebook** code has not been executed on a GPU.
+- **ComfyUI templates** are tested against a mock only (no GPU server).
+- The **Wan 2.2 Space** (image-to-video) is mocked only. Its live API schema was read, but no generation was sent.
+- Khmer movie narration via Gemini or AI was not live-tested this round; the offline Khmer movie was rendered in
+  tests.
+- Character consistency is best effort.
+
 ## Next action
 0. Done 2026-12-05: stock safe search (v0.4.6) and full regression (v0.4.7, below). Open from the regression: stock relevance for loosely described scenes (Khmer one-click picked weakly related images); one-click visuals time depends on Commons download speed.
 1. (User) Optional free Pexels key for more vertical footage. Listen to `data/bench/voxcpm/service/*.wav` (EN + KM) and judge Khmer pronunciation. Then continue with stock video clips, one-click pacing, AI images, effects, performance and full regression.
@@ -469,8 +566,8 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
 ## Next action
 1. Gemini text AI: done and live-verified. Improve visual matching for abstract scene prompts (scene 3 nebula) —
    overlaps the open Codex stock-relevance work in stock.py/visuals.py.
-2. AI video: no cloud provider left. Real generative video needs a ComfyUI server with a GPU, or a new provider the
-   user chooses (paid ones only with approval + budget).
+2. AI video: free Hugging Face Spaces work (live). Recommend a free HF read token for 5 GPU min/day; live-test
+   Wan 2.2 image-to-video and a Khmer movie when quota allows; Kaggle once the user has a token.
 2. Create a Google OAuth client and do the first real YouTube upload as **private**; then Facebook (draft) and
    TikTok (SELF_ONLY / inbox) once their apps are set up with HTTPS redirect URIs.
 3. Let the Codex stock-relevance task finish and fix/accept the two `tests/test_visuals.py` expectations.

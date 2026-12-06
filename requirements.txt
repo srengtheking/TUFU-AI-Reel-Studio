@@ -13,3 +13,10 @@ opencv-python-headless==4.14.0.94
 cryptography==51.0.1
 # IANA time zones on Windows / slim images (scheduler runs in Asia/Phnom_Penh)
 tzdata==2026.6
+# Free AI video through public Hugging Face Spaces (official Gradio client, Apache-2.0)
+gradio_client==2.7.2
+# Local CPU text-to-speech (GPL-3.0; voices downloaded on request, licence per voice)
+piper-tts==1.9.0
+# Official Kaggle CLI for the experimental Kaggle notebook provider (Apache-2.0); 2.2.5 imports six without declaring it
+kaggle==2.2.5
+six==1.17.0

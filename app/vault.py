@@ -27,6 +27,10 @@ CONFIGURABLE: dict[str, str] = {
     "GEMINI_API_KEY": "gemini_api_key",
     "GEMINI_MODEL": "gemini_model",
     "TEXT_PROVIDER": "text_provider",
+    "HF_SPACES_ENABLED": "hf_spaces_enabled",
+    "HF_TOKEN": "hf_token",
+    "KAGGLE_API_TOKEN": "kaggle_api_token",
+    "KAGGLE_USERNAME": "kaggle_username",
     "META_APP_ID": "meta_app_id",
     "META_APP_SECRET": "meta_app_secret",
     "META_REDIRECT_URI": "meta_redirect_uri",
@@ -38,7 +42,7 @@ CONFIGURABLE: dict[str, str] = {
     "TIKTOK_REDIRECT_URI": "tiktok_redirect_uri",
 }
 # Non-secret values (shown back in the UI); everything else in CONFIGURABLE is write-only
-PUBLIC_VALUES = {"GEMINI_MODEL", "TEXT_PROVIDER", "META_APP_ID", "META_REDIRECT_URI", "GOOGLE_CLIENT_ID", "GOOGLE_REDIRECT_URI",
+PUBLIC_VALUES = {"GEMINI_MODEL", "TEXT_PROVIDER", "HF_SPACES_ENABLED", "KAGGLE_USERNAME", "META_APP_ID", "META_REDIRECT_URI", "GOOGLE_CLIENT_ID", "GOOGLE_REDIRECT_URI",
                  "TIKTOK_CLIENT_KEY", "TIKTOK_REDIRECT_URI"}
 
 

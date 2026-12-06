@@ -231,6 +231,17 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_analytics_pub ON analytics(publish_job_id, fetched_at)
     """,
+    # v6: free-quota tracking and quota pauses (a paused job stays queued until not_before)
+    """
+    ALTER TABLE jobs ADD COLUMN not_before REAL;
+    CREATE TABLE IF NOT EXISTS quota_state (
+        provider TEXT PRIMARY KEY,
+        window_start REAL,
+        used_s REAL NOT NULL DEFAULT 0,
+        exhausted_until REAL,
+        note TEXT NOT NULL DEFAULT ''
+    );
+    """,
 ]
 
 

@@ -56,6 +56,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for k in ("PEXELS_API_KEY", "PIXABAY_API_KEY", "COMFYUI_URL", "COMFYUI_WORKFLOW", "COMFYUI_CHECKPOINT"):
         monkeypatch.setenv(k, "")  # no online providers unless a test mocks them
     for k in ("COMFYUI_VIDEO_WORKFLOW", "TOKEN_ENCRYPTION_KEY", "META_APP_ID", "GEMINI_API_KEY", "GEMINI_MODEL", "TEXT_PROVIDER",
+              "HF_SPACES_ENABLED", "HF_TOKEN", "KAGGLE_API_TOKEN", "KAGGLE_USERNAME", "KAGGLE_WEEKLY_GPU_H",
               "META_APP_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"):
         monkeypatch.setenv(k, "")  # AI video / publishing credentials: only what a test sets
     for k in ("FREE_ONLY", "VIDEO_PROVIDER", "DAILY_AI_BUDGET_USD", "VIDEO_DAILY_LIMIT", "COMFYUI_VIDEO_COST",

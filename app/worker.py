@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from .config import Settings, get_settings
 from .context import JobContext, TimedOut, WorkerShutdown
+from .videogen import QuotaPaused
 from .db import migrate
 from .media.ffmpeg import Cancelled
 from .providers import ProviderError
@@ -59,6 +60,11 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .schemas import AutoReelRequest
 
         return run(ctx, AutoReelRequest.model_validate(ctx.params))
+    if kind == "movie":
+        from .movie import run as run_movie
+        from .schemas import MovieRequest
+
+        return run_movie(ctx, MovieRequest.model_validate(ctx.params))
     if kind == "visuals":
         from .schemas import AutoVisualsRequest
         from .visuals import auto_visuals
@@ -202,6 +208,13 @@ class Worker:
         except Cancelled:
             self.repo.fail(job["id"], "Cancelled by user", status="cancelled")
             shutil.rmtree(ctx.dir, ignore_errors=True)
+        except QuotaPaused as e:
+            from .videogen.quota import fmt_time
+
+            when = fmt_time(self.s, e.resume_at)
+            self.repo.pause(job["id"], e.resume_at, f"Paused: free AI quotas are used up; resumes automatically about {when}. {e}")
+            shutil.rmtree(ctx.work, ignore_errors=True)
+            log.info("job %s paused until %s (free quotas used up)", job["id"], when)
         except (ProviderError, ValueError, ValidationError) as e:
             self.repo.fail(job["id"], str(e))
         except Exception as e:  # noqa: BLE001 - report any failure on the job

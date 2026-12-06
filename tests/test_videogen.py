@@ -34,6 +34,9 @@ def _fake_classes(ctl: dict, media_dir: Path):
         def configured(self):
             return (ctl["configured"], "" if ctl["configured"] else "Add a fake key")
 
+        def quota(self):
+            return ctl.get("quota")
+
         def test_connection(self):
             return {"ok": True, "message": "ok"}
 
@@ -67,7 +70,11 @@ def _fake_classes(ctl: dict, media_dir: Path):
         name, label = "fake2", "Fake Video Two"
 
         def models(self):
-            return [ModelInfo("fake2-trial", "Fake2 Trial", FREE_TRIAL, ["text"], ["9:16"], [5], ["720p"])]
+            return [ModelInfo("fake2-free", "Fake2 Free", FREE, ["text"], ["9:16"], [5], ["720p"]),
+                    ModelInfo("fake2-trial", "Fake2 Trial", FREE_TRIAL, ["text"], ["9:16"], [5], ["720p"])]
+
+        def quota(self):
+            return ctl.get("quota2")
 
         def submit(self, req):
             ctl["submits2"].append(req)
@@ -98,7 +105,7 @@ def _req(**kw):
 def test_only_comfyui_remains_and_cloud_providers_are_gone(settings):
     from app import vault, videogen
 
-    assert list(videogen.PROVIDERS) == ["comfyui"]
+    assert list(videogen.PROVIDERS) == ["comfyui", "hfspace", "kaggle"]
     assert "BIGMODEL_API_KEY" not in vault.CONFIGURABLE and "AGNES_API_KEY" not in vault.CONFIGURABLE
     with pytest.raises(videogen.PolicyError, match="Unknown or removed"):
         videogen.choose(settings, _req(), "agnes")
@@ -205,7 +212,7 @@ def test_auto_falls_through_to_next_provider_on_submit_error(settings, fakevid, 
     monkeypatch.setattr(videogen, "PROVIDERS", {**videogen.PROVIDERS, "fake2": fakevid["Fake2"]})
     fakevid["submit"].append(ProviderError("Fake error HTTP 400: bad prompt"))
     asset, info = videogen.generate(settings, _req(duration=5), tmp_path / "w", poll_interval=0, busy_wait_s=0)
-    assert info["provider"] == "fake2" and info["model"] == "fake2-trial"
+    assert info["provider"] == "fake2" and info["model"] == "fake2-free"
     assert any("bad prompt" in n for n in info["notes"])
 
 
@@ -291,7 +298,7 @@ def test_api_generate_refuses_clearly_without_provider(client):
     est = client.post("/api/video/estimate", json={"prompt": "A boat on the Mekong"}).json()
     assert est["ok"] is False
     st = client.get("/api/video/providers").json()
-    assert st["free_only"] is True and {p["name"] for p in st["providers"]} == {"comfyui"}
+    assert st["free_only"] is True and {p["name"] for p in st["providers"]} == {"comfyui", "hfspace", "kaggle"}
 
 
 def test_worker_aivideo_job_end_to_end(settings, client, fakevid):
@@ -363,3 +370,126 @@ def test_one_click_prefer_without_provider_falls_back_with_note(settings, client
     assert j["status"] == "done", j
     assert any("AI video unavailable" in n for n in j["result"]["auto"]["notes"])
     assert len(j["result"]["auto"]["ai_video"]) == 1  # stopped after the policy refusal instead of retrying every scene
+
+
+# ------------------------------------------------------------------ zero-cost policy: trials, quotas, pause
+def test_free_only_blocks_trials_and_promotional_offers(settings, fakevid, monkeypatch):
+    from app import videogen
+
+    monkeypatch.setattr(videogen, "PROVIDERS", {**videogen.PROVIDERS, "fake2": fakevid["Fake2"]})
+    with pytest.raises(videogen.PolicyError, match="trial"):
+        videogen.choose(settings, _req(duration=5), "fake2", "fake2-trial")
+    assert [m.id for _, m in videogen.choose(settings, _req(duration=5), "fake2")] == ["fake2-free"]
+
+
+def test_tracked_quota_skips_provider_and_pauses_when_all_used(settings, fakevid, monkeypatch):
+    from app import videogen
+    from app.videogen import quota
+    from app.videogen.base import QuotaSpec
+
+    spec = QuotaSpec("daily_rolling", 60, "Fake GPU minute")
+    fakevid["quota"] = spec
+    quota.consume(settings, "fake", spec, 30)
+    st = quota.state(settings, "fake", spec)
+    assert st["remaining_s"] == 30 and not st["exhausted"]
+    quota.consume(settings, "fake", spec, 31)
+    assert quota.state(settings, "fake", spec)["exhausted"]
+    with pytest.raises(videogen.QuotaPaused) as e:
+        videogen.choose(settings, _req(), "fake")
+    assert e.value.resume_at > 0 and "used up until about" in str(e.value)
+    # another permitted free provider is still used automatically
+    monkeypatch.setattr(videogen, "PROVIDERS", {**videogen.PROVIDERS, "fake2": fakevid["Fake2"]})
+    assert videogen.choose(settings, _req(duration=5))[0][0].name == "fake2"
+    quota.reset(settings, "fake")
+    assert not quota.state(settings, "fake", spec)["exhausted"]
+
+
+def test_provider_reported_exhaustion_falls_back_then_pauses(settings, fakevid, tmp_path, monkeypatch):
+    from app import videogen
+    from app.videogen import quota
+    from app.videogen.base import QuotaExhausted, QuotaSpec
+
+    fakevid["quota"] = QuotaSpec("daily_rolling", 300, "Fake GPU minutes")
+    monkeypatch.setattr(videogen, "PROVIDERS", {**videogen.PROVIDERS, "fake2": fakevid["Fake2"]})
+    fakevid["submit"].append(QuotaExhausted("You have exceeded your free GPU quota. Try again in 1:00:00", quota.parse_retry_after("Try again in 1:00:00")))
+    asset, info = videogen.generate(settings, _req(duration=5), tmp_path / "w", poll_interval=0, busy_wait_s=0)
+    assert info["provider"] == "fake2" and any("quota" in n for n in info["notes"])
+    st = quota.state(settings, "fake", fakevid["quota"])
+    assert st["exhausted"] and 3500 < st["reset_at"] - __import__("time").time() <= 3600
+    # fake2 also runs out: nothing permitted is left -> pause, not failure, and no paid model is tried
+    fakevid["quota2"] = QuotaSpec("daily_rolling", 1, "Fake2 GPU second")
+    quota.consume(settings, "fake2", fakevid["quota2"], 5)
+    with pytest.raises(videogen.QuotaPaused):
+        videogen.generate(settings, _req(duration=5, prompt="a different prompt"), tmp_path / "w2", poll_interval=0)
+
+
+def test_parse_retry_after():
+    import time
+
+    from app.videogen import quota
+
+    assert abs(quota.parse_retry_after("ZeroGPU quota exceeded. Try again in 13:16:25") - time.time() - 47785) < 2
+    assert abs(quota.parse_retry_after("try again in 5:07") - time.time() - 307) < 2
+    assert quota.parse_retry_after("some other error") is None
+
+
+def test_worker_pauses_job_until_quota_resets(settings, client, fakevid):
+    import time
+
+    from app import videogen
+    from app.repository import JobRepo
+    from app.videogen import quota
+    from app.videogen.base import QuotaSpec
+    from app.worker import Worker
+
+    fakevid["quota"] = QuotaSpec("daily_rolling", 10, "Fake GPU seconds")
+    quota.mark_exhausted(settings, "fake", time.time() + 3600, "used up", fakevid["quota"])
+    r = client.post("/api/video/generate", json={"prompt": "Lotus pond", "provider": "fake"})
+    assert r.status_code == 202, r.text
+    jid = r.json()["id"]
+    assert Worker(settings).run_once()
+    job = client.get(f"/api/jobs/{jid}").json()
+    assert job["status"] == "queued" and job["message"].startswith("Paused"), job
+    assert not Worker(settings).run_once()  # not claimable before the reset
+    quota.reset(settings, "fake")
+    from app.db import session
+
+    with session(settings) as c:
+        c.execute("UPDATE jobs SET not_before=? WHERE id=?", (time.time() - 1, jid))
+    assert Worker(settings).run_once()
+    assert client.get(f"/api/jobs/{jid}").json()["status"] == "done"
+    assert JobRepo(settings).get(jid)["attempts"] == 1
+    assert videogen.QuotaPaused.__mro__[1] is videogen.PolicyError
+
+
+def test_zero_retry_time_and_app_timezone(settings):
+    """Live ZeroGPU answer 'Try again in 0:00:00' must still block until the window resets; times in Asia/Phnom_Penh."""
+    import time
+
+    from app.videogen import quota
+    from app.videogen.base import QuotaSpec
+
+    spec = QuotaSpec("daily_rolling", 120, "ZeroGPU")
+    quota.consume(settings, "x", spec, 41)
+    until = quota.mark_exhausted(settings, "x", quota.parse_retry_after("120s requested vs. -60s left. Try again in 0:00:00"), "q", spec)
+    assert until > time.time() + 23 * 3600 and quota.state(settings, "x", spec)["exhausted"]
+    assert quota.fmt_time(settings, 0) == "later"
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    ts = 1796620203.0
+    assert quota.fmt_time(settings, ts) == datetime.fromtimestamp(ts, ZoneInfo("Asia/Phnom_Penh")).strftime("%Y-%m-%d %H:%M")
+
+
+def test_short_clip_boomerang_fills_scene(tmp_path, media_dir):
+    import types
+
+    from app.media import ffmpeg as F
+    from app.media import render as R
+
+    src = tmp_path / "short.mp4"
+    F.run(["-f", "lavfi", "-i", "testsrc=s=320x240:r=24:d=1.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", src])
+    ctx = types.SimpleNamespace(work=tmp_path, ffmpeg=lambda args, **k: F.run(args))
+    R.video_clip(ctx, src, 4.0, 0.0, (360, 640), tmp_path / "out.mp4")
+    i = F.media_info(tmp_path / "out.mp4")
+    assert (i.width, i.height) == (360, 640) and abs(i.duration - 4.0) < 0.1

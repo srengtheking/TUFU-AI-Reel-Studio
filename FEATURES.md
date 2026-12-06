@@ -8,9 +8,16 @@ network/provider · **impl** = implemented, not tested · **blocked** = needs cr
 | Reels | One-click reel (topic → script → visuals → voice → captions → music → MP4), EN/KM | live (v0.4.7 regression) |
 | Reels | Text/Image to Reel editor, storyboard, captions (Khmer-safe wrapping), transitions, effects, brand | live |
 | Reels | Long video → shorts (scene/energy analysis, transcript, crop/face track) | live (face track: fixture only) |
-| AI video | Text-to-Video with provider/model/duration/aspect/resolution/style/camera/motion/seed/negative | mock (stand-in provider); only ComfyUI left (cloud adapters removed 2026-12-06), live **blocked** (no ComfyUI server/GPU) |
-| AI video | Image-to-Video (ComfyUI workflow) | ComfyUI impl, not tested |
-| AI video | FREE_ONLY, budget, approval, daily limits, cache, resume after restart, auto fallthrough | mock |
+| AI video | Text-to-Video via Hugging Face Spaces (LTX-Video distilled, free ZeroGPU) | **live** 2026-12-06 (anonymous, 480×832 1.9 s clip) + mock |
+| AI video | Image-to-Video via Hugging Face Spaces (LTX, Wan 2.2 14B) | mock (same client path as the live text test) |
+| AI video | Remote ComfyUI templates Wan 2.2 TI2V 5B / LTX-Video 2B (+ custom workflow), server node/model check | mock; live **blocked** (no GPU server) |
+| AI video | Kaggle notebook provider (official CLI, private notebook, weekly GPU budget) | mock; live **blocked** (no Kaggle credentials) |
+| AI video | Google Colab manual notebook (.ipynb download, import result to media library) | mock (notebook parsed); not run on Colab |
+| AI video | FREE_ONLY (trials blocked), budget, approval, daily limits, cache, resume after restart | mock |
+| AI video | Free quota tracking, automatic fallback between free providers, job pause until quota reset | mock (worker pause/resume tested) |
+| Movie | AI movie: premise → characters + scenes → free AI clips / cinematic stills → narrated MP4, EN/KM, character sheet + fixed seed + reference start frame, pause or fallback on quota | mock AI script/provider, **real FFmpeg renders** (offline EN and KM) |
+| Effects | Dolly, pseudo-parallax (2.5D from a still), film flicker; cinematic grade, letterbox, vignette, grain | live (FFmpeg, frames inspected) |
+| Voice | Piper TTS (local CPU, offline), voice download with licence card; no Khmer voice exists | live native (en_US-lessac-medium) + mock |
 | AI video | Explicit labelled fallbacks (animated still, stock) | mock (animated still rendered with real FFmpeg) |
 | AI video | One-click "AI video: prefer / only", image-to-video scenes, per-scene labels | mock (real render) |
 | AI video | AI Providers page: status, cost class, usage, last error, enable, test, encrypted key entry | live UI (browser), mock API |

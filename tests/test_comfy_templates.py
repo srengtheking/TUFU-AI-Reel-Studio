@@ -1,0 +1,103 @@
+"""ComfyUI video templates (from the official examples): graph shape, server checks, submit. HTTP is mocked."""
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+NODES = ["UNETLoader", "CLIPLoader", "VAELoader", "ModelSamplingSD3", "CLIPTextEncode", "Wan22ImageToVideoLatent", "KSampler",
+         "VAEDecode", "SaveWEBM", "LoadImage", "CheckpointLoaderSimple", "KSamplerSelect", "LTXVPreprocess", "LTXVImgToVideo",
+         "EmptyLTXVLatentVideo", "LTXVConditioning", "LTXVScheduler", "SamplerCustom"]
+
+
+def object_info(missing_file: bool = False, extra_required: bool = False) -> dict:
+    info = {n: {"input": {"required": {}}} for n in NODES}
+    info["UNETLoader"]["input"]["required"]["unet_name"] = [[] if missing_file else ["wan2.2_ti2v_5B_fp16.safetensors"]]
+    info["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"] = ["COMBO", {"options": ["ltx-video-2b-v0.9.5.safetensors"]}]
+    if extra_required:
+        info["LTXVImgToVideo"]["input"]["required"]["strength"] = ["FLOAT", {"default": 1.0}]
+    return info
+
+
+def test_graphs_follow_official_examples():
+    from app.videogen import comfy_templates as ct
+
+    g = ct.build("wan22-5b", prompt="p", negative="", seed=5, aspect="9:16", seconds=4, image="start.png")
+    assert g["55"]["class_type"] == "Wan22ImageToVideoLatent" and g["55"]["inputs"]["start_image"] == ["57", 0]
+    assert (g["55"]["inputs"]["width"], g["55"]["inputs"]["height"]) == (704, 1280)
+    assert (g["55"]["inputs"]["length"] - 1) % 4 == 0 and g["3"]["inputs"]["seed"] == 5
+    t = ct.build("ltxv-2b", prompt="p", negative="", seed=5, aspect="16:9", seconds=4)
+    assert t["70"]["class_type"] == "EmptyLTXVLatentVideo" and (t["70"]["inputs"]["length"] - 1) % 8 == 0
+    i = ct.build("ltxv-2b", prompt="p", negative="", seed=5, aspect="16:9", seconds=4, image="x.png")
+    assert i["72"]["inputs"]["latent_image"] == ["95", 2] and "70" not in i
+    # every link points at a node in the graph
+    for graph in (g, t, i):
+        for node in graph.values():
+            for v in node["inputs"].values():
+                if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str):
+                    assert v[0] in graph
+
+
+def test_server_check_reports_missing_models_and_fills_new_inputs():
+    from app.videogen import comfy_templates as ct
+
+    g = ct.build("wan22-5b", prompt="p", negative="", seed=1, aspect="9:16", seconds=2)
+    assert ct.check_against_server(g, object_info()) == []
+    probs = ct.check_against_server(ct.build("wan22-5b", prompt="p", negative="", seed=1, aspect="9:16", seconds=2),
+                                    object_info(missing_file=True))
+    assert any("wan2.2_ti2v_5B_fp16" in p for p in probs)
+    i = ct.build("ltxv-2b", prompt="p", negative="", seed=1, aspect="9:16", seconds=2, image="a.png")
+    assert ct.check_against_server(i, object_info(extra_required=True)) == [] and i["95"]["inputs"]["strength"] == 1.0
+    info = object_info()
+    del info["Wan22ImageToVideoLatent"]
+    assert any("not installed" in p for p in ct.check_against_server(g, info))
+
+
+@pytest.fixture()
+def comfy(settings, monkeypatch):
+    from app import config
+    from app.videogen import comfyui_video
+
+    monkeypatch.setenv("COMFYUI_URL", "http://192.168.1.50:8188")
+    monkeypatch.setenv("COMFYUI_VIDEO_COST", "free")
+    config.get_settings.cache_clear()
+    ctl = {"posted": None, "info": object_info()}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/object_info":
+            return httpx.Response(200, json=ctl["info"])
+        if req.url.path == "/upload/image":
+            return httpx.Response(200, json={"name": "tufu-up.png"})
+        if req.url.path == "/prompt":
+            ctl["posted"] = json.loads(req.content)
+            return httpx.Response(200, json={"prompt_id": "pid-1"})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(comfyui_video.ComfyUIVideo, "_client",
+                        lambda self, timeout=30: httpx.Client(base_url=self.s.comfyui_url, transport=httpx.MockTransport(handler)))
+    ctl["settings"] = config.get_settings()
+    return ctl
+
+
+def test_templates_listed_and_free_only_when_declared(comfy):
+    from app import videogen
+    from app.videogen.base import VideoRequest
+
+    cands = videogen.choose(comfy["settings"], VideoRequest(mode="text", prompt="x"), "comfyui")
+    assert [m.id for _, m in cands] == ["wan22-5b", "ltxv-2b"]
+
+
+def test_template_submit_checks_server_then_posts(comfy, media_dir):
+    from app import videogen
+    from app.providers import ProviderError
+    from app.videogen.base import VideoRequest
+
+    p = videogen.provider(comfy["settings"], "comfyui")
+    pid = p.submit(VideoRequest(mode="image", prompt="x", model="wan22-5b", image_path=media_dir / "portrait.png", seed=3))
+    assert pid == "pid-1" and comfy["posted"]["prompt"]["57"]["inputs"]["image"] == "tufu-up.png"
+    comfy["info"] = object_info(missing_file=True)
+    comfy["posted"] = None
+    with pytest.raises(ProviderError, match="not ready"):
+        p.submit(VideoRequest(mode="text", prompt="x", model="wan22-5b"))
+    assert comfy["posted"] is None  # nothing sent when the server lacks the model

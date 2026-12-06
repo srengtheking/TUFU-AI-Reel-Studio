@@ -326,7 +326,7 @@ def post_metadata(body: MetadataIn) -> dict:
     lang = p.get("lang") or sb.get("lang") or "en"
     meta = topics.metadata(s, topic, script, lang, use_llm=body.use_llm)
     files = [n for n in job["outputs"] if n.endswith(".mp4")]
-    meta |= {"lang": lang, "video_files": files, "ai_generated": job["kind"] in ("auto", "aivideo", "story"),
+    meta |= {"lang": lang, "video_files": files, "ai_generated": job["kind"] in ("auto", "aivideo", "story", "movie"),
              "thumbnail_url": f"/api/publish/thumbnail/{job['id']}" if files else ""}
     return meta
 

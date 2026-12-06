@@ -1,4 +1,4 @@
-"""Voice resolution and dispatch: Edge TTS (default, fast) or VoxCPM2 (local, optional).
+"""Voice resolution and dispatch: Edge TTS (default, fast), Piper (local CPU) or VoxCPM2 (local, optional).
 
 ``resolve`` turns render/preview options (+ an optional saved preset) into a ``VoiceSpec``;
 ``narrate`` synthesises with that engine. If VoxCPM2 is unavailable or fails and fallback is allowed,
@@ -13,13 +13,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Settings
-from .providers import ProviderError, tts, voxcpm
+from .providers import ProviderError, piper, tts, voxcpm
 from .repository import AssetRepo, VoicePresetRepo
 
 
 @dataclass
 class VoiceSpec:
-    engine: str  # edge | voxcpm
+    engine: str  # edge | piper | voxcpm
     edge_voice: str = ""
     rate: int = 0
     design: str = ""
@@ -36,6 +36,8 @@ class VoiceSpec:
     def label(self) -> str:
         if self.engine == "edge":
             return f"edge:{self.edge_voice}"
+        if self.engine == "piper":
+            return f"piper:{self.edge_voice or piper.DEFAULT_VOICE}"
         kind = (
             "clone"
             if self.ref_path
@@ -129,6 +131,8 @@ def resolve(
         )
     if provider == "voxcpm":
         return VoiceSpec("voxcpm", design=design, emotion=emotion)
+    if provider == "piper":
+        return VoiceSpec("piper", voice, rate)  # voice = Piper voice key (resolved at synthesis)
     return VoiceSpec("edge", tts.valid_voice(voice, lang), rate)
 
 
@@ -155,6 +159,8 @@ def narrate(
             seed=spec.seed,
             check=check,
         )
+    if spec.engine == "piper":
+        return piper.synthesize(settings, text, lang, spec.edge_voice, spec.rate, path.with_suffix(".wav"), check=check)
     return tts.synthesize(
         settings, text, lang, spec.edge_voice, spec.rate, path.with_suffix(".mp3")
     )
@@ -164,9 +170,9 @@ def preview(settings: Settings, spec: VoiceSpec, text: str, lang: str) -> Path:
     if spec.engine == "edge":
         return tts.preview(settings, text, lang, spec.edge_voice, spec.rate)
     key = hashlib.sha256(f"{spec.key()}|{lang}|{text}".encode()).hexdigest()[:32]
-    out = settings.cache_dir / f"voxcpm-preview-{key}.wav"
+    out = settings.cache_dir / f"{spec.engine}-preview-{key}.wav"
     if not out.exists():
-        tmp = settings.cache_dir / f"voxcpm-preview-{key}.part.wav"
+        tmp = settings.cache_dir / f"{spec.engine}-preview-{key}.part.wav"
         narrate(settings, spec, text, lang, tmp)
         tmp.replace(out)
     return out

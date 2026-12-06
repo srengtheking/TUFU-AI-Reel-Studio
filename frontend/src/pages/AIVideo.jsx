@@ -383,6 +383,118 @@ export function KeyField({ name, info, label, onSaved, publicValue }) {
   );
 }
 
+/** Locally tracked free allowance (e.g. ZeroGPU minutes per 24 h). */
+function QuotaBar({ name, q, onReset }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  if (!q?.tracked) return null;
+  const pct = Math.min(100, Math.round((100 * q.used_s) / Math.max(1, q.limit_s)));
+  const reset = async () => {
+    if (!window.confirm(t("quota_reset_confirm"))) return;
+    try {
+      await api(`/api/video/providers/${name}/quota/reset`, { method: "POST" });
+      onReset && onReset();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  };
+  return (
+    <div className="small">
+      <div className="row between wrap">
+        <span>{t("free_quota")}: {Math.round(q.used_s)} / {Math.round(q.limit_s)} s ({q.label})</span>
+        <span className={q.exhausted ? "danger-text" : "muted"}>
+          {q.exhausted ? t("quota_exhausted") : `${Math.round(q.remaining_s)} s ${t("left")}`}
+          {q.reset_at ? ` · ${t("resets")} ${fmtDate(q.reset_at)}` : ""}
+        </span>
+      </div>
+      <progress max={100} value={pct} aria-label={t("free_quota")} style={{ width: "100%" }} />
+      {q.note && <div className="muted">{q.note}</div>}
+      <button type="button" className="ghost small" onClick={reset}>{t("quota_reset")}</button>
+    </div>
+  );
+}
+
+/** Provider-specific settings (opt-in switches, usernames) and honest notes. */
+function ProviderExtras({ p, keys, onSaved }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const setPublic = async (name, value) => {
+    try {
+      await api("/api/settings/keys", { method: "PUT", json: { name, value } });
+      onSaved && onSaved();
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  };
+  if (p.name === "hfspace") {
+    const on = (keys.HF_SPACES_ENABLED?.value || "") === "true";
+    return (
+      <div>
+        <Toggle checked={on} onChange={(v) => setPublic("HF_SPACES_ENABLED", v ? "true" : "false")} label={t("hf_enable")} />
+        <p className="small muted">{t("hf_note")}</p>
+      </div>
+    );
+  }
+  if (p.name === "kaggle") {
+    return (
+      <div>
+        <KeyField name="KAGGLE_USERNAME" info={keys.KAGGLE_USERNAME} onSaved={onSaved} publicValue />
+        <p className="small muted">{t("kaggle_note")}</p>
+      </div>
+    );
+  }
+  if (p.name === "comfyui") return <p className="small muted">{t("comfyui_templates_note")}</p>;
+  return null;
+}
+
+/** Google Colab: a notebook the user runs by hand on Colab's free GPU (nothing is automated). */
+function ColabCard() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [prompt, setPrompt] = useState("");
+  const [aspect, setAspect] = useState("9:16");
+  const [seconds, setSeconds] = useState(4);
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      const res = await api("/api/video/colab-notebook", { method: "POST", json: { prompt, aspect, seconds } });
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "tufu-colab-ltx-video.ipynb";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card">
+      <h2>{t("colab_title")}</h2>
+      <p className="small muted">{t("colab_d")}</p>
+      <Field label={t("prompt")}>
+        <textarea rows={2} value={prompt} maxLength={1500} onChange={(e) => setPrompt(e.target.value)} />
+      </Field>
+      <div className="grid-3">
+        <Field label={t("aspect")}>
+          <Select value={aspect} onChange={setAspect} options={["9:16", "16:9", "1:1"]} />
+        </Field>
+        <Field label={t("duration")}>
+          <Select value={String(seconds)} onChange={(v) => setSeconds(Number(v))} options={["2", "3", "4", "5", "6", "8"].map((v) => ({ value: v, label: `${v}s` }))} />
+        </Field>
+      </div>
+      <div className="row gap wrap">
+        <button onClick={download} disabled={prompt.trim().length < 3 || busy}>{busy ? <Spinner /> : null} {t("colab_download")}</button>
+        <a className="button ghost" href="https://colab.research.google.com/" target="_blank" rel="noreferrer noopener">Google Colab</a>
+        <a className="button ghost" href="#/media">{t("colab_import")}</a>
+      </div>
+    </section>
+  );
+}
+
 /** AI Providers: status, cost class, quota/usage, enable/disable, test connection and key entry. */
 function TextAICard({ keys, onSaved }) {
   const { t } = useI18n();
@@ -520,6 +632,8 @@ export function AIProviders() {
               <p className="small muted">
                 {t("usage_today")}: {p.usage_today.requests} {t("requests")} · ${Number(p.usage_today.cost_usd).toFixed(2)} · {p.quota}
               </p>
+              <QuotaBar name={p.name} q={p.quota_state} onReset={reload} />
+              <ProviderExtras p={p} keys={keys} onSaved={refresh} />
               <p className="small muted">
                 {t("last_success")}: {p.last_ok_at ? fmtDate(p.last_ok_at) : "—"}
                 {p.last_error && ` · ${t("last_error")}: ${p.last_error}`}
@@ -538,6 +652,7 @@ export function AIProviders() {
             </section>
           ))}
           {!data.providers.length && <Empty>{t("no_video_provider")}</Empty>}
+          <ColabCard />
         </>
       )}
     </div>

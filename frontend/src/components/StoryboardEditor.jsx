@@ -5,7 +5,7 @@ import { useI18n } from "../i18n.jsx";
 import { AssetPicker, Field, Modal, Progress, Select, Spinner, useToast } from "./ui.jsx";
 
 // Fallback lists; the server's /api/capabilities lists are used when available.
-let MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "ken_burns", "none"];
+let MOTIONS = ["zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "ken_burns", "dolly", "parallax", "none"];
 let TRANSITIONS = [
   "fade",
   "dissolve",

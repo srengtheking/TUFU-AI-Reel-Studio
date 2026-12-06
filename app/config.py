@@ -113,6 +113,14 @@ class Settings:
     gemini_timeout: int = 120
     comfyui_video_workflow: str = ""  # API-format ComfyUI video workflow JSON (external server)
     comfyui_video_cost: str = "unknown"  # free | paid | unknown; only "free" is used under FREE_ONLY
+    # Hugging Face Spaces (public Gradio APIs on free ZeroGPU). Off until the user enables it: prompts/images go to HF.
+    hf_spaces_enabled: str = ""  # "true" to allow; also settable on the AI Providers page
+    hf_token: str = ""  # optional free account token: 5 min/day ZeroGPU instead of 2 (read-only token is enough)
+    hf_daily_gpu_s: int = 0  # 0 = documented default (300 s with a token, 120 s without)
+    # Kaggle notebooks (official CLI, free GPU weekly allowance; experimental)
+    kaggle_api_token: str = ""
+    kaggle_username: str = ""
+    kaggle_weekly_gpu_h: float = 0.0  # 0 = Kaggle provider off; set to your own weekly GPU allowance to enable
     # Social publishing (official APIs, user's own developer apps). Off unless configured.
     public_base_url: str = "http://localhost:8090"
     auto_publish_enabled: bool = False
@@ -229,6 +237,12 @@ def get_settings() -> Settings:
         gemini_timeout=_int("GEMINI_TIMEOUT", 120),
         comfyui_video_workflow=os.getenv("COMFYUI_VIDEO_WORKFLOW", "").strip(),
         comfyui_video_cost=os.getenv("COMFYUI_VIDEO_COST", "unknown").strip().lower(),
+        hf_spaces_enabled=os.getenv("HF_SPACES_ENABLED", "").strip().lower(),
+        hf_token=os.getenv("HF_TOKEN", "").strip(),
+        hf_daily_gpu_s=max(0, _int("HF_DAILY_GPU_S", 0)),
+        kaggle_api_token=os.getenv("KAGGLE_API_TOKEN", "").strip(),
+        kaggle_username=os.getenv("KAGGLE_USERNAME", "").strip(),
+        kaggle_weekly_gpu_h=max(0.0, _float("KAGGLE_WEEKLY_GPU_H", 0.0)),
         public_base_url=os.getenv("PUBLIC_BASE_URL", "http://localhost:8090").strip().rstrip("/"),
         auto_publish_enabled=_bool("AUTO_PUBLISH_ENABLED", False),
         require_publish_approval=_bool("REQUIRE_PUBLISH_APPROVAL", True),

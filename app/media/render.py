@@ -67,6 +67,9 @@ def motion_expr(motion: str, n: int) -> tuple[str, str, str]:
             f"(iw-iw/zoom)*(0.25+0.25*{e})",
             f"(ih-ih/zoom)*(0.2+0.3*{e})",
         )
+    if motion == "dolly":  # eased push-in with a slight rise
+        e = f"(0.5-0.5*cos(PI*on/{N}))"
+        return f"1+0.22*{e}", center_x, f"(ih-ih/zoom)*(0.55-0.15*{e})"
     return "1", "0", "0"
 
 
@@ -119,6 +122,8 @@ def effects_chain(effects, size: tuple[int, int], *, grade: bool = True) -> str:
         f.append("vignette=angle=PI/5")
     if effects.grain:
         f.append("noise=alls=7:allf=t")
+    if getattr(effects, "flicker", False):
+        f.append("eq=brightness='0.018*sin(2*PI*t*1.7)+0.01*sin(2*PI*t*5.3)':eval=frame")
     if effects.letterbox:
         bar = int(h * 0.045)
         f.append(
@@ -155,12 +160,48 @@ def image_clip(
 ) -> None:
     w, h = size
     n = frames(seconds)
+    if motion == "parallax":
+        return parallax_clip(ctx, src, n, size, out, grade)
     z, x, y = motion_expr(motion, n)
     sw, sh = w * 2, h * 2  # oversample to reduce zoompan jitter
     # the grade runs before zoompan, i.e. once on the still instead of on every output frame
     pre = f"{grade}," if grade else ""
     vf = f"{pre}{cover(sw, sh)},zoompan=z='{z}':x='{x}':y='{y}':d={n}:s={w}x{h}:fps={FPS},setsar=1,format=yuv420p"
     ctx.ffmpeg(["-i", src, "-vf", vf, "-frames:v", n, "-an", *INTERMEDIATE, out])
+
+
+def parallax_mask(work: Path, size: tuple[int, int]) -> Path:
+    """Soft elliptical foreground mask (centre / lower-centre, where subjects usually are)."""
+    from PIL import Image, ImageDraw, ImageFilter
+
+    w, h = size
+    path = work / f"parallax-mask-{w}x{h}.png"
+    if not path.exists():
+        work.mkdir(parents=True, exist_ok=True)
+        im = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(im).ellipse((w * 0.12, h * 0.2, w * 0.88, h * 0.98), fill=255)
+        im.filter(ImageFilter.GaussianBlur(min(w, h) * 0.08)).save(path)
+    return path
+
+
+def parallax_clip(ctx: JobContext, src: Path, n: int, size: tuple[int, int], out: Path, grade: str = "") -> None:
+    """Pseudo-parallax (2.5D) from one still: a blurred background drifts one way while a masked, slowly
+    zooming foreground drifts the other. An effect on a still image, not generative motion."""
+    w, h = size
+    N = max(1, n - 1)
+    e = f"(0.5-0.5*cos(PI*on/{N}))"
+    pre = f"{grade}," if grade else ""
+    bw, bh = w * 3 // 2, h * 3 // 2
+    graph = (
+        f"[0:v]{pre}split[a][b];"
+        f"[a]{cover(bw, bh)},gblur=sigma=4,zoompan=z='1.12':x='(iw-iw/zoom)*(0.2+0.6*{e})':y='(ih-ih/zoom)/2':d={n}:s={w}x{h}:fps={FPS}[bg];"
+        f"[b]{cover(w * 2, h * 2)},zoompan=z='1.06+0.08*{e}':x='(iw-iw/zoom)*(0.6-0.2*{e})':y='(ih-ih/zoom)*0.5':d={n}:s={w}x{h}:fps={FPS},"
+        f"format=yuva420p[fg0];[1:v]format=gray,scale={w}:{h},fps={FPS}[m];[fg0][m]alphamerge[fg];"
+        f"[bg][fg]overlay=0:0:format=auto,setsar=1,format=yuv420p[v]"
+    )
+    mask = parallax_mask(ctx.work, size)
+    ctx.ffmpeg(["-i", src, "-loop", "1", "-i", mask, "-filter_complex", graph, "-map", "[v]", "-frames:v", n, "-an",
+                *INTERMEDIATE, out])
 
 
 def video_clip(
@@ -175,6 +216,15 @@ def video_clip(
     w, h = size
     n = frames(seconds)
     post = f",{grade}" if grade else ""
+    src_dur, src_px = _clip_info(src)
+    if 0 < src_dur - trim_start < seconds - 0.05 and src_dur - trim_start <= 8 and 0 < src_px <= 1280 * 1280:
+        # short, small clip (e.g. a 2-5 s AI video) under a longer scene: play forward then backward (boomerang)
+        # instead of jumping back to the first frame. Buffered at the clip's own size (<= ~0.4 GB), scaled after.
+        clip_frames = max(1, int((src_dur - trim_start) * FPS))
+        vf = (f"fps={FPS},split[f][b];[b]reverse[r];[f][r]concat=n=2:v=1:a=0,"
+              f"loop=loop=-1:size={2 * clip_frames}:start=0,{cover(w, h)}{post},format=yuv420p")
+        ctx.ffmpeg(["-ss", f"{trim_start:.3f}", "-i", src, "-an", "-vf", vf, "-frames:v", n, *INTERMEDIATE, out])
+        return
     ctx.ffmpeg(
         [
             "-stream_loop",
@@ -192,6 +242,17 @@ def video_clip(
             out,
         ]
     )
+
+
+def _clip_info(path: Path) -> tuple[float, int]:
+    """(duration, width*height) or (0, 0) when unknown."""
+    from .ffmpeg import media_info
+
+    try:
+        i = media_info(path)
+        return float(i.duration or 0), int((i.width or 0) * (i.height or 0))
+    except Exception:  # noqa: BLE001 - unknown: keep the plain loop
+        return 0.0, 0
 
 
 def run_parallel(
@@ -297,7 +358,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     # 1. narration
     voice_notes: list[str] = []
     voice_info: dict = {}
-    if opts.voice.provider in ("edge", "voxcpm"):
+    if opts.voice.provider in ("edge", "voxcpm", "piper"):
         from .. import voices
 
         vo = opts.voice
@@ -319,12 +380,20 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
                     f"VoxCPM2 unavailable ({st.get('reason', 'not ready')}); used Edge TTS instead."
                 )
                 spec = voices.edge_fallback(spec, sb.lang, vo.voice, vo.rate)
+        if spec.engine == "piper" and vo.fallback:
+            from ..providers import piper as piper_tts
+
+            try:
+                piper_tts.resolve_voice(s, vo.voice, sb.lang)
+            except ProviderError as e:
+                voice_notes.append(f"Piper unavailable ({e}); used Edge TTS instead.")
+                spec = voices.edge_fallback(spec, sb.lang, "", vo.rate)
 
         def narrate_all(spec: voices.VoiceSpec) -> None:
             for k, i in enumerate(narrated):
                 ctx.progress(
                     3 + 30 * k / max(1, len(narrated)),
-                    f"Generating narration {k + 1}/{len(narrated)} ({'VoxCPM2' if spec.engine == 'voxcpm' else 'Edge TTS'})",
+                    f"Generating narration {k + 1}/{len(narrated)} ({ {'voxcpm': 'VoxCPM2', 'piper': 'Piper'}.get(spec.engine, 'Edge TTS')})",
                 )
                 res = voices.narrate(
                     s,
@@ -345,12 +414,12 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             with ctx.timed("narration"):
                 narrate_all(spec)
         except ProviderError as e:
-            if spec.engine != "voxcpm" or not vo.fallback:
+            if spec.engine not in ("voxcpm", "piper") or not vo.fallback:
                 raise
             voice_notes.append(
-                f"VoxCPM2 failed ({str(e)[:160]}); the whole video uses Edge TTS instead."
+                f"{'VoxCPM2' if spec.engine == 'voxcpm' else 'Piper'} failed ({str(e)[:160]}); the whole video uses Edge TTS instead."
             )
-            spec = voices.edge_fallback(spec, sb.lang, vo.voice, vo.rate)
+            spec = voices.edge_fallback(spec, sb.lang, vo.voice if spec.engine == "voxcpm" else "", vo.rate)
             narrate_all(spec)
         fit = opts.pacing == "fit_voice"
         for k, i in enumerate(narrated):
@@ -509,7 +578,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     fc.append(f"[{vlast}]fps={FPS},format=yuv420p[vout]")
 
     voice_label = None
-    if opts.voice.provider in ("edge", "voxcpm") and any(voice_files):
+    if opts.voice.provider in ("edge", "voxcpm", "piper") and any(voice_files):
         parts = []
         for i in range(n):
             if voice_files[i]:
@@ -712,9 +781,11 @@ def _timing_label(
 ) -> str:
     if any(sc.caption_cues for sc in scenes):
         return "manual cues"
-    spoken = opts.voice.provider in ("edge", "voxcpm")
+    spoken = opts.voice.provider in ("edge", "voxcpm", "piper")
     if spoken and words and any(words):  # Edge TTS, also after a VoxCPM2 -> Edge fallback
         return "Edge TTS word/phrase boundaries (cues and karaoke follow the voice)"
+    if opts.voice.provider == "piper" and any(sentences):
+        return "per-sentence Piper audio lengths (chunks within a sentence are proportional)"
     if opts.voice.provider == "voxcpm" and any(sentences):
         return "per-sentence VoxCPM2 audio lengths (chunks within a sentence are proportional)"
     if opts.voice.provider == "edge" and any(sentences):

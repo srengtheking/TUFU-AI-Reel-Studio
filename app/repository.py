@@ -95,7 +95,8 @@ class JobRepo:
         now = time.time()
         with session(self.s) as c, immediate(c):
             row = c.execute(
-                "SELECT id FROM jobs WHERE status='queued' ORDER BY created_at LIMIT 1"
+                "SELECT id FROM jobs WHERE status='queued' AND (not_before IS NULL OR not_before <= ?) ORDER BY created_at LIMIT 1",
+                (now,),
             ).fetchone()
             if not row:
                 return None
@@ -108,6 +109,15 @@ class JobRepo:
                 return None
             return _row_to_job(
                 c.execute("SELECT * FROM jobs WHERE id=?", (row["id"],)).fetchone()
+            )
+
+    def pause(self, jid: str, resume_at: float, message: str) -> None:
+        """Quota pause: back to the queue, not claimable before ``resume_at``; the attempt is not counted."""
+        with session(self.s) as c:
+            c.execute(
+                "UPDATE jobs SET status='queued', worker_id=NULL, not_before=?, attempts=MAX(0, attempts-1), message=?,"
+                " updated_at=? WHERE id=? AND status='running'",
+                (resume_at, message[:500], time.time(), jid),
             )
 
     def heartbeat(self, jid: str, worker_id: str) -> None:

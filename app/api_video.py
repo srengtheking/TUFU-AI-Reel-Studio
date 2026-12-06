@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 
 from . import vault, videogen
 from .config import get_settings
@@ -94,6 +95,8 @@ def video_generate(req: AIVideoRequest) -> dict:
         # fail fast and clearly (nothing queued) when no provider may take the request
         try:
             videogen.choose(s, _vreq(req), req.provider, req.model, req.approve_cost)
+        except videogen.QuotaPaused:
+            pass  # queued; the worker keeps it paused until the free quota resets
         except videogen.PolicyError as e:
             raise HTTPException(409, str(e)) from e
     title = ("Image to video: " if req.mode == "image" else "Text to video: ") + req.prompt[:60]
@@ -134,6 +137,10 @@ def settings_set_key(body: KeySetting) -> dict:
         value = value.lower()
         if value not in llm.MODES:
             raise HTTPException(400, "TEXT_PROVIDER must be auto, gemini or ollama")
+    if body.name == "HF_SPACES_ENABLED":
+        value = "true" if value.lower() in ("1", "true", "yes", "on") else "false"
+    if body.name == "KAGGLE_USERNAME" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,48}", value):
+        raise HTTPException(400, "Invalid Kaggle username")
     if body.name == "GEMINI_MODEL" and not re.fullmatch(r"(models/)?[a-z0-9][a-z0-9.\-]{1,80}", value):
         raise HTTPException(400, "Invalid Gemini model id")
     try:
@@ -166,3 +173,42 @@ def text_ai_status() -> dict:
 def text_ai_test() -> dict:
     """Checks the Gemini key and model with a model-list call (no text generated, nothing billed)."""
     return gemini.test_connection(get_settings())
+
+
+# ------------------------------------------------------------------ Google Colab (manual, user runs it)
+@router.post("/api/video/colab-notebook")
+def colab_notebook(body: dict) -> Response:
+    """Builds an .ipynb that generates one clip with LTX-Video on Colab's free GPU. Nothing is sent anywhere: the
+    user opens it in Colab, runs it, downloads video.mp4 and uploads it to the media library."""
+    from .videogen import notebook
+
+    s = get_settings()
+    prompt = str(body.get("prompt") or "").strip()
+    if not 3 <= len(prompt) <= 1500:
+        raise HTTPException(400, "prompt must be 3-1500 characters")
+    mode = "image" if body.get("mode") == "image" else "text"
+    aspect = body.get("aspect") if body.get("aspect") in notebook.SIZES else "9:16"
+    try:
+        seconds = max(2.0, min(8.0, float(body.get("seconds") or 4)))
+        seed = None if body.get("seed") in (None, "") else int(body["seed"])
+    except (TypeError, ValueError) as e:
+        raise HTTPException(400, "seconds and seed must be numbers") from e
+    img = ""
+    if mode == "image":
+        a = AssetRepo(s).get(str(body.get("image_asset_id") or ""))
+        if not a or a["kind"] != "image":
+            raise HTTPException(400, "image_asset_id must be an image in the media library")
+        img = notebook.image_b64(s.assets_dir / a["id"] / a["filename"])
+    nb = notebook.colab_notebook(prompt, mode=mode, aspect=aspect, seconds=seconds, seed=seed, image_b64_data=img)
+    return Response(json.dumps(nb, ensure_ascii=False, indent=1), media_type="application/x-ipynb+json",
+                    headers={"Content-Disposition": 'attachment; filename="tufu-colab-ltx-video.ipynb"'})
+
+
+@router.post("/api/video/providers/{name}/quota/reset")
+def video_provider_quota_reset(name: str) -> dict:
+    """Clear the studio's local quota counter (e.g. after the provider's allowance has reset). Changes nothing remotely."""
+    from .videogen import quota
+
+    _provider_or_404(name)
+    quota.reset(get_settings(), name)
+    return next(p for p in videogen.status(get_settings()) if p["name"] == name)

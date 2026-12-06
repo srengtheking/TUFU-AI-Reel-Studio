@@ -1,4 +1,7 @@
-"""External ComfyUI server running a user-supplied text/image-to-video workflow.
+"""External (remote or LAN) ComfyUI server running a text/image-to-video workflow.
+
+Built-in templates (``comfy_templates``: Wan 2.2 TI2V 5B and LTX-Video 2B, from the official ComfyUI examples)
+need only ``COMFYUI_URL`` and the model files on that server; a custom workflow can be added as before.
 
 The studio never downloads video models. You run ComfyUI yourself (any machine with a suitable GPU) with
 a video workflow exported in *API format* and point ``COMFYUI_VIDEO_WORKFLOW`` at it. Placeholders:
@@ -21,6 +24,7 @@ import httpx
 
 from ..providers import ProviderError
 from ..providers.comfyui import _fill
+from . import comfy_templates
 from .base import FREE, PAID, UNKNOWN, ModelInfo, TaskStatus, VideoProvider, VideoRequest
 
 DIMS = {"9:16": (480, 848), "16:9": (848, 480), "1:1": (640, 640)}
@@ -37,9 +41,20 @@ class ComfyUIVideo(VideoProvider):
         c = self.s.comfyui_video_cost
         return FREE if c == "free" else PAID if c == "paid" else UNKNOWN
 
+    def _price_note(self) -> str:
+        return {FREE: "Declared free (COMFYUI_VIDEO_COST=free: your own hardware).",
+                PAID: "Declared paid (COMFYUI_VIDEO_COST=paid).",
+                UNKNOWN: "Cost unknown: set COMFYUI_VIDEO_COST=free if it runs on your own hardware."}[self._cost()]
+
     def models(self) -> list[ModelInfo]:
-        wf = Path(self.s.comfyui_video_workflow).name if self.s.comfyui_video_workflow else "workflow"
-        return [ModelInfo(id="workflow", label=f"ComfyUI: {wf}", cost_class=self._cost(), modes=["text", "image"],
+        out = [ModelInfo(id=t.id, label=t.label, cost_class=self._cost(), modes=["text", "image"], aspects=list(t.sizes),
+                         durations=[2, 3, 4, 5], resolutions=["template"], supports_seed=True, supports_negative=True,
+                         price_note=self._price_note() + " Needs on the server: " + ", ".join(f"{k}/{v}" for k, v in t.files.items()))
+               for t in comfy_templates.TEMPLATES.values()]
+        if not self.s.comfyui_video_workflow:
+            return out
+        wf = Path(self.s.comfyui_video_workflow).name
+        return out + [ModelInfo(id="workflow", label=f"ComfyUI: {wf}", cost_class=self._cost(), modes=["text", "image"],
                           aspects=list(DIMS), durations=[2, 3, 4, 5, 6, 8], resolutions=["workflow"], supports_seed=True,
                           supports_negative=True,
                           price_note={FREE: "Declared free (COMFYUI_VIDEO_COST=free: your own hardware).",
@@ -48,9 +63,7 @@ class ComfyUIVideo(VideoProvider):
 
     def configured(self) -> tuple[bool, str]:
         if not self.s.comfyui_url:
-            return False, "Set COMFYUI_URL to your ComfyUI server"
-        if not self.s.comfyui_video_workflow:
-            return False, "Set COMFYUI_VIDEO_WORKFLOW to an API-format video workflow JSON"
+            return False, "Set COMFYUI_URL to your ComfyUI server (your own PC/LAN machine or server with a GPU)"
         return True, ""
 
     def _client(self, timeout: float = 30) -> httpx.Client:
@@ -63,12 +76,23 @@ class ComfyUIVideo(VideoProvider):
         try:
             with self._client(5) as c:
                 c.get("/system_stats").raise_for_status()
-            json.loads(Path(self.s.comfyui_video_workflow).read_text(encoding="utf-8"))
+                info = c.get("/object_info", timeout=30).json()
+            if self.s.comfyui_video_workflow:
+                json.loads(Path(self.s.comfyui_video_workflow).read_text(encoding="utf-8"))
         except (httpx.HTTPError, OSError, ValueError) as e:
             return {"ok": False, "message": f"ComfyUI or workflow not usable: {e.__class__.__name__}: {str(e)[:150]}"}
-        return {"ok": True, "message": "ComfyUI reachable and workflow readable"}
+        ready = []
+        for t in comfy_templates.TEMPLATES.values():
+            probs = comfy_templates.check_against_server(
+                comfy_templates.build(t.id, prompt="x", negative="", seed=1, aspect="9:16", seconds=2), info)
+            ready.append(f"{t.label}: " + ("ready" if not probs else "; ".join(probs[:2])))
+        return {"ok": True, "message": "ComfyUI reachable. " + " | ".join(ready)}
 
     def submit(self, req: VideoRequest) -> str:
+        if req.model in comfy_templates.TEMPLATES:
+            return self._submit_template(req)
+        if not self.s.comfyui_video_workflow:
+            raise ProviderError("Set COMFYUI_VIDEO_WORKFLOW or choose a built-in template (wan22-5b, ltxv-2b)")
         try:
             wf = json.loads(Path(self.s.comfyui_video_workflow).read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
@@ -92,6 +116,35 @@ class ComfyUIVideo(VideoProvider):
                     raise ProviderError(f"ComfyUI rejected the workflow: {r.text[:300]}")
                 return str(r.json()["prompt_id"])
         except httpx.HTTPError as e:
+            raise ProviderError(f"ComfyUI request failed ({e.__class__.__name__})") from e
+
+    def _upload(self, c: httpx.Client, path: Path) -> str:
+        with path.open("rb") as f:
+            up = c.post("/upload/image", files={"image": (f"tufu-{uuid.uuid4().hex[:8]}{path.suffix or '.png'}", f)},
+                        data={"overwrite": "true"})
+        up.raise_for_status()
+        return str(up.json()["name"])
+
+    def _submit_template(self, req: VideoRequest) -> str:
+        seed = req.seed if req.seed is not None else random.randint(0, 2**31 - 1)
+        try:
+            with self._client(60) as c:
+                info = c.get("/object_info").json()
+                image = ""
+                if req.mode == "image":
+                    if not req.image_path:
+                        raise ProviderError("Image-to-video needs an image")
+                    image = self._upload(c, Path(req.image_path))
+                graph = comfy_templates.build(req.model, prompt=req.full_prompt(), negative=req.negative_prompt, seed=seed,
+                                              aspect=req.aspect, seconds=req.duration, image=image)
+                probs = comfy_templates.check_against_server(graph, info)
+                if probs:
+                    raise ProviderError("ComfyUI server is not ready for this template: " + "; ".join(probs[:4]))
+                r = c.post("/prompt", json={"prompt": graph, "client_id": uuid.uuid4().hex})
+                if r.status_code >= 400:
+                    raise ProviderError(f"ComfyUI rejected the workflow: {r.text[:300]}")
+                return str(r.json()["prompt_id"])
+        except (httpx.HTTPError, ValueError) as e:
             raise ProviderError(f"ComfyUI request failed ({e.__class__.__name__})") from e
 
     def poll(self, task_id: str, model: str) -> TaskStatus:

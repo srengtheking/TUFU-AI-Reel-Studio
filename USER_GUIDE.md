@@ -10,8 +10,18 @@ Open http://localhost:8090 (after `docker compose up -d`). Switch English/ខ្
   The box under the form says which provider/model will run and what it costs before you press Generate.
   If no provider can run you can pick an explicit fallback (animated still or stock footage, labelled as such).
   Finished clips are saved in the Media Library; *Add to storyboard* opens them in the Video Editor.
+- **AI movie**: write a premise, optionally add characters with a fixed *look* and a reference image, then pick
+  the length and number of scenes and press *Create movie*.
+  - Each scene gets a free AI video clip when a provider has quota left. Otherwise it gets a still image animated
+    with dolly or pseudo-parallax camera moves; the result labels which kind each scene is.
+  - *When free quotas run out*: **Finish with cinematic stills**, or **Pause until the quota resets**. A paused job
+    waits in the queue and continues by itself.
+  - Character consistency is best effort: the same descriptions and seed are used in every scene, and the reference
+    image is the start frame.
 - **AI Image Generator**: still images from the local model or ComfyUI.
 - **Text to Speech**: voices, previews and voice presets (VoxCPM2 cloning requires a consent statement).
+  **Piper** voices run offline on the CPU. Download one on the Voices page and read its licence card. Piper has no
+  Khmer voice.
 - **Long Video to Shorts**: highlight detection, trimming, vertical crop, captions.
 - **Video Editor**: storyboard, scene order, timing, captions, music, brand.
 
@@ -22,7 +32,9 @@ or when you choose *Ollama only*. The storyboard shows which AI wrote it. Gemini
 you send to improve its products, so do not put private information in topics.
 
 **AI Providers** shows each AI video provider, its cost class (Free / Free trial / Paid / Unknown), today's usage,
-last success/error, an enable switch, *Test connection* (no generation) and a key field. Keys are encrypted and
+last success/error, an enable switch, *Test connection* (no generation) and a key field. Free providers also show
+their tracked free quota (used / left / reset time). Hugging Face Spaces must be switched on first, and the
+*Google Colab* card downloads a notebook you run yourself on Colab's free GPU. Keys are encrypted and
 cannot be read back. **Settings** holds the publishing app credentials and shows the current `.env` flags.
 See FREE_VIDEO_API_SETUP.md.
 

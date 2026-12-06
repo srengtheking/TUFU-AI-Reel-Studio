@@ -166,6 +166,8 @@ def _ai_scenes(ctx: JobContext, req: AutoReelRequest, sb, report: list[dict], no
                                             check=ctx.check)
         except ProviderError as e:
             if req.ai_video == "only":
+                if isinstance(e, videogen.QuotaPaused):
+                    raise  # the worker pauses the job until the free quota resets
                 raise ProviderError(f"AI video 'only' mode: scene {i + 1} could not be generated: {e}") from e
             notes.append(f"Scene {i + 1}: AI video unavailable ({str(e)[:160]}); "
                          + ("kept the animated still image" if image_mode else "used other visuals instead"))

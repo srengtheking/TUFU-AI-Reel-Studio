@@ -1,4 +1,4 @@
-import { FiBarChart2, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiX } from "react-icons/fi";
+import { FiBarChart2, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -20,6 +20,7 @@ import {
 import Voices from "./pages/Voices.jsx";
 import AIVideo, { AIProviders } from "./pages/AIVideo.jsx";
 import AIImage from "./pages/AIImage.jsx";
+import Movie from "./pages/Movie.jsx";
 import { Analytics, AutoPublisher, PublishForm, PublishHistory, Settings, SocialAccounts } from "./pages/Publisher.jsx";
 import ContentCalendar from "./pages/Schedule.jsx";
 
@@ -70,6 +71,7 @@ function useTheme() {
 const NAV = [
   ["dashboard", "nav_dashboard", FiGrid],
   ["create/auto", "nav_quick", FiZap],
+  ["movie", "nav_movie", FiVideo],
   ["t2v", "nav_t2v", FiFilm],
   ["i2v", "nav_i2v", FiImage],
   ["aiimage", "nav_aiimage", FiFeather],
@@ -117,6 +119,9 @@ function Shell() {
       break;
     case "i2v":
       page = <AIVideo key="image" mode="image" />;
+      break;
+    case "movie":
+      page = <Movie />;
       break;
     case "aiimage":
       page = <AIImage />;

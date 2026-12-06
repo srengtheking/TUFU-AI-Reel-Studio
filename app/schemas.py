@@ -18,6 +18,8 @@ Motion = Literal[
     "pan_up",
     "pan_down",
     "ken_burns",
+    "dolly",  # eased push-in with a slight rise (camera dolly feel)
+    "parallax",  # 2.5D pseudo-parallax from one still: blurred background and masked foreground move apart
     "none",
 ]
 Transition = Literal[
@@ -107,7 +109,7 @@ class Storyboard(BaseModel):
 
 
 class VoiceOptions(BaseModel):
-    provider: Literal["edge", "voxcpm", "upload", "none"] = "edge"
+    provider: Literal["edge", "voxcpm", "piper", "upload", "none"] = "edge"
     voice: str = Field(default="", max_length=80)
     rate: int = Field(default=0, ge=-50, le=50)  # percent (Edge TTS)
     audio_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
@@ -173,6 +175,7 @@ class EffectOptions(BaseModel):
     vignette: bool = False
     grain: bool = False
     letterbox: bool = False  # thin cinematic bars top/bottom
+    flicker: bool = False  # subtle film exposure flicker
     progress_bar: bool = False  # thin bar along the bottom edge that fills over the video (brand accent colour)
 
 
@@ -371,7 +374,7 @@ class TTSPreviewRequest(BaseModel):
     lang: Lang = "en"
     voice: str = Field(default="", max_length=80)
     rate: int = Field(default=0, ge=-50, le=50)
-    provider: Literal["edge", "voxcpm"] = "edge"
+    provider: Literal["edge", "voxcpm", "piper"] = "edge"
     preset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     design: str = Field(default="", max_length=300)
     emotion: str = Field(default="", max_length=40)
@@ -434,3 +437,41 @@ class JobMetaUpdate(BaseModel):
 
 class BatchRequest(BaseModel):
     items: list[StoryRenderRequest] = Field(min_length=1, max_length=20)
+
+
+class MovieCharacter(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    look: str = Field(default="", max_length=300)  # fixed visual description used in every scene prompt
+    ref_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")  # reference image (start frame)
+
+
+class MovieRequest(BaseModel):
+    """Short AI movie: premise -> characters + scenes -> AI video clips (free providers) or cinematic stills -> MP4."""
+
+    premise: str = Field(min_length=5, max_length=3000)
+    title: str = Field(default="", max_length=200)
+    lang: Lang = "en"
+    style: VideoStyle = "cinematic"
+    seconds: int = Field(default=60, ge=20, le=180)
+    scenes: int = Field(default=6, ge=3, le=12)
+    characters: list[MovieCharacter] = Field(default_factory=list, max_length=6)
+    script_provider: Literal["auto", "ai", "template"] = "auto"
+    ai_video: Literal["off", "prefer", "only"] = "prefer"
+    ai_video_provider: str = Field(default="auto", pattern=r"^[a-z0-9_]{1,30}$")
+    ai_video_scenes: int = Field(default=6, ge=1, le=12)
+    # when every permitted free quota is used up: pause the job until the quota resets, or finish now with
+    # cinematic stills for the remaining scenes (labelled)
+    on_quota_exhausted: Literal["fallback", "pause"] = "fallback"
+    seed: int | None = Field(default=None, ge=0, le=2**31 - 1)  # one seed for every scene (consistency)
+    visuals: AutoVisualsOptions = Field(default_factory=AutoVisualsOptions)
+    music: Literal["auto", "none"] | str = "auto"
+    options: RenderOptions = Field(default_factory=RenderOptions)
+    scheduled_for: str = Field(default="", max_length=40)
+    notes: str = Field(default="", max_length=2000)
+
+    @field_validator("music")
+    @classmethod
+    def _music(cls, v: str) -> str:
+        if v in ("auto", "none") or re.fullmatch(r"[0-9a-f]{32}", v):
+            return v
+        raise ValueError("music must be 'auto', 'none' or an audio asset id")

@@ -89,6 +89,24 @@ class ProviderBusy(ProviderError):
     """The provider refused a new task for now (HTTP 429/503, queue full); nothing was started. Safe to resubmit."""
 
 
+class QuotaExhausted(ProviderError):
+    """The provider's free quota is used up (reported by the provider or by the studio's own tracking)."""
+
+    def __init__(self, msg: str, reset_at: float | None = None):
+        super().__init__(msg)
+        self.reset_at = reset_at
+
+
+@dataclass
+class QuotaSpec:
+    """A free usage allowance tracked locally (the providers do not expose the remaining quota via API)."""
+
+    kind: str  # daily_rolling (resets 24 h after the first use) | weekly_rolling (7 days)
+    limit_s: float  # seconds of GPU/compute time per window
+    label: str  # e.g. "ZeroGPU daily GPU time"
+    source: str = ""  # where the number comes from (docs URL / user setting)
+
+
 @dataclass
 class TaskStatus:
     state: str  # queued | running | succeeded | failed
@@ -105,6 +123,7 @@ class VideoProvider:
     docs_url = ""
     key_name = ""  # vault / .env name of the API key
     license_note = ""
+    resumable = True  # False: a task cannot be polled again after a worker restart (resubmit instead)
 
     def __init__(self, settings: Settings):
         self.s = settings
@@ -139,6 +158,10 @@ class VideoProvider:
         from ..net import download
 
         download(status.video_url, dest, limit_bytes=300 * 1024 * 1024, deadline_s=600, check=check)
+
+    def quota(self) -> QuotaSpec | None:
+        """Free allowance to track and respect (None = unlimited, e.g. your own ComfyUI server)."""
+        return None
 
     def estimate_usd(self, req: VideoRequest) -> float | None:
         m = self.model(req.model)
