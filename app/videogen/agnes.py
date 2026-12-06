@@ -19,7 +19,7 @@ import httpx
 
 from .. import vault
 from ..providers import ProviderError
-from .base import FREE_TRIAL, PAID, ModelInfo, TaskStatus, VideoProvider, VideoRequest
+from .base import FREE_TRIAL, PAID, ModelInfo, ProviderBusy, TaskStatus, VideoProvider, VideoRequest
 
 BASE = "https://apihub.agnes-ai.com"
 ASPECTS = ["9:16", "16:9", "1:1", "3:4", "4:3"]
@@ -106,6 +106,8 @@ class Agnes(VideoProvider):
             r = httpx.post(f"{BASE}/v1/videos", headers=self._headers(), json=body, timeout=60)
         except httpx.HTTPError as e:
             raise ProviderError(f"Cannot reach Agnes ({e.__class__.__name__})") from e
+        if r.status_code in (429, 503):
+            raise ProviderBusy(self._error(r))
         if r.status_code >= 400:
             raise ProviderError(self._error(r))
         data = r.json()

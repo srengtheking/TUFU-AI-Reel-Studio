@@ -20,7 +20,7 @@ import httpx
 
 from .. import vault
 from ..providers import ProviderError
-from .base import FREE, ModelInfo, TaskStatus, VideoProvider, VideoRequest
+from .base import FREE, ModelInfo, ProviderBusy, TaskStatus, VideoProvider, VideoRequest
 
 BASE = "https://open.bigmodel.cn/api/paas/v4"
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1024x1024"}
@@ -114,6 +114,8 @@ class CogVideoX(VideoProvider):
             r = httpx.post(f"{BASE}/videos/generations", headers=self._headers(), json=body, timeout=60)
         except httpx.HTTPError as e:
             raise ProviderError(f"Cannot reach BigModel ({e.__class__.__name__})") from e
+        if r.status_code in (429, 503):
+            raise ProviderBusy(self._error(r))
         if r.status_code >= 400:
             raise ProviderError(self._error(r))
         data = r.json()

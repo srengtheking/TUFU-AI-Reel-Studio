@@ -160,9 +160,44 @@ def test_auto_falls_through_to_next_provider_on_submit_error(settings, bigmodel,
     monkeypatch.setattr("app.videogen.cogvideox.httpx.post", lambda *a, **k: FakeResp(429, {"error": {"message": "busy"}}))
     monkeypatch.setattr(agnes.httpx, "post", lambda *a, **k: FakeResp(200, {"video_id": "ag-1"}))
     monkeypatch.setattr(agnes.httpx, "get", lambda *a, **k: FakeResp(200, {"status": "completed", "url": "https://x/v.mp4"}))
-    asset, info = videogen.generate(settings, _req(duration=5), tmp_path / "w", poll_interval=0)
+    asset, info = videogen.generate(settings, _req(duration=5), tmp_path / "w", poll_interval=0, busy_wait_s=0)
     assert info["provider"] == "agnes" and info["model"] == "agnes-video-2.5-flash"
     assert any("BigModel" in n or "429" in n for n in info["notes"])
+
+
+def test_busy_provider_is_resubmitted_until_accepted(settings, bigmodel, tmp_path, monkeypatch):
+    """Agnes/BigModel 'queue full' (503/429) means nothing started: wait and resubmit, do not fail the job."""
+    from app import videogen
+
+    monkeypatch.setattr(videogen, "BUSY_DELAYS", (0,))
+    answers = [FakeResp(503, {"error": {"message": "video queue is full"}}), FakeResp(429, {"error": {"message": "busy"}})]
+
+    def post(url, headers=None, json=None, timeout=None):  # noqa: A002
+        bigmodel["post"].append(url)
+        return answers.pop(0) if answers else FakeResp(200, {"id": "task-ok", "task_status": "PROCESSING"})
+
+    monkeypatch.setattr("app.videogen.cogvideox.httpx.post", post)
+    msgs: list[str] = []
+    asset, info = videogen.generate(settings, _req(), tmp_path / "w", provider_name="cogvideox", poll_interval=0,
+                                    progress=lambda f, m: msgs.append(m))
+    assert info["remote_id"] == "task-ok" and len(bigmodel["post"]) == 3
+    assert any("busy" in m and "retry 2" in m for m in msgs)
+    assert videogen.status(settings)[0]["usage_today"]["requests"] == 1  # one reservation, not three
+
+
+def test_busy_provider_gives_up_after_wait_and_cancel_stops_waiting(settings, bigmodel, tmp_path, monkeypatch):
+    from app import videogen
+    from app.media.ffmpeg import Cancelled
+
+    monkeypatch.setattr("app.videogen.cogvideox.httpx.post", lambda *a, **k: FakeResp(503, {"error": {"message": "queue full"}}))
+    with pytest.raises(videogen.ProviderError, match="stayed busy"):
+        videogen.generate(settings, _req(), tmp_path / "w", provider_name="cogvideox", poll_interval=0, busy_wait_s=0)
+
+    def check():
+        raise Cancelled()
+
+    with pytest.raises(Cancelled):
+        videogen.generate(settings, _req(prompt="other"), tmp_path / "w", provider_name="cogvideox", poll_interval=0, check=check)
 
 
 def test_cancel_cancels_remote_and_marks_row(settings, bigmodel, tmp_path):

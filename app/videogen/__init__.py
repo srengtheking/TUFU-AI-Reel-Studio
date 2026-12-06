@@ -27,13 +27,16 @@ from ..config import Settings
 from ..db import immediate, session
 from ..providers import ProviderError
 from .agnes import Agnes
-from .base import FREE, FREE_TRIAL, PAID, UNKNOWN, ModelInfo, VideoProvider, VideoRequest
+from .base import FREE, ProviderBusy, FREE_TRIAL, PAID, UNKNOWN, ModelInfo, VideoProvider, VideoRequest
 from .cogvideox import CogVideoX
 from .comfyui_video import ComfyUIVideo
 
 PROVIDERS: dict[str, type[VideoProvider]] = {"cogvideox": CogVideoX, "agnes": Agnes, "comfyui": ComfyUIVideo}
 COST_RANK = {FREE: 0, FREE_TRIAL: 1, PAID: 2, UNKNOWN: 3}
 POLL_TIMEOUT_S = 30 * 60
+# Provider busy at submit (429/503, queue full): resubmit with backoff for up to this long
+BUSY_WAIT_S = 15 * 60
+BUSY_DELAYS = (20, 40, 60, 120)
 
 __all__ = ["PROVIDERS", "VideoRequest", "PolicyError", "status", "choose", "generate", "policy", "today"]
 
@@ -241,6 +244,7 @@ def generate(
     check: Callable[[], None] | None = None,
     poll_interval: float = 5.0,
     timeout_s: float = POLL_TIMEOUT_S,
+    busy_wait_s: float = BUSY_WAIT_S,
 ) -> tuple[dict, dict]:
     """Generate (or reuse) one AI video clip and store it in the media library. Returns (asset, info)."""
     from ..repository import AssetRepo
@@ -278,7 +282,7 @@ def generate(
             _reserve(settings, p.name, est)
             prog(0.02, f"Submitting to {p.label} ({m.label})")
             req.model = m.id
-            remote = p.submit(req)
+            remote = _submit_with_retry(p, req, prog, check, busy_wait_s)
         except ProviderError as e:
             msg = vault.redact(settings, str(e))
             _update(settings, gid, status="failed", error=msg, finished_at=time.time())
@@ -294,6 +298,28 @@ def generate(
         info["notes"] = notes + info.get("notes", [])
         return asset, info
     raise ProviderError("Every AI video provider failed: " + " | ".join(notes))
+
+
+def _submit_with_retry(p: VideoProvider, req: VideoRequest, prog, check, busy_wait_s: float) -> str:
+    """Submit; while the provider says it is busy (nothing started), wait with backoff and resubmit. Cancellable."""
+    t0 = time.monotonic()
+    n = 0
+    while True:
+        try:
+            return p.submit(req)
+        except ProviderBusy as e:
+            delay = BUSY_DELAYS[min(n, len(BUSY_DELAYS) - 1)]
+            if time.monotonic() - t0 + delay > busy_wait_s:
+                raise ProviderError(f"{p.label} stayed busy for {busy_wait_s / 60:.0f} min: {e}") from e
+            n += 1
+            prog(0.02, f"{p.label} is busy ({str(e)[:100]}); retry {n} in {delay} s")
+            waited = 0.0
+            while waited < delay:
+                if check:
+                    check()
+                step = min(5.0, delay - waited)
+                time.sleep(step)
+                waited += step
 
 
 def _wait_and_store(settings: Settings, p: VideoProvider, row: dict, work: Path, prog, check, poll_interval: float,

@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from ..config import Settings
+from ..providers import ProviderError
 
 # cost classes, from safest to least safe
 FREE = "free"  # provider documents the model as free (no charge)
@@ -82,6 +83,10 @@ class VideoRequest:
         d = asdict(self)
         d.pop("image_path")
         return d
+
+
+class ProviderBusy(ProviderError):
+    """The provider refused a new task for now (HTTP 429/503, queue full); nothing was started. Safe to resubmit."""
 
 
 @dataclass
