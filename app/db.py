@@ -348,6 +348,96 @@ MIGRATIONS: list[str] = [
         last_error TEXT NOT NULL DEFAULT ''
     );
     """,
+    # v12: research results with sources/evidence, content plans and their items
+    """
+    CREATE TABLE IF NOT EXISTS research_items (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        query TEXT NOT NULL DEFAULT '',
+        lang TEXT NOT NULL DEFAULT '',
+        data TEXT NOT NULL DEFAULT '{}',
+        sources TEXT NOT NULL DEFAULT '[]',
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_research_kind ON research_items(kind, created_at);
+    CREATE TABLE IF NOT EXISTS content_plans (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        config TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS plan_items (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL,
+        day TEXT NOT NULL,
+        time TEXT NOT NULL DEFAULT '',
+        platforms TEXT NOT NULL DEFAULT '[]',
+        category TEXT NOT NULL DEFAULT '',
+        topic TEXT NOT NULL,
+        audience TEXT NOT NULL DEFAULT '',
+        lang TEXT NOT NULL DEFAULT 'en',
+        seconds INTEGER NOT NULL DEFAULT 30,
+        hook TEXT NOT NULL DEFAULT '',
+        script TEXT NOT NULL DEFAULT '',
+        storyboard TEXT NOT NULL DEFAULT '{}',
+        visuals TEXT NOT NULL DEFAULT '[]',
+        sources TEXT NOT NULL DEFAULT '[]',
+        topic_source TEXT NOT NULL DEFAULT '',
+        duplicate_of TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'planned',
+        job_id TEXT,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_plan_items ON plan_items(plan_id, day, time);
+    """,
+    # v13: rights confirmations for imported footage, perceptual frame hashes for near-duplicate checks
+    """
+    CREATE TABLE IF NOT EXISTS rights_confirmations (
+        job_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        basis TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        PRIMARY KEY (job_id, file)
+    );
+    CREATE TABLE IF NOT EXISTS video_fingerprints (
+        job_id TEXT NOT NULL,
+        file TEXT NOT NULL,
+        fp TEXT NOT NULL,
+        hashes TEXT NOT NULL DEFAULT '[]',
+        created_at REAL NOT NULL,
+        PRIMARY KEY (job_id, file)
+    );
+    """,
+    # v14: monetization numbers you entered/imported and the revenue ledger (actual / reported / estimate)
+    """
+    CREATE TABLE IF NOT EXISTS monetization_metrics (
+        metric TEXT PRIMARY KEY,
+        value REAL NOT NULL,
+        source TEXT NOT NULL DEFAULT 'manual',
+        as_of TEXT NOT NULL DEFAULT '',
+        updated_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS revenue_entries (
+        id TEXT PRIMARY KEY,
+        day TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT '',
+        account TEXT NOT NULL DEFAULT '',
+        video_job_id TEXT NOT NULL DEFAULT '',
+        video_title TEXT NOT NULL DEFAULT '',
+        lang TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT '',
+        type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        amount REAL NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        note TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'manual',
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_revenue_day ON revenue_entries(day);
+    """,
 ]
 
 

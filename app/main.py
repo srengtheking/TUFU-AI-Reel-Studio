@@ -16,6 +16,7 @@ from .api import media_router, router
 from .api_publish import router as publish_router
 from .api_assistant import router as assistant_router
 from .api_reels import router as reels_router
+from .api_research import router as research_router
 from .api_video import router as video_router
 from .config import VERSION, get_settings
 from .db import migrate
@@ -67,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(publish_router)
     app.include_router(reels_router)
     app.include_router(assistant_router)
+    app.include_router(research_router)
     app.include_router(media_router)
     if FRONTEND.exists():
         app.mount(

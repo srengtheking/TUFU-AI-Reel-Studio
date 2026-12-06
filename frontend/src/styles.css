@@ -1639,3 +1639,10 @@ button.small,
 .as-panel { position: fixed; right: 18px; bottom: 80px; width: min(420px, calc(100vw - 36px)); max-height: calc(100vh - 110px);
   overflow-y: auto; z-index: 40; box-shadow: 0 10px 40px rgb(0 0 0 / 45%); }
 @media (max-width: 700px) { .as-panel { right: 8px; left: 8px; width: auto; bottom: 76px; } }
+
+/* revenue: actual / reported / estimate bars (kept apart) */
+.bar-stack { display: flex; gap: 2px; height: 10px; }
+.bar-stack span { display: block; height: 100%; border-radius: 3px; min-width: 0; }
+.bar-actual { background: var(--accent, #6d5dfc); }
+.bar-reported { background: color-mix(in srgb, var(--accent, #6d5dfc) 55%, transparent); }
+.bar-estimate { background: repeating-linear-gradient(45deg, var(--muted, #888) 0 3px, transparent 3px 6px); }

@@ -30,7 +30,7 @@ from . import common
 
 API = "https://www.googleapis.com/youtube/v3"
 TIMEOUT = 20
-COST = {"videos": 1, "search": 100, "videoCategories": 1}
+COST = {"videos": 1, "search": 100, "videoCategories": 1, "channels": 1, "playlistItems": 1}
 SHORT_MAX_S = 180
 REGIONS = ["KH", "TH", "VN", "LA", "MY", "SG", "ID", "PH", "KR", "JP", "IN", "US", "GB", "AU", "FR"]
 _STOP = set("""a an the and or of to in on for with at by from is are was were be been it this that these those my your our

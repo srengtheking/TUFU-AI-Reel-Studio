@@ -4,6 +4,7 @@ import { api, loadLocal, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { JobPanel } from "../components/JobPanel.jsx";
+import { RightsTab } from "./Rights.jsx";
 
 export const PLATFORM_LABEL = { facebook: "Facebook Reels", tiktok: "TikTok", youtube: "YouTube Shorts" };
 const STATUS_CLASS = { pass: "done", warn: "queued", fail: "failed", info: "" };
@@ -607,7 +608,7 @@ export function AssistantPanel() {
 }
 
 // ---------------------------------------------------------------- page
-const TABS = ["review", "meta", "hook", "cover", "translate", "preview", "organic", "chat"];
+const TABS = ["review", "rights", "meta", "hook", "cover", "translate", "preview", "organic", "chat"];
 
 export default function Assistant({ tab: initial }) {
   const { t } = useI18n();
@@ -634,6 +635,7 @@ export default function Assistant({ tab: initial }) {
             ))}
           </div>
           {tab === "review" && <ReviewTab sel={v.sel} status={status} />}
+          {tab === "rights" && <RightsTab sel={v.sel} />}
           {tab === "meta" && <MetaTab sel={v.sel} status={status} />}
           {tab === "hook" && <HookTab sel={v.sel} />}
           {tab === "cover" && <CoverTab sel={v.sel} />}

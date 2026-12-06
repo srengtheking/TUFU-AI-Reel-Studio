@@ -169,6 +169,13 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
         raise PublishError("Cannot publish: " + "; ".join(probs))
     now = time.time()
     approved = approve or (settings.auto_publish_enabled and not settings.require_publish_approval)
+    hold = ""
+    if approved:
+        from ..assistant import rights
+
+        block = rights.blockers(settings, video_job_id, video_file)
+        if block:  # never auto-approve past a rights problem: keep it waiting with the reason
+            approved, hold = False, "Rights check: " + " ".join(block)
     pid = uuid.uuid4().hex
     with session(settings) as c, immediate(c):
         if c.execute("SELECT 1 FROM publish_jobs WHERE idempotency_key=?", (key,)).fetchone():
@@ -178,11 +185,22 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
                   "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (pid, video_job_id, video_file, acc["platform"], account_id, "queued" if approved else "awaiting_approval",
                    job["title"], job["description"], job["hashtags"], privacy, json.dumps(opts), scheduled_at,
-                   now if approved else None, key, now, now, "" if approved else "Waiting for your approval"))
+                   now if approved else None, key, now, now, "" if approved else (hold or "Waiting for your approval")))
     return get(settings, pid), True  # type: ignore[return-value]
 
 
+def _rights_gate(settings: Settings, video_job_id: str, video_file: str) -> None:
+    from ..assistant import rights
+
+    block = rights.blockers(settings, video_job_id, video_file)
+    if block:
+        raise PublishError("Rights check: " + " ".join(block) + " (Assistant → Rights & monetization).")
+
+
 def approve(settings: Settings, pid: str) -> dict:
+    j = get(settings, pid)
+    if j and j["status"] == "awaiting_approval":
+        _rights_gate(settings, j["video_job_id"], j["video_file"])
     with session(settings) as c:
         n = c.execute("UPDATE publish_jobs SET status='queued', approved_at=?, message='Approved', updated_at=? "
                       "WHERE id=? AND status='awaiting_approval'", (time.time(), time.time(), pid)).rowcount

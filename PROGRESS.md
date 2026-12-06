@@ -806,6 +806,93 @@ Host: `pytest -q` → **108 passed**; `ruff check .` clean; `npm run build` OK; 
 - Not verified live: reading real comments and posting a reply (needs the user to grant comment access, and the
   only published video is a private test video, probably without comments).
 
+### Next phase — AI Creator Business Platform (spec received 2026-12-06)
+Phase 1 audit: README line "Publishing to social platforms is intentionally not included" is outdated (the
+official-API publisher exists: YouTube live-tested; Facebook/TikTok implemented, not live-tested). README is a
+user-edited file, so it is not changed without approval. Licence/provenance metadata, import permission
+confirmation, scheduler and Organic Boost already exist and are reused, not rebuilt.
+
+### Phase 2 — Content research + content planner (2026-12-07)
+- `app/assistant/research.py` (free, no key): Wikimedia top articles (yesterday, km + en), per-article daily
+  pageviews (last 7 vs previous 7 days), Wikipedia search / `morelike:` related topics, page summaries; optional
+  YouTube trending/search (quota ledger); public channel analysis via the official API (3 units); content gaps
+  vs your topic history; duplicate check; audience from your own official metrics + comments (says "unknown"
+  with no data); fact check of script sentences against Wikipedia summaries. Every result is stored in
+  `research_items` with sources (name, URL, retrieval time, evidence). Nothing is invented: unavailable page
+  views are `null` with the error, not 0.
+- Fact check is rule-based evidence, not proof: `supported` needs ≥60 % word overlap, all numbers present and
+  no capitalised name missing from the source; else `partial` / `check_numbers` / `not_found`.
+- `app/assistant/planner.py`: daily/weekly plans (categories, km/en, platforms, audience, 07:00/12:00/19:00 or
+  your best times), each item with topic, hook, audience, language, duration, platforms, date/time, Wikipedia
+  source, duplicate warning; Write script (text AI, or offline: sentences from the item's own source + credit,
+  generic template only as a last resort with a warning); edit; Make reel → `auto` job with the script and
+  schedule (render only — publishing still needs approval). DB v12: `research_items`, `content_plans`, `plan_items`.
+- UI: Content research and Content planner pages (Grow group), en + km strings.
+- Live (native, real Wikimedia, 2026-12-07): km top list (ប្រាសាទ អង្គរវត្ត 159 views), en top list, "Angkor Wat"
+  interest 14,997 views/7 days (−2.8 %) with related topics, Khmer keyword អង្គរវត្ត (ប្រាសាទ អង្គរវត្ត 744/7 days).
+  Live findings fixed: (1) Wikimedia HTTP 429 → retry with backoff, then a clear error, per-article interest
+  marked unavailable; (2) "Angkor Wat is located in Battambang province" was `supported` → now `partial` with
+  "Names not found: Battambang"; (3) "162.6" was split into two claims → decimal-safe sentence split;
+  (4) offline script was generic filler → built from source sentences ("Jayavarman VII … built the Bayon …
+  Source: Wikipedia."); (5) awkward hooks for question topics fixed. Browser (native dev server :8091): fact
+  check, plan creation (3 items with sources), script writing checked; no console errors.
+- Evidence: `tests/test_research_planner.py` 14 passed; full suite 351 passed, 2 deselected (before the last
+  fixes; re-run below); ruff clean; frontend built. Docker was not running, so no Docker check this phase.
+- Not verified live: competitor analysis and YouTube options (need the API key/quota; mock-tested), AI-written
+  plan scripts (Ollama/Gemini not started for this test), rendering a plan item to MP4 (uses the existing,
+  previously live-tested `auto` pipeline).
+
+### Phase 3 — Copyright and monetization readiness (2026-12-07)
+- `app/assistant/rights.py`, Assistant → **Rights & monetization** tab, `POST /api/assistant/rights`,
+  `POST|DELETE /api/assistant/rights/confirm`. DB v13: `rights_confirmations`, `video_fingerprints`.
+- Licences: every asset in the render's metadata.json (visuals, music, logo, uploaded voice) plus the source video
+  is classified: commercial use yes/no/unknown, credit required (credit text missing → warning), non-commercial
+  (fails the monetization checklists), no-derivatives (blocks publishing), unknown/unrecognised (check manually).
+- Imported footage (`reels`/`translate`/`long`/`import` outputs built from a source video): publishing is blocked
+  until you confirm your rights (own / licensed / public domain, optional proof note). The gate sits in the
+  publisher: `approve` raises, and `create(approve=True)` or auto-publish keeps the post waiting with the reason.
+- Originality / reused-content risk (low/medium/high with reasons): someone else's footage stays high even with a
+  licence (YouTube applies reused-content rules regardless of permission); translation/crop/subtitles are named
+  as not enough; fully automatic AI script + stock/template videos are medium (mass-produced risk).
+- Near-duplicates: 16-frame perceptual dHash per finished video (one FFmpeg pass, cached by file size/mtime),
+  compared with your other recent videos; flat frames ignored; ≥90 % = duplicate, ≥50 % = near-duplicate.
+- AI disclosure items (generative-motion video, AI stills, synthetic voice, AI script) and per-platform
+  checklists citing the official pages, checked 2026-12-07: YouTube monetization policies (reused/inauthentic)
+  and altered/synthetic disclosure, Facebook Content Monetization Policies and original-content guidelines,
+  TikTok Creator Rewards (original, ≥ 1 minute) and AI-generated content label. Shown as a checklist, never as a
+  guarantee.
+- Evidence: `tests/test_rights.py` 7 passed (licence table, attribution/NC/ND, imported-footage gate incl. publish
+  approve/auto-approve hold, confirm/revoke, duplicate vs different real FFmpeg clips, hash cache, disclosure);
+  rights + publish + assistant tests 72 passed; ruff clean; frontend built. Live (native dev server, dev data):
+  long-video reel → "blocked" with the source named, confirm "own" → all checklists ok, withdraw restores the
+  block; story reel → "review", medium risk, 16 frames hashed, no duplicates; no console errors.
+- Not verified: music licence of real uploaded songs (none in dev data), Facebook/TikTok labels in their apps.
+
+### Phase 5 — Monetization Center and revenue ledger (2026-12-07)
+- `app/assistant/money.py`, page **Monetization & revenue** (Grow group), routes `/api/money/*`. DB v14:
+  `monetization_metrics`, `revenue_entries`.
+- Programs and requirements from the official pages, each with URL and "checked 2026-12-07": YouTube Partner
+  Program (1,000 subscribers + 4,000 long-form watch hours/12 months or 10M Shorts views/90 days; plus policies,
+  2-Step Verification, country; note on the announced higher thresholds for new applicants from 1 Feb 2027),
+  YPP lower tier (500 subs, 3 uploads/90 days, 3,000 h or 3M Shorts views), TikTok Creator Rewards (10,000
+  followers, 100,000 views/30 days, 18+, personal account, country; videos ≥ 1 minute), Facebook in-stream ads
+  (5,000 followers, 60,000 minutes/60 days, 30-day presence), Facebook Subscriptions, Facebook Content
+  Monetization (Meta decides eligibility in the Professional Dashboard; no number threshold tracked).
+- Your numbers are entered by you (or cleared); unknown is shown as unknown, never zero; "one of" rules stay
+  unknown while an alternative is unknown. "Numbers met" says the platform still reviews — no eligibility is
+  claimed or fabricated.
+- Revenue ledger: platform payouts, ads, affiliate, sponsorship, other income and costs; each entry is actual
+  (paid), reported (platform figure that may change) or estimate. Totals/net per kind kept apart, grouped by
+  month/platform/account/video/language/category/type, per currency (no conversion), date and platform filters,
+  CSV export (formula-safe), CSV report import with dry-run preview (date + revenue columns, totals rows skipped).
+- Evidence: `tests/test_money.py` 5 passed; full suite after Phases 2, 3 and 5: 366 passed, 2 deselected (the two
+  Codex-owned `test_visuals.py` expectations); ruff clean; frontend built. Live (native dev server): entered Shorts views in the UI → lower tier
+  "one of" met, others unknown; added a revenue entry in the UI → Actual 12.50 USD card; test data removed
+  afterwards; no console errors.
+- Not verified: importing a real YouTube Studio revenue export (no monetized account; format matched by header
+  names only), automatic pull of program metrics (YouTube watch hours/Shorts views need YouTube Analytics API
+  scopes not requested; manual entry used instead).
+
 ## Next action
 0. Long Video to Reels from links: done and live-verified (direct link, Khmer, 30 min, restart). Optional next:
    test a Drive public file and your own YouTube upload when available, and check clip choice on a real talk video.

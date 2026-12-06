@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from .api import job_out
-from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, trends
+from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, rights, trends
 from .config import get_settings
 from .db import session
 from .providers import ProviderError
@@ -68,6 +68,37 @@ def do_review(b: ReviewIn) -> dict:
         return review.review(get_settings(), b.job_id, b.file, use_ai=b.use_ai, use_vision=b.use_vision, refresh=b.refresh)
     except ProviderError as e:
         raise _err(e) from e
+
+
+class RightsIn(VideoIn):
+    duplicates: bool = True
+
+
+class ConfirmIn(VideoIn):
+    basis: str = Field(pattern=r"^(own|licensed|public_domain)$")
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/api/assistant/rights")
+def rights_check(b: RightsIn) -> dict:
+    """Copyright and monetization readiness: licences, imported footage, originality, near-duplicates, AI disclosure."""
+    try:
+        return rights.check(get_settings(), b.job_id, b.file, scan_duplicates=b.duplicates)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+@router.post("/api/assistant/rights/confirm")
+def rights_confirm(b: ConfirmIn) -> dict:
+    try:
+        return rights.confirm(get_settings(), b.job_id, b.file, b.basis, b.note)
+    except ProviderError as e:
+        raise _err(e) from e
+
+
+@router.delete("/api/assistant/rights/confirm")
+def rights_revoke(job_id: str = Query(pattern=JOB), file: str = Query(pattern=FILE)) -> dict:
+    return {"revoked": rights.revoke(get_settings(), job_id, file)}
 
 
 class TitlesIn(VideoIn):
