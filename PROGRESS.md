@@ -548,7 +548,11 @@ Not verified / limitations:
 - Live Test 1 (forest walk): 2 LTX shots via HF ZeroGPU, both `generative_motion` at the first try (0.174 / 0.212),
   shot 2 from shot 1's last frame, 720×1280 cut 10.2 s, labelled upscaled from 480×832, 71 s. Viewed: real walking,
   consistent outfit; stylised CG look, not photorealistic. REALISTIC_MOVIE_TEST_REPORT.md.
-- Not verified / blocked: lip sync (no model), two-character, action and Khmer realistic movies live (free quota),
+- Live Test 3 (running man, 2026-12-08): repair worked live (shot 2 try 1 `layered_motion` rejected → try 2
+  accepted), but **failed on visual review**: no runner in the frames, only water/splashes/camera motion. The motion
+  check cannot tell whether the subject is present; OpenCV HOG person detector separated the two cuts (8/21 vs 0/21
+  frames) but is weak — candidate "subject check", not built yet.
+- Not verified / blocked: lip sync (no model), two-character and Khmer realistic movies live (free quota),
   any local model (**no NVIDIA GPU, no ComfyUI**: the hardware blocker).
 
 ## Next action

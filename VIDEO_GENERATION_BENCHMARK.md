@@ -22,6 +22,9 @@ two rigid layers = generated motion.
 | **Test 1 shot 1 (LTX, text-to-video)** | generative_motion | 0.338 | 0.174 | |
 | **Test 1 shot 2 (LTX, image-to-video from shot 1's last frame)** | generative_motion | 0.456 | 0.212 | |
 | **Test 1 joined cut (720×1280)** | generative_motion | — | 0.199 | |
+| **Test 3 shot 1 (LTX, t2v, "man running")** | generative_motion — *but no runner visible* | 0.639 | 0.447 | |
+| **Test 3 shot 2 try 1 (LTX, i2v)** | layered_motion (rejected, repaired) | 0.099 | 0.015 | |
+| **Test 3 shot 2 try 2** | generative_motion — water/splashes only | 0.664 | 0.458 | |
 
 Synthetic unit-test clips (`tests/test_realvideo.py`): still → static, pan → camera_only, zoom → camera_only,
 30 independently moving patches → generative_motion.
@@ -31,6 +34,7 @@ Synthetic unit-test clips (`tests/test_realvideo.py`): still → static, pan →
 | Run | Request | Output | Wall time |
 |---|---|---|---|
 | Test 1, 2026-12-08 | 2 shots × 5 s, 9:16, text-to-video then image-to-video | 2 clips 480×832, 5.1 s each, accepted at the first try | **71 s** for the whole job (both shots, motion checks, join, ambience) |
+| Test 3, 2026-12-08 | 2 shots × 5 s, 9:16, running man | 3 clips (1 rejected + repaired), 480×832; subject missing on review | **94 s** |
 
 Quota: ZeroGPU 5 GPU-minutes per 24 h with a free account token (the studio reserves time per call and counts it).
 
