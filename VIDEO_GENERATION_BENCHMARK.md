@@ -39,6 +39,7 @@ Synthetic unit-test clips (`tests/test_realvideo.py`): still → static, pan →
 |---|---|---|---|
 | Test 1, 2026-12-08 | 2 shots × 5 s, 9:16, text-to-video then image-to-video | 2 clips 480×832, 5.1 s each, accepted at the first try | **71 s** for the whole job (both shots, motion checks, join, ambience) |
 | Test 3, 2026-12-08 | 2 shots × 5 s, 9:16, running man | 3 clips (1 rejected + repaired), 480×832; subject missing on review | **94 s** |
+| Test 3 re-run, 2026-12-08 | same, subject check on | 2 clips, both rejected (no person / camera only); 3rd call refused by ZeroGPU quota → paused | 83 s until pause |
 
 Quota: ZeroGPU 5 GPU-minutes per 24 h with a free account token (the studio reserves time per call and counts it).
 

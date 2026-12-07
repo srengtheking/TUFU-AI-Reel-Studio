@@ -7,7 +7,7 @@ Nothing below is estimated; untested items are marked as such.
 |---|---|---|
 | 1 | Fictional character walking through a forest with real motion | **Passed automatic checks; look is stylised, not photorealistic** (details below) |
 | 2 | Two characters talking (dialogue, lip sync) | **Not run.** No lip-sync model is installed (MuseTalk needs a GPU and owner approval). Dialogue shots are planned and labelled "lip sync not applied". |
-| 3 | Action scene (running) | **Failed on visual review** although the motion check accepted both shots: the running man is missing (details below) |
+| 3 | Action scene (running) | **Failed** (1st run: runner missing, accepted by the motion check). Re-run with the subject check: both wrong clips correctly rejected; **paused by quota**, resumes 2026-12-09 ~00:07 |
 | 4 | Environment motion (wind, water, rain) | Earlier live clips (Wan 2.2 river, LTX rain) pass the motion check as generated motion. No new run. |
 | 5 | Khmer movie with realistic video | **Not run** end to end live: the 3-minute project plans 66 shots (weeks of free quota). The movie-mode pipeline (shots → scene cuts with Khmer voices and captions → titles/credits/music/subtitles) passes the automated test with a fake provider. |
 | 6 | No slideshow fallback | **Passed** (automated): with no provider the job is held with reasons and options, nothing generated or replaced; a camera-only clip is rejected and repaired; the old AI movie job in strict mode forces AI video for every scene and holds instead of using stills. |
@@ -48,7 +48,21 @@ Nothing below is estimated; untested items are marked as such.
   passes the motion check is still rejected when no person is found in any of ~20 sampled frames; the repair
   prompt then asks for the person clearly visible in full body. Re-checked offline on the real clips: Test 1 shots
   pass (person in 5/22 and 10/22 frames); both Test 3 clips the motion check had accepted are now rejected (0/22).
-  Test 3 has **not** been re-run live with the check yet.
+
+## Test 3 re-run with the subject check (live, 2026-12-08) — paused by quota
+
+- Production `0dda9bebdf6a47758d3bf208cf43f2f7`, job `77af32be…`, same prompt, new seeds.
+- Shot 1 try 1: motion check `generative_motion` (0.067 outside two layers) but **rejected by the subject check**
+  (person in 0 of 22 frames); try 2 (prompt adds "the person is clearly visible in full body…"): rejected by the
+  motion check as `camera_only`.
+- **Viewed both tries:** no runner in either — riverbank, water and splashes only (a red speck at the edge in try 1).
+  Both rejections were **correct**; without the subject check try 1 would have been accepted as before.
+- Try 3 was refused by Hugging Face ("free ZeroGPU quota… 120 s requested"): the job **paused itself** and resumes
+  automatically about 2026-12-09 00:07 (it will spend tomorrow's quota on try 3 and shot 2; cancel it on the
+  Realistic AI Video page to keep the quota). If try 3 fails too, the shot goes to owner review.
+- Finding: LTX-Video "ltx-fast" text-to-video turns this prompt into a splash scene three times out of three
+  (earlier run included). Next attempt idea: a shorter prompt without "splashing through water", or image-to-video
+  from a picture that already shows the runner.
 
 ## Automated tests (`tests/test_realvideo.py`, 16 tests)
 

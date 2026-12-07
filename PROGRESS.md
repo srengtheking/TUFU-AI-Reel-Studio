@@ -555,7 +555,9 @@ Not verified / limitations:
 - Subject check added (`subjectqc.py`, `VIDEO_SUBJECT_CHECK`): full-body action shots of a person are rejected when
   no person is found in any sampled frame; repair prompt asks for the person in full body. Offline on the live clips:
   Test 1 passes, both accepted Test 3 clips rejected. tests/test_realvideo.py 20 passed; movie/assembly/hardware 20
-  passed; ruff clean; frontend built; Docker rebuilt (setting active in the worker). Test 3 not re-run live yet.
+  passed; ruff clean; frontend built; Docker rebuilt (setting active in the worker).
+- Test 3 live re-run: try 1 `generative_motion` rejected by the subject check (0/22), try 2 `camera_only`; both viewed,
+  no runner → rejections correct. Free quota used up → job paused, resumes ~2026-12-09 00:07 automatically.
 - Not verified / blocked: lip sync (no model), two-character and Khmer realistic movies live (free quota),
   any local model (**no NVIDIA GPU, no ComfyUI**: the hardware blocker).
 
