@@ -356,6 +356,22 @@ def test_reschedule_cover_accounts_and_expiry(settings, bot, video_job):
     assert st["status"] == approvals.WAITING and approvals.approve(settings, aid, "web")["status"] in (approvals.APPROVED, approvals.SCHEDULED)
 
 
+def test_accounts_added_later_get_video_title_and_untitled_youtube_is_refused(settings, bot, video_job):
+    from app import approvals
+    from app.publish import service
+
+    yt = _account(settings)
+    req = approvals.open_request(settings, video_job, "reel.mp4", [], source="test")  # a video sent with no accounts
+    st = approvals.set_accounts(settings, req["id"], "telegram:1", [yt["id"]])
+    post = service.get(settings, next(t for t in st["targets"] if t["approval"] == "pending")["post_id"])
+    assert post["title"] == "Angkor sunrise" and post["privacy"] == "private"  # not empty, not public
+    service._update(settings, post["id"], title="")
+    st = approvals.refresh(settings, req["id"], "web", "title removed")
+    with pytest.raises(approvals.ApprovalError, match="no title"):
+        approvals.approve(settings, req["id"], "web", meta_rev=st["meta_rev"])
+    assert service.get(settings, post["id"])["status"] == "awaiting_approval"
+
+
 def test_regenerate_makes_new_revision_needing_new_approval(settings, bot, video_job, vertical):  # noqa: F811
     import shutil
 
@@ -383,6 +399,7 @@ def test_regenerate_makes_new_revision_needing_new_approval(settings, bot, video
     assert new["revision"]["parent_id"] == st["revision_id"]
     assert all(t["approval"] == "pending" for t in new["targets"])  # the old approval does not carry over
     assert approvals.get(settings, aid)["superseded_by"] == new["id"]
+    assert approvals.get(settings, aid)["status"] == approvals.REJECTED  # replaced version is closed, not "regenerating"
 
 
 # ------------------------------------------------------------------ outbox, runner, commands

@@ -1039,13 +1039,19 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
   healthy, telegram state `disabled` (no token), `/api/approvals` ok, 112 existing jobs kept, DB user_version 18.
 - Live (real Telegram, 2026-12-07): connection, refusal of a stranger/group, pairing, test notification, Khmer video +
   approval card (no accounts attached), /help /dashboard /agent. Fixed: bare code / deep link pairing + hint
-  (19 Telegram tests pass, image rebuilt, bot connected).
-- Not verified: card buttons live, real publishing after approval, live restart with an open request.
+  (19 Telegram tests pass, image rebuilt, bot connected). After the button fixes: full suite 415 passed, 2 deselected.
+- Live card buttons (Details, Improve, Accounts, Reject + note, Regenerate) passed after 2 fixes: posts for accounts
+  added later now get the video's title/text, untitled YouTube posts cannot be approved; a replaced request is closed
+  as REJECTED. Original Angkor reel confirmed to have no audio stream (user's "no sound" rejection); regenerated
+  version has audio and waits as request aa1eadb9 (YouTube private, not approved).
+- Not verified: Title edit live, Approve -> real upload, live restart with an open request.
   Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
 
 ## Next action
-F. Telegram: live-test the card buttons on request eaa96729 (Details, Title edit + old button refused, Reject with
-   reason), Khmer rendering on the phone, the 22:00 report and a restart with an open request.
+F. Telegram: on request aa1eadb9 live-test Title edit (old button refused) and, only if the owner wants a private
+   YouTube upload, Approve; then the 22:00 report and a restart with an open request.
+G. Approval card: warn when a video has no audio stream (job 096f722c was made with voice "none" and no music, so
+   it was silent by its settings, not a render bug).
 E. AI Master Agent: Khmer guide section; translate payout texts; Image to Reel in the nav.
 Creator Business Platform spec — remaining, in order:
 A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.

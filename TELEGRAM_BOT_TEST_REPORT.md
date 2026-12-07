@@ -6,14 +6,15 @@ Date: 2026-12-07. Machine: Windows 11, Docker Desktop, CPU only.
 
 | Area | Result |
 |---|---|
-| Automated tests with a simulated Telegram (`tests/test_telegram.py`, 19 tests) | **Pass** |
+| Automated tests with a simulated Telegram (`tests/test_telegram.py`, 20 tests) | **Pass** |
 | Existing tests touched by the change (`test_master.py`, `test_publish.py`) | **Pass** |
 | Full suite (2 network-dependent stock tests deselected, as in earlier sessions) | **413 passed**, 2 deselected (452 s) |
 | `ruff check app tests` | **Pass** |
 | Frontend build (`npm.cmd run build`) | **Pass** |
 | Settings → Telegram Bot page in the browser (native dev server, port 8091, scratch data) | **Pass** (manual check) |
 | Real Telegram: connection, pairing, test notification, video + approval card, commands | **Pass** (live, 2026-12-07) |
-| Real Telegram: approval-card buttons (Details, Title edit, Reject), 409 conflict, rate limits | **Not yet tested live** |
+| Real Telegram: card buttons Details, Improve, Accounts, Reject + reason + note, Regenerate (male voice) | **Pass** (live) after 2 fixes |
+| Real Telegram: Title edit + old button refused, Approve → real upload, 409 conflict, rate limits | **Not yet tested live** |
 | Real platform publishing after a Telegram approval | **Not tested** (no authorized publishing during tests) |
 | Docker `telegram` service | **Healthy**, state `disabled` (no token) |
 
@@ -82,10 +83,28 @@ the "private bot" reply is rate-limited to once per hour, so the bot looked sile
 `/start@bot CODE` pairs, unpaired private chats get a hint while a code is pending (every 15 s at most), and the page
 shows a `https://t.me/<bot>?start=CODE` link that pairs with one tap. Test `test_pairing_with_bare_code_and_hint`.
 
+### Card buttons (live, same day)
+
+The owner pressed, on request `eaa96729…`: **Improve with AI** (refused: no account yet), **Accounts** → YouTube →
+save (post created, `awaiting_approval`, privacy `private`, old approvals invalidated: decision `edit:accounts`),
+**Details**, **Reject** → reason *other* + note "no sound", **Regenerate** → male voice. Results in `tg_updates`:
+`action:details`, `action:reject_menu`, `action:reason`, `input:reason_note`, `action:regen_menu`, `action:regen`.
+The rejection was correct: `ffprobe` shows the original reel has **no audio stream** (it was made with voice "none" and no music); the regenerated reel
+`9fede49b…` has AAC audio (mean -25.7 dB) and arrived as a new request `aa1eadb9…` (new revision, parent
+`eaa96729…`, YouTube target `pending`, privacy `private`). Nothing was approved or uploaded.
+
+Bugs found and fixed:
+1. Choosing accounts on a video that had none created a post with an **empty title, description and hashtags**.
+   Now the first post takes the title/description/hashtags from the video's `metadata.json` (or the job title), and
+   approving a YouTube post without a title is refused. Test
+   `test_accounts_added_later_get_video_title_and_untitled_youtube_is_refused`.
+2. After a successful regeneration the old request stayed `REGENERATING` forever; it is now closed as `REJECTED`
+   (with `superseded_by`). The live record was corrected the same way.
+
 ## Not verified (needs you)
 
-1. **Approval-card buttons live**: Details, Title edit (old buttons must then be refused), Reject with a reason,
-   a plain-language edit with Yes/No, Khmer rendering on the phone, the 22:00 daily report.
+1. **Title edit live** (the old card's buttons must then be refused), a plain-language edit with Yes/No, **Approve**
+   (this uploads a private video to the connected YouTube channel), Khmer rendering on the phone, the 22:00 report.
 2. **Real publishing** after an approval (YouTube private / Facebook draft / TikTok inbox) on your own accounts.
 3. **Restart recovery in a live run** (stop the `telegram` container while a request is open, start it again).
 

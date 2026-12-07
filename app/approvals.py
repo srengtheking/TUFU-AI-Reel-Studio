@@ -278,6 +278,10 @@ def approve(settings: Settings, aid: str, actor: str, *, platform: str | None = 
         service._rights_gate(settings, req["video_job_id"], req["video_file"])
     except PublishError as e:
         raise ApprovalError(str(e)) from e
+    for t in todo:
+        p = service.get(settings, t["publish_job_id"]) or {}
+        if p.get("platform") == "youtube" and not (p.get("title") or "").strip():
+            raise ApprovalError("This YouTube post has no title yet. Set a title first.")
     cur = {t["id"]: fingerprint(settings, service.get(settings, t["publish_job_id"]) or {}, rev.get("content_hash")) for t in todo
            if service.get(settings, t["publish_job_id"])}
     now = time.time()
@@ -540,6 +544,30 @@ def set_cover(settings: Settings, aid: str, actor: str, cover_name: str) -> dict
     return _after_change(settings, aid, actor, "cover", {"cover": cover_name})
 
 
+def _video_meta_defaults(settings: Settings, video_job_id: str) -> dict:
+    """Title / description / hashtags for the first post of a video: from its metadata.json, else the job title."""
+    from .repository import JobRepo
+
+    job = JobRepo(settings).get(video_job_id) or {}
+    meta: dict = {}
+    for d in (settings.jobs_dir / video_job_id / "out", settings.jobs_dir / video_job_id):
+        f = d / "metadata.json"
+        if f.is_file():
+            try:
+                meta = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                meta = {}
+            break
+    title = str(meta.get("title") or job.get("title") or "").strip()
+    if len(title) > 100:
+        title = title[:99].rstrip() + "…"
+    tags = meta.get("hashtags") or ""
+    if isinstance(tags, list):
+        tags = " ".join(str(x) for x in tags)
+    desc = meta.get("description") or ""
+    return {"title": title, "description": str(desc)[:5000] if isinstance(desc, str) else "", "hashtags": str(tags)[:500]}
+
+
 def set_accounts(settings: Settings, aid: str, actor: str, account_ids: list[str]) -> dict:
     """Publish to exactly these accounts: removed ones are cancelled, new ones get a post that waits for approval."""
     from .publish import PublishError, accounts, service
@@ -548,7 +576,7 @@ def set_accounts(settings: Settings, aid: str, actor: str, account_ids: list[str
     if not account_ids:
         raise ApprovalError("Choose at least one account (or cancel publishing)")
     cur = _posts(settings, aid)
-    base = cur[0] if cur else None
+    base = cur[0] if cur else _video_meta_defaults(settings, req["video_job_id"])
     have = {p["account_id"]: p for p in cur}
     for acc_id in account_ids:
         a = accounts.get(settings, acc_id)
@@ -705,8 +733,9 @@ def _finish_regen(settings: Settings, req: dict) -> None:
     rev = get_or_create_revision(settings, job["id"], file, parent_id=old_rev, reason=req["data"].get("regen_how", ""))
     new = open_request(settings, job["id"], file, ids, source="regenerate", plan_item_id=req["plan_item_id"], parent_id=req["id"])
     with session(settings) as c:
-        c.execute("UPDATE approval_requests SET superseded_by=?, data=?, updated_at=? WHERE id=?",
-                  (new["id"], json.dumps(req["data"] | {"done": True}), time.time(), req["id"]))
+        # the old version is finished: replaced by the new revision (never approvable again)
+        c.execute("UPDATE approval_requests SET status=?, superseded_by=?, data=?, updated_at=? WHERE id=?",
+                  (REJECTED, new["id"], json.dumps(req["data"] | {"done": True}), time.time(), req["id"]))
     if not ids:  # no account to post to: still show the new version for review
         _announce(settings, new["id"])
     log.info("regenerated %s -> request %s (revision %s)", req["id"], new["id"], rev["id"])
