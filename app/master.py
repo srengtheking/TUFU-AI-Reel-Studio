@@ -606,6 +606,10 @@ def _review(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     job = _job_of(settings, run, t)
     released = bool(json.loads(_task_row(settings, t["id"]).get("output") or "{}").get("released"))
     hold = [] if released else agent.gate(settings, job)
+    fc = _task_output(settings, run["id"], t["key"].split(":")[0] + ":factcheck")
+    if not released and fc.get("support") == 0:
+        n = sum((fc.get("counts") or {}).values())
+        hold.append(f"Fact check found no Wikipedia evidence for any of its {n} statements; check the script before posting")
     tech = {}
     try:
         r = review.review(settings, job["id"], "reel.mp4", use_ai=False)

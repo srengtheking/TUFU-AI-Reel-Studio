@@ -1020,12 +1020,12 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Evidence: ruff clean; frontend build ok; full suite 393 passed, 2 deselected (417 s); Docker rebuilt, health ok;
   live Docker scratch run with Ollama produced a 31.4 s 1080x1920 reel through every agent step (details in
   TEST_REPORT.md). Real instance: agent left off.
-- Open: fact check found 0/6 claims when the plan had no Wikipedia source (consider holding such videos);
-  USER_GUIDE_KM.md not yet updated for the agent; payout platform text is English-only in the Khmer UI;
+- Videos whose fact check finds no evidence for any statement are now held (user decision, 2026-12-07).
+- Open:  USER_GUIDE_KM.md not yet updated for the agent; payout platform text is English-only in the Khmer UI;
   Image to Reel not in the new nav; Facebook/TikTok still not live-tested.
 
 ## Next action
-E. AI Master Agent: decide whether a video with no fact-check evidence should be held; Khmer guide section; translate payout texts.
+E. AI Master Agent: Khmer guide section; translate payout texts; Image to Reel in the nav.
 Creator Business Platform spec — remaining, in order:
 A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.
 B. Done 2026-12-07 (content agent pause/resume/emergency stop, quality + rights gate, held/release).

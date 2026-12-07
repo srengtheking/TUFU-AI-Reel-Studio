@@ -125,6 +125,29 @@ def test_held_video_release(client, settings, wired, monkeypatch):
     assert client.post(f"/api/master/tasks/{st['held'][0]['id']}/release").status_code == 400
 
 
+def test_no_fact_evidence_holds_video(client, settings, wired, monkeypatch):
+    from app.assistant import research
+    from app.publish import service
+
+    monkeypatch.setattr(research, "verify", lambda s, text, lang="en": {"data": {"claims": [{"status": "not_found"}] * 6}})
+    _drain(settings)
+    st = client.get("/api/master").json()
+    assert len(st["held"]) == 1 and service.list_jobs(settings) == []
+    assert "no Wikipedia evidence for any of its 6" in st["held"][0]["error"] + st["held"][0].get("output", "")
+    assert client.post(f"/api/master/tasks/{st['held'][0]['id']}/release").status_code == 200
+    _drain(settings)
+    assert [p["status"] for p in service.list_jobs(settings)] == ["awaiting_approval"]
+
+
+def test_no_checkable_claims_is_not_held(settings, wired, monkeypatch):
+    from app.assistant import research
+    from app.publish import service
+
+    monkeypatch.setattr(research, "verify", lambda s, text, lang="en": {"data": {"claims": []}})
+    _drain(settings)
+    assert [p["status"] for p in service.list_jobs(settings)] == ["awaiting_approval"]
+
+
 def test_autonomous_only_with_env_permission(settings, wired, monkeypatch):
     from app import master
     from app.publish import service

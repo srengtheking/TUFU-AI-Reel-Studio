@@ -42,6 +42,8 @@ consent and deleting anything are never done by the agent.
   you rewrote it and pressed **Make reel**.
 - **Held videos:** the quality gate (filler script, too little narration, technical failures such as missing audio)
   and the rights check (imported footage not confirmed, non-commercial or no-derivatives licences) hold a video.
+  A video is also held when the fact check found Wikipedia evidence for **none** of its statements (a script with
+  no checkable statements, or a fact check that could not run, is not held).
   **Release** continues with titles and posts; posts still follow your approval rules.
 - Strategy uses only official metrics of your published posts. Until a category has at least 3 measured posts it
   keeps your order. Nothing is "viral" or guaranteed.
