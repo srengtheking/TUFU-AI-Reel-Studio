@@ -67,12 +67,12 @@ class TTSResult:
 
 
 async def _edge(
-    text: str, voice: str, rate: int, path: Path
+    text: str, voice: str, rate: int, path: Path, pitch: int = 0
 ) -> list[tuple[float, float, str]]:
     import edge_tts
 
     comm = edge_tts.Communicate(
-        text, voice, rate=f"{rate:+d}%", boundary="WordBoundary"
+        text, voice, rate=f"{rate:+d}%", pitch=f"{pitch:+d}Hz", boundary="WordBoundary"
     )
     sentences: list[tuple[float, float, str]] = []
     with path.open("wb") as f:
@@ -88,8 +88,9 @@ async def _edge(
 
 
 def synthesize(
-    settings: Settings, text: str, lang: str, voice: str, rate: int, path: Path
+    settings: Settings, text: str, lang: str, voice: str, rate: int, path: Path, pitch: int = 0
 ) -> TTSResult:
+    """Edge TTS. ``pitch`` in Hz (-40..+40) lets characters that share one of the two Khmer voices sound different."""
     if not settings.edge_tts_enabled:
         raise ProviderError(
             "Online Edge TTS is disabled (EDGE_TTS_ENABLED=false). Choose 'No voice' or upload narration audio."
@@ -98,7 +99,7 @@ def synthesize(
     sentences: list[tuple[float, float, str]] = []
     for attempt in range(1, TTS_ATTEMPTS + 1):
         try:
-            sentences = asyncio.run(_edge(text, voice, rate, path))
+            sentences = asyncio.run(_edge(text, voice, rate, path, max(-40, min(40, int(pitch)))))
             if path.exists() and path.stat().st_size >= 500:
                 break
         except ImportError as e:
@@ -139,12 +140,12 @@ def synthesize(
     return TTSResult(path, duration, sentences, words)
 
 
-def preview(settings: Settings, text: str, lang: str, voice: str, rate: int) -> Path:
+def preview(settings: Settings, text: str, lang: str, voice: str, rate: int, pitch: int = 0) -> Path:
     voice = valid_voice(voice, lang)
-    key = hashlib.sha256(f"{voice}|{rate}|{text}".encode()).hexdigest()[:32]
+    key = hashlib.sha256(f"{voice}|{rate}|{pitch}|{text}".encode()).hexdigest()[:32]
     out = settings.cache_dir / f"tts-{key}.mp3"
     if not out.exists():
         tmp = out.with_suffix(".part")
-        synthesize(settings, text, lang, voice, rate, tmp)
+        synthesize(settings, text, lang, voice, rate, tmp, pitch)
         tmp.replace(out)
     return out

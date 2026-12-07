@@ -45,6 +45,12 @@ def media_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture()
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("NVENC_ENABLED", "false")  # tests encode with libx264; NVENC logic is tested with fakes
+    monkeypatch.setenv("HARDWARE_PROFILE", "AUTO")
+    monkeypatch.setenv("MIN_FREE_DISK_GB", "0")  # the free-space guard is tested explicitly
+    from app.providers import llm
+
+    monkeypatch.setattr(llm, "_gemini_failed_at", 0.0)  # no Gemini cooldown carried over from another test
     monkeypatch.setenv("WORKER_MODE", os.getenv("TEST_WORKER_MODE", "off"))
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # unreachable unless a test overrides
     monkeypatch.setenv("WHISPER_MODEL", "")  # transcription off: tests never download models

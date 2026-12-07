@@ -1,0 +1,721 @@
+import {
+  FiArrowLeft,
+  FiBookOpen,
+  FiEdit3,
+  FiFilm,
+  FiPlus,
+  FiSave,
+} from "react-icons/fi";
+import { useCallback, useEffect, useState } from "react";
+import { api, fmtDate } from "../api.js";
+import { useI18n } from "../i18n.jsx";
+import {
+  Empty,
+  ErrorBox,
+  Field,
+  Progress,
+  Select,
+  Spinner,
+  Toggle,
+  useToast,
+} from "../components/ui.jsx";
+
+const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
+const human = (s) => String(s || "").replace(/_/g, " ");
+
+/** AI Movie Studio → Movie projects: list + create, or one project's screenplay (route #/movies/<id>). */
+export default function MovieStudio({ id }) {
+  return id ? <Project id={id} /> : <Projects />;
+}
+
+function Projects() {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [opts, setOpts] = useState(null);
+  const [list, setList] = useState(null);
+  const [error, setError] = useState(null);
+  const [f, setF] = useState({
+    title: "",
+    idea: "",
+    genre: "fantasy",
+    style: "2d_animation",
+    lang: "km",
+    audience: "families",
+    minutes: 3,
+    narration: true,
+    dialogue: true,
+  });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
+  const load = useCallback(
+    () => api("/api/movie-projects").then(setList).catch(setError),
+    [],
+  );
+  useEffect(() => {
+    api("/api/movie-studio/options").then(setOpts).catch(setError);
+    load();
+  }, [load]);
+  const plan = opts?.plan?.[String(f.minutes)];
+
+  async function create(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const p = await api("/api/movie-projects", {
+        method: "POST",
+        json: { ...f, minutes: Number(f.minutes) },
+      });
+      location.hash = `#/movies/${p.id}`;
+    } catch (err) {
+      toast(String(err.message || err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <h1>
+          <FiFilm className="inline-icon" aria-hidden="true" />{" "}
+          {t("nav_movie_projects")}
+        </h1>
+        <p className="muted">{t("ms_intro")}</p>
+      </header>
+      <ErrorBox error={error} />
+      <form className="card" onSubmit={create}>
+        <h2>
+          <FiPlus aria-hidden="true" /> {t("ms_new")}
+        </h2>
+        <Field label={t("ms_idea")}>
+          <textarea
+            rows={3}
+            required
+            minLength={5}
+            maxLength={4000}
+            value={f.idea}
+            placeholder={t("ms_idea_ph")}
+            onChange={(e) => set("idea")(e.target.value)}
+          />
+        </Field>
+        <div className="grid-3">
+          <Field label={t("ms_title")}>
+            <input
+              value={f.title}
+              maxLength={200}
+              onChange={(e) => set("title")(e.target.value)}
+            />
+          </Field>
+          <Field label={t("ms_lang")}>
+            <Select
+              value={f.lang}
+              onChange={set("lang")}
+              options={(opts?.languages || []).map((l) => ({
+                value: l.code,
+                label: `${l.native} (${l.name})`,
+              }))}
+            />
+          </Field>
+          <Field label={t("ms_genre")}>
+            <Select
+              value={f.genre}
+              onChange={set("genre")}
+              options={(opts?.genres || []).map((g) => ({
+                value: g,
+                label: human(g),
+              }))}
+            />
+          </Field>
+          <Field label={t("ms_style")}>
+            <Select
+              value={f.style}
+              onChange={set("style")}
+              options={(opts?.styles || []).map((g) => ({
+                value: g,
+                label: human(g),
+              }))}
+            />
+          </Field>
+          <Field label={t("ms_audience")}>
+            <input
+              value={f.audience}
+              maxLength={200}
+              onChange={(e) => set("audience")(e.target.value)}
+            />
+          </Field>
+          <Field
+            label={t("ms_minutes")}
+            hint={
+              plan
+                ? fill(t("ms_plan"), {
+                    scenes: plan.scenes,
+                    chapters: plan.chapters,
+                    sec: Math.round(plan.scene_seconds),
+                  })
+                : ""
+            }
+          >
+            <Select
+              value={String(f.minutes)}
+              onChange={(v) => set("minutes")(Number(v))}
+              options={(opts?.durations || [3]).map((m) => ({
+                value: String(m),
+                label: `${m}`,
+              }))}
+            />
+          </Field>
+        </div>
+        {f.minutes > 10 && <p className="muted">{t("ms_long_note")}</p>}
+        <div className="row">
+          <Toggle
+            checked={f.narration}
+            onChange={set("narration")}
+            label={t("ms_narration")}
+          />
+          <Toggle
+            checked={f.dialogue}
+            onChange={set("dialogue")}
+            label={t("ms_dialogue")}
+          />
+        </div>
+        <button
+          className="btn primary"
+          disabled={busy || f.idea.trim().length < 5}
+        >
+          {t("ms_create")}
+        </button>
+      </form>
+      <section className="card">
+        <h2>{t("ms_projects")}</h2>
+        {!list ? (
+          <Spinner />
+        ) : !list.length ? (
+          <Empty>{t("ms_none")}</Empty>
+        ) : (
+          <table className="table">
+            <tbody>
+              {list.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <a href={`#/movies/${p.id}`} lang={p.lang}>
+                      {p.title || p.idea.slice(0, 60)}
+                    </a>
+                  </td>
+                  <td>
+                    {human(p.genre)} · {p.minutes} min · {p.lang}
+                  </td>
+                  <td>
+                    <span className="badge">{t(`ms_status_${p.status}`)}</span>
+                  </td>
+                  <td>
+                    <small className="muted">{fmtDate(p.updated_at)}</small>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Project({ id }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [p, setP] = useState(null);
+  const [mem, setMem] = useState(null);
+  const [job, setJob] = useState(null);
+  const [error, setError] = useState(null);
+  const load = useCallback(async () => {
+    try {
+      const d = await api(`/api/movie-projects/${id}`);
+      setP(d);
+      setMem((await api(`/api/movie-projects/${id}/memory`)).memory);
+      const jid = d.versions?.find((v) => v.status === "generating")?.job_id;
+      setJob(jid ? await api(`/api/jobs/${jid}`) : null);
+      setError(null);
+    } catch (e) {
+      setError(e);
+    }
+  }, [id]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!job) return undefined;
+    const x = setInterval(load, 5000);
+    return () => clearInterval(x);
+  }, [job, load]);
+
+  async function write() {
+    try {
+      await api(`/api/movie-projects/${id}/screenplay`, { method: "POST" });
+      await load();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  async function resume(v, what = "resume") {
+    try {
+      await api(`/api/movie-projects/${id}/screenplays/${v}/${what}`, {
+        method: "POST",
+      });
+      await load();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  const failed = p?.versions?.find(
+    (v) =>
+      v.status === "failed" &&
+      v.version === Math.max(...p.versions.map((x) => x.version)),
+  );
+
+  if (!p)
+    return (
+      <div className="page">
+        {error ? <ErrorBox error={error} /> : <Spinner />}
+      </div>
+    );
+  const sp = p.screenplay;
+  const ready = sp && sp.status === "ready";
+  const d = sp?.data || {};
+  return (
+    <div className="page">
+      <header className="page-head">
+        <a href="#/movies">
+          <FiArrowLeft aria-hidden="true" /> {t("ms_back")}
+        </a>
+        <h1 lang={p.lang}>{p.title || p.idea.slice(0, 80)}</h1>
+        <p className="muted">
+          {human(p.genre)} · {human(p.style)} · {p.minutes} min · {p.lang} ·{" "}
+          <span className="badge">{t(`ms_status_${p.status}`)}</span>
+        </p>
+      </header>
+      <ErrorBox error={error} />
+      <section className="card">
+        <p lang="en">{p.idea}</p>
+        {job ? (
+          <Progress
+            value={job.progress}
+            label={`${t("ms_writing")} ${job.message || ""}`}
+          />
+        ) : (
+          <div className="row">
+            <button className="btn primary" onClick={write}>
+              <FiBookOpen aria-hidden="true" />{" "}
+              {sp ? t("ms_rewrite") : t("ms_write")}
+            </button>
+            {failed && (
+              <button className="btn" onClick={() => resume(failed.version)}>
+                {fill(t("ms_resume"), { v: failed.version })}
+              </button>
+            )}
+            {ready && p.lang !== "en" && (
+              <button className="btn" onClick={() => resume(sp.version, "retranslate")}>
+                {t("ms_retranslate")}
+              </button>
+            )}
+          </div>
+        )}
+        {p.versions?.length > 0 && (
+          <p className="muted">
+            {t("ms_version")}:{" "}
+            {p.versions.map((v) => `v${v.version} (${v.status})`).join(", ")}
+          </p>
+        )}
+      </section>
+      {ready && (
+        <>
+          <section className="card">
+            <h2>{d.title}</h2>
+            <p className="muted">
+              {t("ms_version")} {sp.version} · {t("ms_source")}:{" "}
+              {sp.source === "template" ? t("ms_template") : sp.source}
+              {d.generation_seconds
+                ? ` · ${fill(t("ms_time"), { s: Math.round(d.generation_seconds) })}`
+                : ""}
+            </p>
+            {d.logline && (
+              <p>
+                <b>{t("ms_logline")}:</b> {d.logline}
+              </p>
+            )}
+            {d.synopsis && (
+              <p>
+                <b>{t("ms_synopsis")}:</b> {d.synopsis}
+              </p>
+            )}
+            {d.ending && (
+              <p>
+                <b>{t("ms_ending")}:</b> {d.ending}
+              </p>
+            )}
+            {sp.notes?.length > 0 && (
+              <>
+                <h3>{t("ms_notes")}</h3>
+                <ul>
+                  {sp.notes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+          <Continuity issues={d.continuity || []} />
+          <Memory mem={mem} />
+          <Cast pid={id} />
+          <section className="card">
+            <h2>
+              {t("ms_scenes")} ({sp.scenes.length})
+            </h2>
+            {sp.scenes.map((sc) => (
+              <Scene
+                key={sc.seq}
+                pid={id}
+                version={sp.version}
+                sc={sc}
+                lang={p.lang}
+                onSaved={load}
+              />
+            ))}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Continuity({ issues }) {
+  const { t } = useI18n();
+  return (
+    <section className="card">
+      <h2>{t("ms_continuity")}</h2>
+      {!issues.length ? (
+        <p>{t("ms_continuity_ok")}</p>
+      ) : (
+        <ul>
+          {issues.map((i, k) => (
+            <li key={k}>
+              <span className={`badge ${i.severity !== "info" ? "warn" : ""}`}>
+                {i.severity}
+              </span>{" "}
+              {i.scene ? `${fill(t("ms_scene"), { n: i.scene })}: ` : ""}
+              {i.detail}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Cast({ pid }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [d, setD] = useState(null);
+  const [job, setJob] = useState(null);
+  const [stamp, setStamp] = useState(0);
+  const load = useCallback(
+    () =>
+      api(`/api/movie-projects/${pid}/characters`)
+        .then(setD)
+        .catch((e) => toast(String(e.message || e))),
+    [pid, toast],
+  );
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!job) return undefined;
+    const x = setInterval(async () => {
+      const j = await api(`/api/jobs/${job.id}`);
+      setJob(j);
+      if (!["queued", "running"].includes(j.status)) {
+        setJob(null);
+        setStamp(Date.now());
+        load();
+      }
+    }, 4000);
+    return () => clearInterval(x);
+  }, [job, load]);
+  if (!d) return null;
+
+  async function refs(ids, newSeed = false) {
+    try {
+      setJob(
+        await api(`/api/movie-projects/${pid}/characters/references`, {
+          method: "POST",
+          json: { ids, new_seed: newSeed },
+        }),
+      );
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  async function saveVoice(c, voice) {
+    try {
+      await api(`/api/movie-characters/${c.id}`, {
+        method: "PUT",
+        json: { voice: { ...c.voice, ...voice } },
+      });
+      load();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  async function play(c) {
+    try {
+      const r = await fetch(`/api/movie-characters/${c.id}/voice-preview`, {
+        method: "POST",
+      });
+      if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+      new Audio(URL.createObjectURL(await r.blob())).play();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  return (
+    <section className="card">
+      <h2>{t("ms_cast")}</h2>
+      <p className="muted">{t("ms_cast_note")}</p>
+      <p className="muted">{t("ms_ref_review")}</p>
+      {job ? (
+        <Progress value={job.progress} label={job.message || t("ms_refs")} />
+      ) : (
+        <button
+          className="btn"
+          onClick={() =>
+            refs(
+              d.characters
+                .filter((c) => c.in_screenplay && c.kind === "character")
+                .map((c) => c.id),
+            )
+          }
+        >
+          {t("ms_refs")}
+        </button>
+      )}
+      <div className="grid-3">
+        {d.characters.map((c) => (
+          <div key={c.id} className="card">
+            {c.reference?.image && (
+              <img
+                src={`/api/movie-characters/${c.id}/reference?t=${stamp}`}
+                alt={c.name}
+                style={{ width: "100%", borderRadius: 8 }}
+              />
+            )}
+            <h3 lang="km">
+              {c.name}{" "}
+              {c.edited && <span className="badge">{t("ms_edited")}</span>}
+            </h3>
+            {!c.in_screenplay && <p className="muted">{t("ms_not_in_version")}</p>}
+            {c.reference?.source && (
+              <p className="muted">{c.reference.source}</p>
+            )}
+            {c.data.look && <p>{c.data.look}</p>}
+            <p className="muted">
+              {c.data.role}
+              {c.data.voice_type ? ` · ${human(c.data.voice_type)}` : ""}
+            </p>
+            <Field label={t("ms_voice")}>
+              <Select
+                value={c.voice.voice_id || ""}
+                onChange={(v) => saveVoice(c, { voice_id: v })}
+                options={d.voices.map((v) => ({ value: v.id, label: v.label }))}
+              />
+            </Field>
+            <div className="row">
+              <Field label={t("ms_pitch")}>
+                <input
+                  type="number"
+                  min={-40}
+                  max={40}
+                  defaultValue={c.voice.pitch || 0}
+                  onBlur={(e) =>
+                    saveVoice(c, { pitch: Number(e.target.value) })
+                  }
+                />
+              </Field>
+              <Field label={t("ms_rate")}>
+                <input
+                  type="number"
+                  min={-50}
+                  max={50}
+                  defaultValue={c.voice.rate || 0}
+                  onBlur={(e) => saveVoice(c, { rate: Number(e.target.value) })}
+                />
+              </Field>
+            </div>
+            <button className="btn" onClick={() => play(c)}>
+              {t("ms_preview")}
+            </button>
+            {c.kind === "character" && !job && (
+              <button className="btn" onClick={() => refs([c.id], Boolean(c.reference?.image))}>
+                {t("ms_ref_one")}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Memory({ mem }) {
+  const { t } = useI18n();
+  if (!mem) return null;
+  const open = (mem.conflict || []).filter((c) => !c.resolved);
+  return (
+    <section className="card">
+      <h2>{t("ms_memory")}</h2>
+      <h3>{t("ms_characters")}</h3>
+      <ul>
+        {(mem.character || []).map((c) => (
+          <li key={c.key}>
+            <b>{c.name}</b> — {c.role}
+            {c.age ? `, ${c.age}` : ""}. {c.look}{" "}
+            <span className="muted">
+              {c.personality}
+              {c.voice ? ` · voice: ${c.voice}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {(mem.location || []).length > 0 && (
+        <p>
+          <b>{t("ms_places")}:</b> {mem.location.map((l) => l.name).join(", ")}
+        </p>
+      )}
+      {open.length > 0 && (
+        <p>
+          <b>{t("ms_conflicts")}:</b> {open.map((c) => c.text).join(" · ")}
+        </p>
+      )}
+      <p className="muted">
+        {t("ms_events")}: {(mem.event || []).length}
+      </p>
+    </section>
+  );
+}
+
+function Scene({ pid, version, sc, lang, onSaved }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [edit, setEdit] = useState(false);
+  const [narr, setNarr] = useState(sc.narration || "");
+  const [dia, setDia] = useState(
+    (sc.dialogue || []).map((x) => `${x.character}: ${x.line}`).join("\n"),
+  );
+  async function save() {
+    const dialogue = dia
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => {
+        const i = l.indexOf(":");
+        return i > 0
+          ? { character: l.slice(0, i).trim(), line: l.slice(i + 1).trim() }
+          : { character: "", line: l };
+      });
+    try {
+      await api(
+        `/api/movie-projects/${pid}/screenplays/${version}/scenes/${sc.seq}`,
+        { method: "PUT", json: { narration: narr, dialogue } },
+      );
+      setEdit(false);
+      onSaved();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  return (
+    <article
+      className="scene-card"
+      style={{
+        borderTop: "1px solid var(--border, #ddd)",
+        padding: "0.75rem 0",
+      }}
+    >
+      <h3>
+        {fill(t("ms_scene"), { n: sc.seq })} ·{" "}
+        {fill(t("ms_act"), { n: sc.act })} ·{" "}
+        {fill(t("ms_chapter"), { n: sc.chapter })} — {sc.title}
+        {sc.edited && <span className="badge"> {t("ms_edited")}</span>}
+      </h3>
+      <p className="muted">
+        {[
+          sc.location,
+          (sc.characters || []).join(", "),
+          sc.shot,
+          sc.camera,
+          sc.mood,
+          sc.duration_s && `${sc.duration_s}s`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {!edit ? (
+        <>
+          {sc.narration && (
+            <p lang={lang}>
+              <b>{t("ms_narr")}:</b> {sc.narration}
+            </p>
+          )}
+          {sc.narration_en && (
+            <p className="muted" lang="en">
+              <small>
+                {t("ms_english")}: {sc.narration_en}
+              </small>
+            </p>
+          )}
+          {(sc.dialogue || []).map((x, i) => (
+            <p key={i} lang={lang}>
+              <b>{x.character}</b>
+              {x.emotion ? ` (${x.emotion})` : ""}: {x.line}
+              {x.line_en && (
+                <small className="muted" lang="en">
+                  {" "}
+                  — {x.line_en}
+                </small>
+              )}
+            </p>
+          ))}
+          <p className="muted">
+            <small>{sc.visual}</small>
+          </p>
+          <button className="btn" onClick={() => setEdit(true)}>
+            <FiEdit3 aria-hidden="true" /> {t("ms_edit")}
+          </button>
+        </>
+      ) : (
+        <>
+          <Field label={t("ms_narr")}>
+            <textarea
+              rows={3}
+              lang={lang}
+              value={narr}
+              onChange={(e) => setNarr(e.target.value)}
+            />
+          </Field>
+          <Field label={t("ms_dialogue")} hint={t("ms_dialogue_hint")}>
+            <textarea
+              rows={4}
+              lang={lang}
+              value={dia}
+              onChange={(e) => setDia(e.target.value)}
+            />
+          </Field>
+          <button className="btn primary" onClick={save}>
+            <FiSave aria-hidden="true" /> {t("ms_save")}
+          </button>{" "}
+          <button className="btn" onClick={() => setEdit(false)}>
+            {t("cancel")}
+          </button>
+        </>
+      )}
+    </article>
+  );
+}

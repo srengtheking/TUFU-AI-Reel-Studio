@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from .config import Settings, get_settings
 from .context import JobContext, TimedOut, WorkerShutdown
+from . import storage
 from .videogen import QuotaPaused
 from .db import migrate
 from .media.ffmpeg import Cancelled
@@ -71,6 +72,14 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
 
         asset, info = ensure_asset(ctx, ReelsRequest.model_validate(ctx.params))
         return [], {"asset": asset, "import": info}
+    if kind == "character_refs":
+        from .moviestudio.characters import run_references
+
+        return run_references(ctx)
+    if kind == "screenplay":
+        from .moviestudio.screenplay import run as run_screenplay
+
+        return run_screenplay(ctx)
     if kind == "movie":
         from .movie import run as run_movie
         from .schemas import MovieRequest
@@ -214,6 +223,8 @@ class Worker:
             "job %s (%s) started attempt %s", job["id"], job["kind"], job["attempts"]
         )
         try:
+            if job["kind"] in storage.HEAVY_KINDS:
+                storage.guard(self.s, job["kind"])  # low disk: pause and resume later instead of failing midway
             outputs, result = handle(ctx)
             self.repo.finish(job["id"], outputs, result)
             shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
@@ -231,7 +242,8 @@ class Worker:
             from .videogen.quota import fmt_time
 
             when = fmt_time(self.s, e.resume_at)
-            self.repo.pause(job["id"], e.resume_at, f"Paused: free AI quotas are used up; resumes automatically about {when}. {e}")
+            why = "low disk space" if getattr(e, "kind", "") == "disk" else "free AI quotas are used up"
+            self.repo.pause(job["id"], e.resume_at, f"Paused: {why}; resumes automatically about {when}. {e}")
             shutil.rmtree(ctx.work, ignore_errors=True)
             log.info("job %s paused until %s (free quotas used up)", job["id"], when)
         except (ProviderError, ValueError, ValidationError) as e:

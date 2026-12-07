@@ -4,8 +4,8 @@ Updated 2026-12-07. Status words: **Live** = tested with real services on this P
 by automated tests, not live-tested; **Partial** = some of the requested scope exists; **Missing** = not built;
 **Blocked** = needs something only the owner can provide.
 
-This is not a "ready" statement. The AI Movie Studio brief (2026-12-07) is mostly **Missing** and will be built in
-phases (order below).
+This is not a "ready" statement. The AI Movie Studio brief (2026-12-07) is partly built; the rest follows the phase
+order in IMPLEMENTATION_PLAN.md. NVIDIA work is prepared but **not tested** (the RTX 2050 PC has not arrived).
 
 ## Existing features
 
@@ -15,7 +15,7 @@ phases (order below).
 | Long Video to Reels (uploads, direct links) | Live | Khmer + English, 30-min source tested |
 | AI Video Translator (subtitles + dub) | Implemented | Thai removed; 8 targets via Edge TTS |
 | AI Social Media Assistant (titles, hashtags, review, chat) | Implemented / partly Live | |
-| AI Master Agent (daily research → plan → script → fact check → render → QC → metadata → approval) | Live (one agent video 2026-12-07) | topic planner produced garbled Khmer topics twice (open) |
+| AI Master Agent (daily research → plan → script → fact check → render → QC → metadata → approval) | Live (one agent video 2026-12-07) | garbled Khmer topics fixed: topics are written in English, translated, and must pass the Khmer script check (tested with fakes; not yet seen live) |
 | Telegram approval (pairing, cards, buttons, approve → publish) | Live | TELEGRAM_ONLY set on this install |
 | Production autopilot: QC, auto repair, supervisor, 7-day trial | QC + loudness repair Live; supervisor Live checks; trial Implemented (not run) | |
 | YouTube publishing + analytics | Live (private uploads) | public needs explicit approval per video |
@@ -23,7 +23,7 @@ phases (order below).
 | Growth engine, content memory, planner | Partial | uses real analytics; no controlled experiments |
 | Monetization center, payouts, revenue records | Implemented | revenue only from owner entries / imports; none recorded |
 | Backups (SQLite + data) | Implemented | `scripts/backup.ps1` / `restore.ps1`; daily backup in agent; restore test not repeated |
-| Windows startup | Partial | Docker `restart: unless-stopped`; autostart scripts from the brief not written yet |
+| Windows startup | Implemented | `scripts/start-studio.ps1` (waits for Docker, CPU/verified-GPU choice), `install-autostart.ps1` (login task, no password); not installed on this PC |
 | Language registry, Thai removed | Implemented | `app/languages.py`, 20 regression tests |
 
 ## AI Movie Studio brief (sections 7–66)
@@ -31,9 +31,9 @@ phases (order below).
 | Area | Status | What exists today |
 |---|---|---|
 | Short AI movie (premise → characters → scenes → MP4) | Implemented, Live once | `app/movie.py`, page *AI movie*: up to 180 s / 12 scenes, character sheet in every prompt, one seed, AI clips from free providers when available, otherwise labelled animated stills (Ken Burns, dolly, 2.5D parallax) |
-| Movie projects DB, wizard, durations 1–90 min | Missing | single render job only |
-| Screenplay (acts, chapters, dialogue), story memory | Missing | narration-only scene list |
-| Character library, reference sheets, character voices | Missing | per-movie character sheet; no library, no per-character voice |
+| Movie projects DB, wizard, durations 1–90 min (API 1–180) | Implemented, Live | migration v19; page AI Movie Studio → Movie projects |
+| Screenplay (acts, chapters, dialogue), story memory, continuity check | Implemented, Live (3-minute Khmer) | chapter checkpoints, resume after restart or failure, translation cache, Khmer quality gate + re-translate; live: 18 of 37 lines clean Khmer, 19 kept in English (local CPU model); see MOVIE_GENERATION_TEST_REPORT.md |
+| Character library, reference sheets, character voices | Implemented, Live | library per story universe, Edge TTS voice + pitch/speed per character, voice preview (live), AI reference sheets via the local image service (live, CPU ~1 min each) or labelled placeholder cards; child characters drawn age-appropriate after a live fix. Not yet: VoxCPM per character, uploaded voice clips |
 | Storyboard versions, scene-level render cache and regeneration | Missing | whole movie re-renders |
 | CPU animation engine | Partial | camera moves, parallax, transitions, grade/grain/flicker; no character animation, no lip sync |
 | Real AI video (Wan 2.2 / LTX) | Partial, **not on this hardware** | only via free remote Hugging Face Spaces / ComfyUI when reachable; no local GPU |
@@ -41,8 +41,23 @@ phases (order below).
 | Trailers, posters, movie-to-reels | Missing (movie-specific) | Long Video to Reels can cut any MP4 |
 | Series / episodes | Missing | |
 | Telegram movie approval (movie, trailer, each reel separate) | Partial | per-video approval exists; no movie-specific card / segmented review copies |
-| Production time estimator | Missing | |
-| Storage management dashboard | Missing | disk check in supervisor only |
+| Production time estimator | Partial | measured benchmark store (`data/hardware/benchmarks.jsonl`) and screenplay timings; per-scene estimates come with scene rendering |
+| Storage management dashboard | Implemented | Hardware page: per-category usage vs budgets, MIN_FREE_DISK_GB pause, safe cleanup |
+
+## New NVIDIA computer brief (continuation, 2026-12-07)
+
+| Area | Status | Notes |
+|---|---|---|
+| Hardware Manager + profiles (AUTO, CPU_ONLY, NVIDIA_LOW/STANDARD/HIGH_VRAM) | Implemented | CPU_ONLY selected on this PC (verified); RTX 2050 → NVIDIA_LOW_VRAM tested with recorded `nvidia-smi` output only |
+| GPU Compose override, CUDA PyTorch / Whisper / Ollama / NVENC | Prepared, **not GPU-tested** | `compose.gpu.yaml`; NVIDIA_GPU_SETUP_GUIDE.md |
+| Low-VRAM image settings (fp16, slicing, tiling, offload, OOM → CPU) | Prepared, not GPU-tested | `services/imagegen/server.py` |
+| NVENC with libx264 fallback | Implemented; NVENC not tested | real test encode decides; here it fails (no libcuda) → libx264 |
+| Shared AI resource manager | Partial | heavy lock + unload + benchmarks; no GPU task queue/reservations beyond the lock, no continuous resource history |
+| Storage budgets and free-space guard | Implemented | jobs pause below 30 GB free |
+| Hardware dashboard | Implemented | AI & system → Hardware |
+| Migration scripts (encrypted, checksums, no duplicate publishing) | Implemented, sample-tested | NEW_COMPUTER_MIGRATION_GUIDE.md |
+| Movie modes (animated / cinematic / real AI video / hybrid) | Partial | cinematic stills + camera moves exist (`app/movie.py`); real AI video only from free remote services; no local video model |
+| Phase B (new PC) | **Blocked** until the PC arrives | |
 
 ## Next phases (dependency order)
 

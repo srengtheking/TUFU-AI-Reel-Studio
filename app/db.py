@@ -677,6 +677,83 @@ MIGRATIONS: list[str] = [
     );
     INSERT OR IGNORE INTO app_settings (key, value, secret, updated_at) VALUES ('approvals_since', CAST(strftime('%s','now') AS TEXT), 0, strftime('%s','now'))
     """,
+    # v19: AI Movie Studio — projects, versioned screenplays with scenes, persistent story memory
+    """
+    CREATE TABLE IF NOT EXISTS movie_projects (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        idea TEXT NOT NULL DEFAULT '',
+        genre TEXT NOT NULL DEFAULT '',
+        lang TEXT NOT NULL DEFAULT 'km',
+        audience TEXT NOT NULL DEFAULT '',
+        minutes REAL NOT NULL DEFAULT 3,
+        style TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'movie',
+        universe TEXT NOT NULL DEFAULT '',
+        season INTEGER NOT NULL DEFAULT 0,
+        episode INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'draft',
+        config TEXT NOT NULL DEFAULT '{}',
+        screenplay_version INTEGER NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS movie_screenplays (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES movie_projects(id),
+        version INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'generating',
+        source TEXT NOT NULL DEFAULT '',
+        data TEXT NOT NULL DEFAULT '{}',
+        notes TEXT NOT NULL DEFAULT '[]',
+        job_id TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (project_id, version)
+    );
+    CREATE TABLE IF NOT EXISTS movie_scenes (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES movie_projects(id),
+        version INTEGER NOT NULL,
+        seq INTEGER NOT NULL,
+        act INTEGER NOT NULL DEFAULT 1,
+        chapter INTEGER NOT NULL DEFAULT 1,
+        data TEXT NOT NULL DEFAULT '{}',
+        edited INTEGER NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (project_id, version, seq)
+    );
+    CREATE TABLE IF NOT EXISTS story_memory (
+        id TEXT PRIMARY KEY,
+        universe TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL DEFAULT '{}',
+        source TEXT NOT NULL DEFAULT '',
+        updated_at REAL NOT NULL,
+        UNIQUE (universe, kind, key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_story_memory ON story_memory(universe, kind)
+    """,
+    # v20: AI Movie Studio — character library per universe (look, reference sheet, voice)
+    """
+    CREATE TABLE IF NOT EXISTS movie_characters (
+        id TEXT PRIMARY KEY,
+        universe TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'character',
+        data TEXT NOT NULL DEFAULT '{}',
+        voice TEXT NOT NULL DEFAULT '{}',
+        reference TEXT NOT NULL DEFAULT '{}',
+        source TEXT NOT NULL DEFAULT '',
+        edited INTEGER NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (universe, name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_movie_characters ON movie_characters(universe)
+    """,
 ]
 
 

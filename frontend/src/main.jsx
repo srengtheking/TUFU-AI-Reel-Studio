@@ -1,4 +1,47 @@
-import { FiAlertTriangle, FiDatabase, FiFileText, FiShield, FiActivity, FiAward, FiBookOpen, FiMessageCircle, FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiChevronDown, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX, FiSend } from "react-icons/fi";
+import {
+  FiAlertTriangle,
+  FiDatabase,
+  FiFileText,
+  FiShield,
+  FiActivity,
+  FiAward,
+  FiBookOpen,
+  FiMessageCircle,
+  FiDollarSign,
+  FiMessageSquare,
+  FiTrendingUp,
+  FiBarChart2,
+  FiChevronDown,
+  FiClock,
+  FiShare2,
+  FiUsers,
+  FiSliders,
+  FiCpu,
+  FiHardDrive,
+  FiFilm,
+  FiScissors,
+  FiVolume2,
+  FiEdit3,
+  FiFeather,
+  FiCalendar,
+  FiDroplet,
+  FiFolder,
+  FiGlobe,
+  FiGrid,
+  FiImage,
+  FiLayers,
+  FiMenu,
+  FiMonitor,
+  FiMoon,
+  FiPlay,
+  FiSun,
+  FiZap,
+  FiPlusSquare,
+  FiSettings,
+  FiVideo,
+  FiX,
+  FiSend,
+} from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -21,15 +64,28 @@ import Voices from "./pages/Voices.jsx";
 import AIVideo, { AIProviders } from "./pages/AIVideo.jsx";
 import AIImage from "./pages/AIImage.jsx";
 import Movie from "./pages/Movie.jsx";
+import Hardware from "./pages/Hardware.jsx";
+import MovieStudio from "./pages/MovieStudio.jsx";
 import Trends from "./pages/Trends.jsx";
 import Comments from "./pages/Comments.jsx";
 import Research from "./pages/Research.jsx";
 import Planner from "./pages/Planner.jsx";
 import Money from "./pages/Money.jsx";
 import Language from "./pages/Language.jsx";
-import MasterAgent, { Backups, BusinessReports, PayoutCenter } from "./pages/Master.jsx";
+import MasterAgent, {
+  Backups,
+  BusinessReports,
+  PayoutCenter,
+} from "./pages/Master.jsx";
 import TelegramBot from "./pages/Telegram.jsx";
-import { Analytics, AutoPublisher, PublishForm, PublishHistory, Settings, SocialAccounts } from "./pages/Publisher.jsx";
+import {
+  Analytics,
+  AutoPublisher,
+  PublishForm,
+  PublishHistory,
+  Settings,
+  SocialAccounts,
+} from "./pages/Publisher.jsx";
 import ContentCalendar from "./pages/Schedule.jsx";
 import Assistant, { AssistantPanel } from "./pages/Assistant.jsx";
 import { OrganicBoost, PaidPromotion } from "./pages/Growth.jsx";
@@ -80,54 +136,85 @@ function useTheme() {
 
 // Sidebar groups (dropdowns). Inside each group the order follows the product spec.
 const NAV_GROUPS = [
-  ["grp_workspace", FiCpu, [
-    ["master", "nav_master", FiCpu],
-    ["assistant", "nav_assistant", FiMessageSquare],
-    ["language", "nav_language", FiBookOpen],
-  ]],
-  ["grp_content", FiFilm, [
-    ["research", "nav_research", FiBookOpen],
-    ["trends", "nav_trends", FiActivity],
-    ["planner", "nav_planner", FiCalendar],
-    ["create/auto", "nav_quick", FiZap],
-    ["create/text", "nav_editor", FiEdit3],
-    ["t2v", "nav_t2v", FiFilm],
-    ["i2v", "nav_i2v", FiImage],
-    ["movie", "nav_movie", FiVideo],
-    ["aiimage", "nav_aiimage", FiFeather],
-    ["create/long", "nav_long", FiScissors],
-    ["translator", "nav_translator", FiGlobe],
-    ["voices", "nav_tts", FiVolume2],
-    ["media", "nav_media", FiLayers],
-    ["batch", "nav_batch", FiPlusSquare],
-    ["brand", "nav_brand", FiDroplet],
-  ]],
-  ["grp_social", FiShare2, [
-    ["accounts", "nav_accounts", FiUsers],
-    ["publisher", "nav_publisher", FiShare2],
-    ["calendar", "nav_content_calendar", FiCalendar],
-    ["comments", "nav_comments", FiMessageCircle],
-    ["organic", "nav_organic", FiTrendingUp],
-    ["analytics", "nav_analytics", FiBarChart2],
-    ["history", "nav_history", FiClock],
-  ]],
-  ["grp_business", FiAward, [
-    ["assistant/rights", "nav_rights", FiShield],
-    ["money", "nav_money", FiAward],
-    ["payouts", "nav_payouts", FiDollarSign],
-    ["reports", "nav_reports", FiFileText],
-    ["paid", "nav_paid", FiAlertTriangle],
-  ]],
-  ["grp_system", FiSettings, [
-    ["providers", "nav_providers", FiCpu],
-    ["projects", "nav_job_manager", FiFolder],
-    ["system", "nav_system", FiSettings],
-    ["backup", "nav_backup", FiDatabase],
-    ["telegram", "nav_telegram", FiSend],
-    ["settings", "nav_settings", FiSliders],
-  ]],
+  [
+    "grp_workspace",
+    FiCpu,
+    [
+      ["master", "nav_master", FiCpu],
+      ["assistant", "nav_assistant", FiMessageSquare],
+      ["language", "nav_language", FiBookOpen],
+    ],
+  ],
+  [
+    "grp_content",
+    FiFilm,
+    [
+      ["research", "nav_research", FiBookOpen],
+      ["trends", "nav_trends", FiActivity],
+      ["planner", "nav_planner", FiCalendar],
+      ["create/auto", "nav_quick", FiZap],
+      ["create/text", "nav_editor", FiEdit3],
+      ["t2v", "nav_t2v", FiFilm],
+      ["i2v", "nav_i2v", FiImage],
+      ["aiimage", "nav_aiimage", FiFeather],
+      ["create/long", "nav_long", FiScissors],
+      ["translator", "nav_translator", FiGlobe],
+      ["voices", "nav_tts", FiVolume2],
+      ["media", "nav_media", FiLayers],
+      ["batch", "nav_batch", FiPlusSquare],
+      ["brand", "nav_brand", FiDroplet],
+    ],
+  ],
+  [
+    "grp_movie",
+    FiVideo,
+    [
+      ["movies", "nav_movie_projects", FiFilm],
+      ["movie", "nav_movie", FiVideo],
+    ],
+  ],
+  [
+    "grp_social",
+    FiShare2,
+    [
+      ["accounts", "nav_accounts", FiUsers],
+      ["publisher", "nav_publisher", FiShare2],
+      ["calendar", "nav_content_calendar", FiCalendar],
+      ["comments", "nav_comments", FiMessageCircle],
+      ["organic", "nav_organic", FiTrendingUp],
+      ["analytics", "nav_analytics", FiBarChart2],
+      ["history", "nav_history", FiClock],
+    ],
+  ],
+  [
+    "grp_business",
+    FiAward,
+    [
+      ["assistant/rights", "nav_rights", FiShield],
+      ["money", "nav_money", FiAward],
+      ["payouts", "nav_payouts", FiDollarSign],
+      ["reports", "nav_reports", FiFileText],
+      ["paid", "nav_paid", FiAlertTriangle],
+    ],
+  ],
+  [
+    "grp_system",
+    FiSettings,
+    [
+      ["providers", "nav_providers", FiCpu],
+      ["hardware", "nav_hardware", FiHardDrive],
+      ["projects", "nav_job_manager", FiFolder],
+      ["system", "nav_system", FiSettings],
+      ["backup", "nav_backup", FiDatabase],
+      ["telegram", "nav_telegram", FiSend],
+      ["settings", "nav_settings", FiSliders],
+    ],
+  ],
 ];
-const NAV = [["dashboard", "nav_dashboard", FiGrid], ...NAV_GROUPS.flatMap(([, , items]) => items)];
+const NAV = [
+  ["dashboard", "nav_dashboard", FiGrid],
+  ...NAV_GROUPS.flatMap(([, , items]) => items),
+];
 
 function activeKey(section, sub) {
   const full = sub ? `${section}/${sub}` : section;
@@ -139,15 +226,28 @@ function activeKey(section, sub) {
 function SideNav({ section, sub, onNavigate }) {
   const { t } = useI18n();
   const current = activeKey(section, sub);
-  const [open, setOpen] = useState(() => loadLocal("tufu-nav-open", { grp_workspace: true }));
-  const currentGroup = NAV_GROUPS.find(([, , items]) => items.some(([k]) => k === current))?.[0];
-  useEffect(() => {  // always reveal the group of the page you are on
-    if (currentGroup && !open[currentGroup]) setOpen((o) => ({ ...o, [currentGroup]: true }));
+  const [open, setOpen] = useState(() =>
+    loadLocal("tufu-nav-open", { grp_workspace: true }),
+  );
+  const currentGroup = NAV_GROUPS.find(([, , items]) =>
+    items.some(([k]) => k === current),
+  )?.[0];
+  useEffect(() => {
+    // always reveal the group of the page you are on
+    if (currentGroup && !open[currentGroup])
+      setOpen((o) => ({ ...o, [currentGroup]: true }));
   }, [currentGroup]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { saveLocal("tufu-nav-open", open); }, [open]);
+  useEffect(() => {
+    saveLocal("tufu-nav-open", open);
+  }, [open]);
   const link = ([key, label, Icon]) => (
-    <a key={key} href={`#/${key}`} className={key === current ? "active" : ""} aria-current={key === current ? "page" : undefined}
-      onClick={onNavigate}>
+    <a
+      key={key}
+      href={`#/${key}`}
+      className={key === current ? "active" : ""}
+      aria-current={key === current ? "page" : undefined}
+      onClick={onNavigate}
+    >
       <Icon aria-hidden="true" /> <span>{t(label)}</span>
     </a>
   );
@@ -159,12 +259,21 @@ function SideNav({ section, sub, onNavigate }) {
         const hasActive = gid === currentGroup;
         return (
           <div key={gid} className={`nav-group ${isOpen ? "open" : ""}`}>
-            <button type="button" className={`nav-group-btn ${hasActive ? "has-active" : ""}`} aria-expanded={isOpen}
-              aria-controls={`nav-${gid}`} onClick={() => setOpen({ ...open, [gid]: !isOpen })}>
+            <button
+              type="button"
+              className={`nav-group-btn ${hasActive ? "has-active" : ""}`}
+              aria-expanded={isOpen}
+              aria-controls={`nav-${gid}`}
+              onClick={() => setOpen({ ...open, [gid]: !isOpen })}
+            >
               <GIcon aria-hidden="true" /> <span>{t(gid)}</span>
               <FiChevronDown className="nav-chevron" aria-hidden="true" />
             </button>
-            {isOpen && <div id={`nav-${gid}`} className="nav-group-items">{items.map(link)}</div>}
+            {isOpen && (
+              <div id={`nav-${gid}`} className="nav-group-items">
+                {items.map(link)}
+              </div>
+            )}
           </div>
         );
       })}
@@ -200,6 +309,9 @@ function Shell() {
     case "i2v":
       page = <AIVideo key="image" mode="image" />;
       break;
+    case "movies":
+      page = <MovieStudio key={sub || "list"} id={sub} />;
+      break;
     case "movie":
       page = <Movie />;
       break;
@@ -208,6 +320,9 @@ function Shell() {
       break;
     case "providers":
       page = <AIProviders />;
+      break;
+    case "hardware":
+      page = <Hardware />;
       break;
     case "projects":
       page = <Projects id={sub} key={sub || "list"} />;
@@ -222,7 +337,15 @@ function Shell() {
       page = sub === "jobs" ? <Calendar /> : <ContentCalendar />;
       break;
     case "publisher":
-      page = sub === "new" ? <PublishForm key={location.hash} videoJobId={location.hash.split("/")[3]} /> : <AutoPublisher />;
+      page =
+        sub === "new" ? (
+          <PublishForm
+            key={location.hash}
+            videoJobId={location.hash.split("/")[3]}
+          />
+        ) : (
+          <AutoPublisher />
+        );
       break;
     case "accounts":
       page = <SocialAccounts />;
@@ -308,7 +431,9 @@ function Shell() {
       <aside className={`sidebar ${menu ? "open" : ""}`}>
         <div className="brand-row">
           <a href="#/dashboard" className="logo" aria-label={t("app")}>
-            <span className="logo-mark" aria-hidden="true"><FiPlay /></span>
+            <span className="logo-mark" aria-hidden="true">
+              <FiPlay />
+            </span>
             <span className="logo-name">{t("app")}</span>
           </a>
           <button
@@ -324,7 +449,11 @@ function Shell() {
         <a className="button generate-cta" href="#/t2v">
           <FiFilm aria-hidden="true" /> {t("generate_video_btn")}
         </a>
-        <SideNav section={section} sub={sub} onNavigate={() => setMenu(false)} />
+        <SideNav
+          section={section}
+          sub={sub}
+          onNavigate={() => setMenu(false)}
+        />
         <button
           className="ghost lang-toggle"
           onClick={() => setLang(lang === "en" ? "km" : "en")}
@@ -332,7 +461,11 @@ function Shell() {
         >
           <FiGlobe aria-hidden="true" /> {t("ui_lang")}
         </button>
-        <div className="row gap-s theme-toggle" role="group" aria-label={t("theme")}>
+        <div
+          className="row gap-s theme-toggle"
+          role="group"
+          aria-label={t("theme")}
+        >
           {THEMES.map(([id, Icon]) => (
             <button
               key={id}

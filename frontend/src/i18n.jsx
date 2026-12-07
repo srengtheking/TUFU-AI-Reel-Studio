@@ -2,6 +2,8 @@ import { createContext, useContext, useMemo, useState } from "react";
 import { loadLocal, saveLocal } from "./api.js";
 import { ASSIST } from "./i18n_assistant.js";
 import { MASTER } from "./i18n_master.js";
+import { HARDWARE } from "./i18n_hardware.js";
+import { MOVIE } from "./i18n_movie.js";
 import { TELEGRAM } from "./i18n_telegram.js";
 
 const en = {
@@ -682,6 +684,8 @@ const en = {
   voice_piper: "Piper (local, offline)",
   ...ASSIST.en,
   ...MASTER.en,
+  ...MOVIE.en,
+  ...HARDWARE.en,
   ...TELEGRAM.en,
 };
 
@@ -1360,6 +1364,8 @@ const km = {
   voice_piper: "Piper (ក្នុងម៉ាស៊ីន គ្មានអ៊ីនធឺណិត)",
   ...ASSIST.km,
   ...MASTER.km,
+  ...MOVIE.km,
+  ...HARDWARE.km,
   ...TELEGRAM.km,
 };
 

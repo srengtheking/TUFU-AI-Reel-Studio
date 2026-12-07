@@ -288,6 +288,34 @@ Routes: `/api/telegram*`, `/api/approvals*`.
 - Guides: [PRODUCTION_AUTOPILOT_GUIDE.md](PRODUCTION_AUTOPILOT_GUIDE.md), [LIVE_INTEGRATION_STATUS.md](LIVE_INTEGRATION_STATUS.md).
   Routes: `/api/qc/{job_id}`, `/api/supervisor`, `/api/supervisor/check`, `/api/trial`, `/api/trial/start|stop`.
 
+## AI Movie Studio (in progress)
+
+Movie projects (`#/movies`): an idea becomes a versioned screenplay (outline → chapters → scenes with narration and
+dialogue) with story memory and a continuity check. Khmer screenplays are written in English first, then translated
+line by line with `gemma3:4b`; every translated line passes a quality gate (Khmer script, no loops or stray Latin words,
+sane length) and failing lines stay in English with a note. A failed version can be continued from its saved chapters.
+**Cast and voices**: a character library per story universe (look, fixed seed, reference sheet, Edge TTS voice with
+its own pitch/speed). Reference sheets use the local AI image service when it runs; otherwise they are labelled
+placeholder cards, never called AI images. Scene rendering, storyboard, assembly, trailers and series are not built
+yet — see [AI_MOVIE_STUDIO_GUIDE.md](AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
+
+## Hardware Manager, storage and moving to a new PC
+
+- **Hardware page** (`#/hardware`, `GET /api/hardware?deep=1`): CPU, RAM, disk, NVIDIA GPU (via `nvidia-smi`), a
+  real CUDA test and a real NVENC test encode, the active profile (AUTO / CPU_ONLY / NVIDIA_LOW_VRAM /
+  NVIDIA_STANDARD / NVIDIA_HIGH_VRAM), loaded Ollama models, benchmarks and storage use. A GPU being listed is not
+  treated as working until the tests pass; video falls back to libx264.
+- **Storage guard**: heavy jobs pause (not fail) when free disk is below `MIN_FREE_DISK_GB` (30 by default);
+  cleanup removes only old temp/cache files, never approved movies, published content, originals or character
+  references.
+- **NVIDIA**: `compose.gpu.yaml` (opt-in) — see [NVIDIA_GPU_SETUP_GUIDE.md](NVIDIA_GPU_SETUP_GUIDE.md). Not tested yet
+  on NVIDIA hardware; [HARDWARE_OPTIMIZATION_STATUS.md](HARDWARE_OPTIMIZATION_STATUS.md) lists what is verified.
+- **Scripts** (PowerShell): `scripts\check-hardware.ps1`, `check-gpu.ps1`, `benchmark-hardware.ps1`,
+  `start-studio.ps1`, `stop-studio.ps1`, `restart-studio.ps1`, `install-autostart.ps1` / `remove-autostart.ps1`
+  (Task Scheduler at logon, no stored password), `export-migration.ps1` / `import-migration.ps1` (encrypted archive
+  with SHA-256 checksums; the old PC is marked migrated so both machines never publish) — see
+  [NEW_COMPUTER_MIGRATION_GUIDE.md](NEW_COMPUTER_MIGRATION_GUIDE.md).
+
 ## Languages
 
 Content: Khmer (default) and English. AI Video Translator: also Vietnamese, Chinese, Japanese, Korean, French,

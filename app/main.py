@@ -19,6 +19,8 @@ from .api_reels import router as reels_router
 from .api_research import router as research_router
 from .api_language import router as language_router
 from .api_master import router as master_router
+from .api_hardware import router as hardware_router
+from .api_movies import router as movies_router
 from .api_telegram import router as telegram_router
 from .api_video import router as video_router
 from .config import VERSION, get_settings
@@ -76,6 +78,8 @@ def create_app() -> FastAPI:
     app.include_router(master_router)
     app.include_router(telegram_router)
     app.include_router(media_router)
+    app.include_router(movies_router)
+    app.include_router(hardware_router)
     if FRONTEND.exists():
         app.mount(
             "/assets",

@@ -59,6 +59,12 @@ class Settings:
     voxcpm_steps: int = 10
     voxcpm_unload_ollama: bool = True  # free Ollama's RAM before VoxCPM loads
     heavy_wait: int = 1800  # seconds a heavy AI call waits for another one to finish
+    # Hardware (see app/hardware.py and HARDWARE_OPTIMIZATION_STATUS.md)
+    hardware_profile: str = "AUTO"  # AUTO | CPU_ONLY | NVIDIA_LOW_VRAM | NVIDIA_STANDARD | NVIDIA_HIGH_VRAM
+    gpu_enabled: str = "AUTO"  # AUTO | true | false
+    nvenc_enabled: str = "AUTO"  # AUTO (use only after a real test encode) | true | false
+    cpu_fallback: bool = True
+    min_free_disk_gb: int = 30  # new heavy work pauses below this much free disk space
     ollama_timeout: int = 240
     # Upload limits
     max_upload_mb: int = 500
@@ -241,6 +247,11 @@ def get_settings() -> Settings:
         voxcpm_unload_ollama=os.getenv("VOXCPM_UNLOAD_OLLAMA", "true").strip().lower()
         in ("1", "true", "yes"),
         heavy_wait=int(os.getenv("HEAVY_WAIT", "1800") or 1800),
+        hardware_profile=(os.getenv("HARDWARE_PROFILE") or "AUTO").strip().upper(),
+        gpu_enabled=(os.getenv("GPU_ENABLED") or "AUTO").strip().upper(),
+        nvenc_enabled=(os.getenv("NVENC_ENABLED") or "AUTO").strip().upper(),
+        cpu_fallback=_bool("CPU_FALLBACK_ENABLED", True),
+        min_free_disk_gb=_int("MIN_FREE_DISK_GB", 30),
         ollama_timeout=_int("OLLAMA_TIMEOUT", 240),
         max_upload_mb=_int("MAX_UPLOAD_MB", 500),
         max_images=_int("MAX_IMAGES", 20),

@@ -5,7 +5,9 @@ FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 HF_HUB_DISABLE_TELEMETRY=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 && rm -rf /var/lib/apt/lists/*
 ARG TORCH_VERSION=2.9.1
-RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch==${TORCH_VERSION}" "torchaudio==${TORCH_VERSION}"
+# cpu (default) or e.g. https://download.pytorch.org/whl/cu128 for NVIDIA (compose.gpu.yaml sets it)
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
+RUN pip install --index-url ${TORCH_INDEX} "torch==${TORCH_VERSION}" "torchaudio==${TORCH_VERSION}"
 RUN pip install "diffusers==0.43.*" "transformers==5.26.*" "accelerate==1.16.*" "safetensors>=0.4" "fastapi==0.115.*" "uvicorn==0.34.*" psutil pillow
 RUN useradd -m -u 1000 imagegen
 WORKDIR /svc

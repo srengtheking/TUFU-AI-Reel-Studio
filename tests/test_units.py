@@ -263,7 +263,7 @@ def test_edge_tts_retries_transient_failures(settings, monkeypatch, tmp_path):
 
     calls = {"n": 0}
 
-    async def flaky(text, voice, rate, path):
+    async def flaky(text, voice, rate, path, pitch=0):
         calls["n"] += 1
         if calls["n"] < 3:
             raise ConnectionError("closed before audio")

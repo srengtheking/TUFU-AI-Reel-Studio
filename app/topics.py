@@ -120,17 +120,41 @@ def suggest(settings: Settings, category: str, lang: str = "en", *, custom: list
     return {"topics": out[:n], "source": "offline list", "note": note.strip()}
 
 
+# A Latin acronym (CPU, GPS, DNA) is fine inside a Khmer topic; other foreign words or scripts are not.
+_ACRONYM = re.compile(r"\b[A-Z0-9]{2,6}\b")
+
+
+def khmer_topic_ok(text: str) -> bool:
+    """A usable Khmer topic: Khmer script (acronyms allowed), no other scripts, no spelling-rule errors."""
+    from .providers.script import foreign_letters
+    from .textcheck import is_khmer, proofread
+
+    t = text.strip()
+    if not t or not is_khmer(t) or foreign_letters(_ACRONYM.sub("", t)):
+        return False
+    return not any(i.get("severity") == "error" for i in proofread(t, "km").get("issues", []))
+
+
 def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str]) -> tuple[list[str], str]:
-    from .providers import llm, ollama
+    """English topics from the AI; for Khmer they are translated line by line and checked (the 3B local model writes
+    garbled Khmer when asked to write it directly)."""
+    from .providers import llm, ollama, script
 
     cat = CATEGORIES.get(category, (category, category))[0]
-    language = "Khmer (km-KH, Khmer script)" if lang == "km" else "English"
     prompt = (f"Suggest {n} different short video topics in the category '{cat}'. Each must be a specific, well-documented, "
               f"evergreen subject that can be explained accurately in 30-60 seconds. Do not invent trends, news, statistics "
-              f"or dates. Write each topic in {language}, at most 12 words. Avoid these already-used topics: {'; '.join(avoid)}")
+              f"or dates. Write each topic in English, at most 12 words. Avoid these already-used topics: {'; '.join(avoid)}")
     schema = {"type": "object", "properties": {"topics": {"type": "array", "items": {"type": "string"}}}, "required": ["topics"]}
     d = ollama.generate_json(settings, prompt, schema, temperature=0.8)
-    return [str(t).strip()[:200] for t in d.get("topics", []) if str(t).strip()], llm.label(str(d.get("_llm", "ollama")))
+    topics = [str(t).strip()[:200] for t in d.get("topics", []) if str(t).strip()]
+    who = llm.label(str(d.get("_llm", "ollama")))
+    if lang != "km" or not topics:
+        return topics, who
+    km = script.translate_lines(settings, topics, "km")
+    good = [k.strip()[:200] for en, k in zip(topics, km, strict=False) if khmer_topic_ok(k) and script.khmer_translation_ok(en, k)]
+    if not good:
+        raise ProviderError("the AI's Khmer topic translations failed the Khmer script check")
+    return good, who + " (written in English, translated to Khmer)"
 
 
 # ------------------------------------------------------------------ post metadata

@@ -338,16 +338,61 @@ TRANSLATE_SCHEMA = {
 }
 
 
+def khmer_translation_ok(en: str, km: str) -> bool:
+    """Reject machine Khmer that is obviously broken: not Khmer script, foreign words that are not in the English
+    source (names may stay in Latin letters), looping syllables, heavy repetition, or an implausible length."""
+    import re
+
+    from ..textcheck import loops
+    from .transcribe import khmer_ratio
+
+    t = (km or "").strip()
+    if not t or khmer_ratio(t) < 0.7 or loops(t):
+        return False
+    # Anything outside ASCII, Khmer and common punctuation is a model slip into another script: Thai, Devanagari (also
+    # its danda "।"), Telugu vowel signs, Korean, Cyrillic, Arabic, CJK... were all seen live inside "Khmer" lines.
+    # A whitelist, because combining vowel signs are not isalpha(). Stray JSON braces are leftovers too.
+    def allowed(c: str) -> bool:
+        o = ord(c)
+        return o < 0x80 or 0x1780 <= o <= 0x17FF or 0x19E0 <= o <= 0x19FF or 0xA0 <= o <= 0xBF or 0x2000 <= o <= 0x206F
+
+    if not all(allowed(c) for c in t):
+        return False
+    if any(c in t for c in "{}[]<>"):
+        return False
+    src_words = {w.lower() for w in re.findall(r"[A-Za-z]+", en or "")}
+    if any(w.lower() not in src_words for w in re.findall(r"[A-Za-z]+", t) if len(w) > 1 and not w.isupper()):
+        return False
+    if repetition([t]) > 0.3:
+        return False
+    # the same 5-7 character Khmer piece 4+ times in one line: a generation loop ("ស៊ីងៗ ... ស៊ីងៗ ... ស៊ីងៗ")
+    from collections import Counter
+
+    for n in (5, 6, 7):
+        grams = Counter(t[i:i + n] for i in range(len(t) - n + 1) if all("ក" <= ch <= "៿" for ch in t[i:i + n]))
+        if grams and max(grams.values()) >= 4:
+            return False
+    ratio = len(t) / max(1, len(en or ""))
+    return 0.35 <= ratio <= 3.0
+
+
 def translate_lines(settings: Settings, lines: list[str], target: str) -> list[str]:
-    """Translate a numbered list of short lines with the local LLM, keeping count and order."""
+    """Translate a numbered list of short lines with the local LLM, keeping count and order. Khmer uses the
+    dedicated Khmer model (OLLAMA_MODEL_KM, gemma3:4b) when installed: qwen2.5:3b produced looping, meaningless Khmer."""
+    if target == "km":
+        settings = khmer_settings(settings)
     lang = "natural spoken Khmer (Khmer script only, no English words)" if target == "km" else "natural English"
     numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(lines))
+    # Bound the answer: a small model sometimes loops under the JSON grammar until the HTTP timeout. Khmer needs
+    # roughly 2-3 tokens per English character; a capped, looping answer fails fast and the caller can split the batch.
+    budget = 3 * sum(len(t) for t in lines) + 40 * len(lines) + 120
     data = ollama.generate_json(
         settings,
         f"Translate each numbered line into {lang}. Return exactly {len(lines)} lines in the same order, "
         f"without the numbers.\n{numbered}",
         TRANSLATE_SCHEMA,
         system="You are a careful professional translator. Reply with JSON only.",
+        extra_options={"num_predict": min(4096, budget), "repeat_penalty": 1.15},
     )
     out = data.get("lines") if isinstance(data, dict) else None
     if not isinstance(out, list) or len(out) != len(lines):

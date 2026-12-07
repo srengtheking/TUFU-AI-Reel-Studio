@@ -1,23 +1,77 @@
-# Optional NVIDIA GPU acceleration for Ollama and faster-whisper (requires NVIDIA driver +
-# Docker Desktop WSL2 GPU support). Usage:
-#   docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+# Optional NVIDIA acceleration (new PC: RTX 2050, 4 GB VRAM). The CPU setup (compose.yaml alone) is unchanged.
+# Needs: NVIDIA Windows driver, WSL2, Docker Desktop with the WSL2 backend (GPU support is built in).
+# Check first:  powershell -File scripts\check-gpu.ps1
+# Start:        docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
+#               (or scripts\start-studio.ps1, which adds this file only when the GPU check passes)
+# Building with this file downloads CUDA PyTorch / CUDA libraries (several GB): owner approval first.
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu, compute, utility, video]
+
 services:
   ollama:
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-  worker:
+    <<: *gpu
     environment:
-      WHISPER_DEVICE: cuda
-      WHISPER_COMPUTE_TYPE: float16
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+      # one model, one request at a time; flash attention + q8 KV cache keep a 3B model inside 4 GB VRAM
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_FLASH_ATTENTION: "1"
+      OLLAMA_KV_CACHE_TYPE: q8_0
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-5m}
+
+  worker:
+    <<: *gpu
+    build:
+      context: .
+      args:
+        INSTALL_ML: ${INSTALL_ML:-false}
+        INSTALL_CUDA_LIBS: "true"
+    image: tufu-reel-studio:gpu
+    environment:
+      DATA_DIR: /data
+      WORKER_MODE: external
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+      HARDWARE_PROFILE: ${HARDWARE_PROFILE:-AUTO}
+      NVENC_ENABLED: ${NVENC_ENABLED:-AUTO}
+      WHISPER_DEVICE: ${GPU_WHISPER_DEVICE:-cuda}
+      WHISPER_COMPUTE_TYPE: ${GPU_WHISPER_COMPUTE_TYPE:-int8_float16}
+
+  studio:
+    <<: *gpu
+    image: tufu-reel-studio:gpu
+    build:
+      context: .
+      args:
+        INSTALL_ML: ${INSTALL_ML:-false}
+        INSTALL_CUDA_LIBS: "true"
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+
+  imagegen:
+    <<: *gpu
+    build:
+      context: services/imagegen
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu128
+    image: tufu-imagegen:gpu
+    environment:
+      IMAGEGEN_DEVICE: ${GPU_IMAGEGEN_DEVICE:-auto}
+      IMAGEGEN_OFFLOAD: ${IMAGEGEN_OFFLOAD:-model}  # "sequential" if 512x896 runs out of VRAM
+      IMAGEGEN_CPU_FALLBACK: "true"
+
+  # VoxCPM2 (~2B parameters) is not expected to fit 4 GB VRAM next to other work: it stays on the CPU unless
+  # VOXCPM_DEVICE=cuda is set after a measured test on the new PC.
+  voxcpm:
+    <<: *gpu
+    build:
+      context: services/voxcpm
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu128
+    image: tufu-voxcpm:gpu
+    environment:
+      VOXCPM_DEVICE: ${GPU_VOXCPM_DEVICE:-cpu}

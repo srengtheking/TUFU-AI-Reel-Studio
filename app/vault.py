@@ -160,7 +160,7 @@ def describe(settings: Settings) -> dict[str, dict]:
 
 
 # ------------------------------------------------------------------ redaction
-_BOT_TOKEN = re.compile(r"\d{5,}:[A-Za-z0-9_-]{30,}")  # Telegram bot token, e.g. in api.telegram.org/bot<token>/
+_BOT_TOKEN = re.compile(r"(?<![0-9])\d{5,}:[A-Za-z0-9_-]{30,}")  # Telegram bot token, e.g. in api.telegram.org/bot<token>/
 _TOKENISH = re.compile(r"(?i)(access_token|refresh_token|client_secret|api[_-]?key|authorization)([\"'=:\s]+)([^\s\"'&,}]+)")
 
 

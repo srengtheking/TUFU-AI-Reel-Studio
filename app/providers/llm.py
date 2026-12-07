@@ -10,10 +10,14 @@ The answer carries ``_llm`` = the provider/model that actually produced it, so s
 
 from __future__ import annotations
 
+import time
+
 from ..config import Settings
 from . import ProviderError, gemini, ollama
 
 MODES = ("auto", "gemini", "ollama")
+GEMINI_COOLDOWN_S = 600  # in auto mode, after a Gemini failure go straight to Ollama for 10 minutes
+_gemini_failed_at = 0.0
 
 
 def mode(settings: Settings) -> str:
@@ -71,8 +75,13 @@ def label(tag: str) -> str:
 
 def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "", temperature: float = 0.6,
                   extra_options: dict | None = None) -> dict:
+    global _gemini_failed_at
     errors: list[str] = []
-    for name in order(settings):
+    names = order(settings)
+    cooling = len(names) > 1 and time.monotonic() - _gemini_failed_at < GEMINI_COOLDOWN_S and _gemini_failed_at > 0
+    if cooling:
+        names = [n for n in names if n != "gemini"]
+    for name in names:
         try:
             if name == "gemini":
                 d = gemini.generate_json(settings, prompt, schema, system=system, temperature=temperature)
@@ -82,10 +91,14 @@ def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "
                 tag = f"ollama:{settings.ollama_model}"
         except ProviderError as e:
             errors.append(str(e))
+            if name == "gemini":
+                _gemini_failed_at = time.monotonic()
             continue
         d["_llm"] = tag
         if errors:
             d["_llm_note"] = f"Gemini failed ({errors[0][:160]}); used local Ollama."
+        elif cooling:
+            d["_llm_note"] = "Gemini failed recently; used local Ollama (Gemini is tried again after 10 minutes)."
         return d
     if len(errors) == 1:
         raise ProviderError(errors[0])

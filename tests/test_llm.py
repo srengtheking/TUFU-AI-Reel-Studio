@@ -82,6 +82,12 @@ def test_gemini_failure_falls_back_to_ollama_with_note(settings, gemini_api, mon
     monkeypatch.setattr(ollama, "chat_json", lambda *a, **k: {"topics": ["x"]})
     d = ollama.generate_json(settings, "p", {"type": "object"})
     assert d["_llm"].startswith("ollama:") and "429" in d["_llm_note"]
+    # the next call skips Gemini (cooldown) instead of waiting for another timeout
+    n = len(gemini_api["calls"]) if "calls" in gemini_api else None
+    d = ollama.generate_json(settings, "p", {"type": "object"})
+    assert d["_llm"].startswith("ollama:") and "recently" in d["_llm_note"]
+    if n is not None:
+        assert len(gemini_api["calls"]) == n
 
 
 def test_gemini_only_mode_does_not_fall_back(settings, gemini_api, monkeypatch):

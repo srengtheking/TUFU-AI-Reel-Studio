@@ -469,8 +469,30 @@ Not verified / limitations:
   "Thai (th-TH) is not supported by TUFU AI Studio".
 - Docs: LANGUAGE_SUPPORT_GUIDE.md, LANGUAGE_REMOVAL_TEST_REPORT.md, README, .env.example.
 
+## Phase — Movie Studio A10 + hardware/migration preparation (2026-12-07)
+- Added: `app/hardware.py` (detection, real CUDA/NVENC tests, profiles AUTO/CPU_ONLY/NVIDIA_LOW_VRAM/STANDARD/HIGH,
+  benchmarks), `app/storage.py` (budgets, MIN_FREE_DISK_GB guard pauses heavy jobs, safe cleanup), `app/api_hardware.py`,
+  Hardware page; NVENC with libx264 fallback in `media/ffmpeg.py`; GPU-safe `compose.gpu.yaml` + image-service CUDA
+  options with CPU fallback; Windows scripts (check-hardware/gpu, benchmark, start/stop/restart, autostart,
+  encrypted export/import migration); `app/moviestudio/characters.py` + migration v20 (character library, voices with
+  pitch/rate, reference sheets, voice preview); Cast UI; screenplay resume and re-translate; batched, cached,
+  gated Khmer translation; Khmer topics written in English then translated and gated; Gemini 10-minute cooldown
+  after a failure; vault bot-token regex fix (literal backspace bug).
+- Fixes from live tests: mixed-script "Khmer" (Thai, Devanagari, Korean, Cyrillic, Arabic, CJK, Telugu signs) now
+  rejected by a whitelist gate; child character drawn with an adult body/cleavage → explicit age + modest clothes in
+  the prompt (LCM ignores negative prompts), humans "fully clothed", new-seed redo; `save_scenes` now keeps the
+  hand-edited flag; cast of earlier versions marked.
+- Evidence: ruff clean; frontend build ok; full suite 482 passed (765 s) before the last fixes, then
+  final full suite 488 passed (475 s); Docker rebuilt
+  (studio, worker, telegram) and `/api/health` ok; browser: Hardware page and Cast section with AI sheets.
+- Live: v2 Khmer screenplay resumed (1054 s) → re-translated twice (390 s, 355 s): 18/37 lines clean Khmer, 19 kept
+  in English; 4 voice previews 200 OK; 6 + 3 AI reference sheets (~56–76 s each); encode 3.3× real time; qwen2.5:3b
+  9.3 tok/s; 24 s reel in 23.0 s. Reports: MOVIE_GENERATION_TEST_REPORT.md, HARDWARE_BENCHMARK_REPORT.md.
+- Not verified: anything on NVIDIA (no GPU here), migration on real data, autostart at a real logon, voice pitch by ear.
+
 ## Next action
-M. AI Movie Studio phase 3: movie project DB, screenplay + story memory (see FINAL_PRODUCTION_STATUS.md order).
+M. Movie Studio A11: storyboard + scene render with cache (see NEXT_TASK.md). Before moving PCs: run
+   `scripts\export-migration.ps1` on the real data with the owner present.
 H. Let the agent make one video: confirm QC/auto-repair live and the Quality report button on the phone; check that
    loudness normalisation brings narration near -14 LUFS (published reel measured -21.2).
 - AI Assistant (v0.6.0): YouTube live-tested (private). Next: Facebook/TikTok draft posts when the user has developer

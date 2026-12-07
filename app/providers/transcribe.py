@@ -7,11 +7,14 @@ exist in data/models.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Callable
 
 from ..config import Settings
 from . import ProviderError
+
+log = logging.getLogger(__name__)
 
 _model_cache: dict[str, object] = {}
 
@@ -83,16 +86,21 @@ def _load(settings: Settings, name: str):  # type: ignore[no-untyped-def]
         else:
             local = _local_model_dir(settings) if name == settings.whisper_model else None
             src = str(local) if local else name
+        def build(device: str, compute: str):  # type: ignore[no-untyped-def]
+            return WhisperModel(src, device=device, compute_type=compute, download_root=str(settings.models_dir),
+                                local_files_only=not settings.whisper_allow_download)
+
         try:
-            model = WhisperModel(
-                src,
-                device=settings.whisper_device,
-                compute_type=settings.whisper_compute_type,
-                download_root=str(settings.models_dir),
-                local_files_only=not settings.whisper_allow_download,
-            )
-        except Exception as e:  # noqa: BLE001 - missing files / bad format
-            raise ProviderError(f"Cannot load Whisper model '{name}': {e.__class__.__name__}: {str(e)[:160]}") from e
+            model = build(settings.whisper_device, settings.whisper_compute_type)
+        except Exception as e:  # noqa: BLE001 - missing files / bad format / CUDA libraries missing
+            if settings.whisper_device != "cpu" and settings.cpu_fallback:
+                log.warning("Whisper on %s failed (%s); falling back to CPU int8", settings.whisper_device, str(e)[:160])
+                try:
+                    model = build("cpu", "int8")
+                except Exception as e2:  # noqa: BLE001
+                    raise ProviderError(f"Cannot load Whisper model '{name}': {e2.__class__.__name__}: {str(e2)[:160]}") from e2
+            else:
+                raise ProviderError(f"Cannot load Whisper model '{name}': {e.__class__.__name__}: {str(e)[:160]}") from e
         _model_cache[key] = model
     return model
 

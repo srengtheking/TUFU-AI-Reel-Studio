@@ -127,3 +127,20 @@ captions.srt not recognised by QC/review, stale review cache on QC refresh (`tes
 | live `GET /api/languages`, `POST /api/assistant/translate` with `th-TH` | no Thai listed / 422 with the policy message |
 
 Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pinned to 11:00 local).
+
+## Movie Studio A10, hardware manager, migration scripts (Claude, 2026-12-07)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Unit + integration tests | `.venv\Scripts\python.exe -m pytest -q` | 488 passed (475 s) |
+| Lint | `.venv\Scripts\ruff.exe check app tests` | clean |
+| Frontend | `npm.cmd run build` | ok |
+| Docker | `docker compose up -d --build studio worker telegram`; `/api/health` | ok |
+| Hardware page, Cast section | in-app browser | ok (CPU_ONLY, libx264, AI reference sheets shown) |
+| Khmer screenplay translation (live) | project cd31354d…, v2 | 18 of 37 lines clean Khmer, 19 kept in English (MOVIE_GENERATION_TEST_REPORT.md) |
+| Voice previews (live, Edge TTS) | 4 characters | 200 OK |
+| AI reference sheets (live, CPU) | 9 images | ok; child-character prompt fixed after a live finding |
+| Benchmarks (live) | `/api/hardware/benchmark?ollama=true`, `bench_render.py` | encode 3.3× real time, 9.3 tok/s, 24 s reel in 23.0 s |
+| check-gpu.ps1 | on this PC | fails at step 1 (no NVIDIA driver) — expected |
+| Migration export/import | sample data | wrong passphrase rejected, checksums ok, old folder kept |
+| Not tested | — | any NVIDIA path; migration of the real data; autostart at a real logon |

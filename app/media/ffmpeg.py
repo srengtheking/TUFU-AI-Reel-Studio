@@ -251,6 +251,18 @@ def speech_end(path: Path, duration: float, *, noise_db: int = -40, timeout: flo
 
 
 def video_encode_args(crf: int = 21, preset: str = "veryfast") -> list[str]:
+    """H.264 yuv420p at FPS. NVIDIA NVENC is used only when the Hardware Manager verified a real test encode
+    (NVENC_ENABLED=AUTO|true); otherwise libx264 (CPU)."""
+    try:
+        from .. import hardware
+        from ..config import get_settings
+
+        enc = hardware.encoder(get_settings())
+    except Exception:  # noqa: BLE001 - encoder detection must never break rendering
+        enc = "libx264"
+    if enc == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", str(crf + 2), "-b:v", "0", "-profile:v", "high",
+                "-pix_fmt", "yuv420p", "-r", str(FPS)]
     return [
         "-c:v",
         "libx264",
