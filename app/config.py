@@ -136,6 +136,8 @@ class Settings:
     paid_boost_enabled: bool = False  # paid promotion prep; never spends without per-campaign budget approval
     app_timezone: str = "Asia/Phnom_Penh"
     daily_video_limit: int = 3  # scheduler: videos generated per day
+    agent_enabled: bool = False  # Master Agent default (the setup wizard / control center can turn it on)
+    daily_video_target: int = 3  # Master Agent: original videos planned per day
     analytics_refresh_hours: int = 12  # re-fetch official metrics of published posts this often (0 = off)
     weekly_report_enabled: bool = True  # build last week's report automatically every Monday
     weekly_report_hour: int = 8  # local hour (APP_TIMEZONE) on Monday when the report is built
@@ -273,8 +275,10 @@ def get_settings() -> Settings:
         require_khmer_review=_bool("REQUIRE_KHMER_REVIEW", True),
         organic_boost_enabled=_bool("ORGANIC_BOOST_ENABLED", True),
         paid_boost_enabled=_bool("PAID_BOOST_ENABLED", False),
-        app_timezone=os.getenv("APP_TIMEZONE", "Asia/Phnom_Penh").strip() or "Asia/Phnom_Penh",
+        app_timezone=(os.getenv("APP_TIMEZONE") or os.getenv("TIMEZONE") or "Asia/Phnom_Penh").strip() or "Asia/Phnom_Penh",
         daily_video_limit=max(0, min(24, _int("DAILY_VIDEO_LIMIT", 3))),
+        agent_enabled=_bool("AGENT_ENABLED", False),
+        daily_video_target=max(1, min(6, _int("DAILY_VIDEO_TARGET", 3))),
         analytics_refresh_hours=max(0, min(168, _int("ANALYTICS_REFRESH_HOURS", 12))),
         weekly_report_enabled=_bool("WEEKLY_REPORT_ENABLED", True),
         weekly_report_hour=max(0, min(23, _int("WEEKLY_REPORT_HOUR", 8))),

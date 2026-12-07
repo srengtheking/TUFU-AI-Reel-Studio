@@ -129,8 +129,11 @@ def idempotency_key(video_job_id: str, video_file: str, account_id: str) -> str:
 
 def create(settings: Settings, *, video_job_id: str, account_id: str, title: str, description: str = "", hashtags: str = "",
            privacy: str = "", options: dict | None = None, scheduled_at: float | None = None, video_file: str = "reel.mp4",
-           approve: bool = False) -> tuple[dict, bool]:
-    """Returns (job, created). The same video is never queued twice for the same account."""
+           approve: bool = False, require_approval: bool = False) -> tuple[dict, bool]:
+    """Returns (job, created). The same video is never queued twice for the same account.
+
+    ``require_approval`` keeps the post waiting even when AUTO_PUBLISH_ENABLED allows automatic approval (used by the
+    Master Agent for accounts you did not allow for autonomous posting and for TikTok's per-post consent)."""
     acc = accounts.get(settings, account_id)
     if not acc:
         raise PublishError("Unknown social account")
@@ -168,7 +171,7 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
     if probs:
         raise PublishError("Cannot publish: " + "; ".join(probs))
     now = time.time()
-    approved = approve or (settings.auto_publish_enabled and not settings.require_publish_approval)
+    approved = not require_approval and (approve or (settings.auto_publish_enabled and not settings.require_publish_approval))
     hold = ""
     if approved:
         from ..assistant import rights

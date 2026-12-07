@@ -277,6 +277,12 @@ class Worker:
         except Exception:  # noqa: BLE001
             log.exception("scheduler tick failed")
         try:
+            from . import master
+
+            master.tick(self.s)  # Master Agent daily workflow (off unless you started it)
+        except Exception:  # noqa: BLE001
+            log.exception("master agent tick failed")
+        try:
             from .assistant import report
 
             report.tick(self.s)

@@ -57,6 +57,9 @@ def set_mode(settings: Settings, mode: str, reason: str = "") -> dict:
     _put(settings, mode, reason)
     if mode == "stopped":
         effects = emergency_effects(settings)
+        from . import master
+
+        effects |= master.on_emergency_stop(settings)
     return state(settings) | {"effects": effects}
 
 

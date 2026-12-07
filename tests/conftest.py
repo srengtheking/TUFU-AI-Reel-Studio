@@ -60,7 +60,8 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
               "META_APP_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"):
         monkeypatch.setenv(k, "")  # AI video / publishing credentials: only what a test sets
     for k in ("FREE_ONLY", "VIDEO_PROVIDER", "DAILY_AI_BUDGET_USD", "VIDEO_DAILY_LIMIT", "COMFYUI_VIDEO_COST",
-              "VIDEO_GENERATION_ENABLED", "AUTO_PUBLISH_ENABLED", "REQUIRE_PUBLISH_APPROVAL", "DAILY_VIDEO_LIMIT"):
+              "VIDEO_GENERATION_ENABLED", "AUTO_PUBLISH_ENABLED", "REQUIRE_PUBLISH_APPROVAL", "DAILY_VIDEO_LIMIT",
+              "AGENT_ENABLED", "DAILY_VIDEO_TARGET", "TIMEZONE"):
         monkeypatch.delenv(k, raising=False)  # defaults
     monkeypatch.setenv("OPENVERSE_ENABLED", "false")
     monkeypatch.setenv("WIKIMEDIA_ENABLED", "false")

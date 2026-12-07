@@ -1008,7 +1008,24 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Not verified: female speakers and noisy/music recordings (the first 6 dev clips are all male read speech);
   Khmer captions burned into a rendered video from real ASR output.
 
+## Phase — AI Master Agent (2026-12-07)
+- Added: `app/master.py` (stored daily workflow: analyze → research → plan → script → fact check → render → review →
+  metadata → queue → report; atomic claims, retries with backoff, restart recovery, Manual/Assisted/Autonomous,
+  no filler videos, emergency stop integration), `app/assistant/payouts.py` (Payout Center, last-4 masking only),
+  `app/api_master.py` (master, notifications, daily reports, payouts, backups), migration v17, `AGENT_ENABLED`,
+  `DAILY_VIDEO_TARGET`, `TIMEZONE` alias; publisher `require_approval`; React page `pages/Master.jsx` (control
+  center, 8-step wizard, decisions, notifications), Business reports, Payout Center, Backup; nav groups
+  Workspace/Content/Social/Business/System. Docs: AI_AGENT_GUIDE.md, MONETIZATION_GUIDE.md, SOCIAL_ACCOUNT_SETUP.md,
+  README, USER_GUIDE (section 11 + menu), TEST_REPORT, .env.example.
+- Evidence: ruff clean; frontend build ok; full suite 393 passed, 2 deselected (417 s); Docker rebuilt, health ok;
+  live Docker scratch run with Ollama produced a 31.4 s 1080x1920 reel through every agent step (details in
+  TEST_REPORT.md). Real instance: agent left off.
+- Open: fact check found 0/6 claims when the plan had no Wikipedia source (consider holding such videos);
+  USER_GUIDE_KM.md not yet updated for the agent; payout platform text is English-only in the Khmer UI;
+  Image to Reel not in the new nav; Facebook/TikTok still not live-tested.
+
 ## Next action
+E. AI Master Agent: decide whether a video with no fact-check evidence should be held; Khmer guide section; translate payout texts.
 Creator Business Platform spec — remaining, in order:
 A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.
 B. Done 2026-12-07 (content agent pause/resume/emergency stop, quality + rights gate, held/release).

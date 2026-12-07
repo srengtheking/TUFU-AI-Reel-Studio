@@ -31,28 +31,21 @@ The left menu has five groups; click a group to open it. **Dashboard** is always
 
 | Group | Menu | What it is for |
 |---|---|---|
-| Create | Long Video to Shorts | Cut a long video (file or link) into reels |
-| | AI Video Translator | New version of a video in another language (subtitles + voice) |
-| | Text to Video / Image to Video | One AI video clip from a prompt or an image |
-| | Video Editor | Storyboard, scenes, timing, captions, music, brand |
-| | One-click reel, AI movie, AI Image Generator, Text to Speech, Batch | Extra tools (section 3) |
-| Library | Media library | All your uploads, AI clips and stock items with source and licence |
-| | Projects, Brand kit | Everything you made; colours, fonts, logo |
-| Assistant & publishing | AI Assistant | Review, titles, hashtags, hook, cover, rights, preview, posting kit, chat |
-| | **Language check** | Check Khmer/English captions, scripts and translations; dictionary; Khmer check before publishing |
-| | Auto Publisher | Every post: approve, cancel, retry, open link |
-| | Social Accounts | Connect YouTube, Facebook Page, TikTok (official login); language per account |
-| | Content Calendar | Automatic schedules and the **Content agent** (pause / emergency stop) |
-| | Comment replies | Read YouTube comments and post replies you approve one by one |
-| | Publishing History | Everything that was posted |
-| Grow | Content research | Real topics, keywords, public channels, gaps, fact check, with sources |
-| | Content planner | Daily/weekly plans; one click turns an item into a reel |
-| | YouTube Trend Finder | Official YouTube trending and keyword search |
-| | Organic Boost | Free growth plan from real statistics |
+| Workspace | **AI Master Agent** | Daily workflow: plan → script → video → checks → posts → report (section 11) |
+| | AI Assistant | Review, titles, hashtags, hook, cover, preview, posting kit, chat |
+| | Language check | Check Khmer/English captions, scripts and translations; dictionary; Khmer check before publishing |
+| Content | Content research, YouTube Trend Finder, Content planner | Real topics with sources; daily/weekly plans |
+| | One-click reel, Video Editor, Text/Image to Video, AI movie, AI Image Generator | Make reels and clips (section 3) |
+| | Long Video to Shorts, AI Video Translator, Text to Speech | Cut long videos, translate, voices |
+| | Media library, Batch, Brand kit | Uploads with source and licence; many reels at once; colours, fonts, logo |
+| Social | Social Accounts, Auto Publisher, Content Calendar | Connect accounts; approve posts; schedules and the content agent controls |
+| | Comment replies, Organic Boost, Analytics, Publishing History | Replies you approve; free growth plan; official statistics; what was posted |
+| Business | Copyright checker | Rights and licences of each video (same as the Assistant's Rights tab) |
 | | Monetization & revenue | Program requirements vs your numbers; revenue ledger |
+| | **Payout Center** | Where to set up payouts, thresholds, your payout records (no money moves here) |
+| | **Business reports** | Daily reports from the agent |
 | | Paid Promotion | Off by default; plan only, you pay in the official ads tool |
-| | Analytics | Official statistics of published posts and the weekly report |
-| AI & system | AI Providers, Settings, System | Free AI services and keys; publishing app credentials; health |
+| System | AI Providers, Job manager, System, **Backup**, Settings | Free AI services and keys; all jobs; health; database backups; app credentials |
 
 The round **chat button** at the bottom-right of every page opens the AI Assistant.
 
@@ -286,3 +279,25 @@ Nothing here guarantees views, followers or income.
 | "YouTube … 403" after sign-in | Enable **YouTube Data API v3** in the same Google project |
 | "This Google account has no YouTube channel" | Pick the channel (Brand Account) at sign-in, or create a channel |
 | A job is stuck | **Projects** / **Auto Publisher** → Cancel, then Retry |
+
+---
+
+## 11. AI Master Agent
+
+**Workspace → AI Master Agent** runs the daily workflow for you with the studio's own tools. It is off until you press
+**Start agent**.
+
+1. Open **Setup wizard** and go through the 8 steps: accounts, monetization links, categories, languages, videos per
+   day, publishing times and platforms, permission mode and allowed accounts, then the readiness check.
+2. Choose a mode: **Manual** (you press Make reel for each planned video), **Assisted** (videos made automatically,
+   every post waits for your approval — the default) or **Autonomous** (posts approved automatically only for accounts
+   you tick, and only when `.env` allows it; TikTok always waits).
+3. Press **Start agent**. The **Control center** shows today's plan: each video's status, Release (held video),
+   Continue (after you rewrote a script), Retry and Skip.
+4. **Pause**, **Resume** and **Emergency stop** are at the top. Emergency stop cancels unfinished agent work and
+   deletes nothing.
+5. **Business reports** shows the daily report; **Payout Center** records payouts (last 4 characters only, never
+   passwords or codes); **Backup** makes a copy of the database.
+
+Without a text AI (Ollama or a free Gemini key) the agent plans topics but does not make generic filler videos: it
+asks you for a script instead. More in AI_AGENT_GUIDE.md, MONETIZATION_GUIDE.md and SOCIAL_ACCOUNT_SETUP.md.

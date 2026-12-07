@@ -1,4 +1,4 @@
-import { FiActivity, FiAward, FiBookOpen, FiMessageCircle, FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiChevronDown, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
+import { FiAlertTriangle, FiDatabase, FiFileText, FiShield, FiActivity, FiAward, FiBookOpen, FiMessageCircle, FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiChevronDown, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -27,6 +27,7 @@ import Research from "./pages/Research.jsx";
 import Planner from "./pages/Planner.jsx";
 import Money from "./pages/Money.jsx";
 import Language from "./pages/Language.jsx";
+import MasterAgent, { Backups, BusinessReports, PayoutCenter } from "./pages/Master.jsx";
 import { Analytics, AutoPublisher, PublishForm, PublishHistory, Settings, SocialAccounts } from "./pages/Publisher.jsx";
 import ContentCalendar from "./pages/Schedule.jsx";
 import Assistant, { AssistantPanel } from "./pages/Assistant.jsx";
@@ -78,45 +79,50 @@ function useTheme() {
 
 // Sidebar groups (dropdowns). Inside each group the order follows the product spec.
 const NAV_GROUPS = [
-  ["grp_create", FiFilm, [
-    ["create/long", "nav_long", FiScissors],
-    ["translator", "nav_translator", FiGlobe],
-    ["t2v", "nav_t2v", FiFilm],
-    ["i2v", "nav_i2v", FiImage],
-    ["create/text", "nav_editor", FiEdit3],
-    ["create/auto", "nav_quick", FiZap],
-    ["movie", "nav_movie", FiVideo],
-    ["aiimage", "nav_aiimage", FiFeather],
-    ["voices", "nav_tts", FiVolume2],
-    ["batch", "nav_batch", FiPlusSquare],
-  ]],
-  ["grp_library", FiFolder, [
-    ["media", "nav_media", FiLayers],
-    ["projects", "nav_projects", FiFolder],
-    ["brand", "nav_brand", FiDroplet],
-  ]],
-  ["grp_publish", FiShare2, [
+  ["grp_workspace", FiCpu, [
+    ["master", "nav_master", FiCpu],
     ["assistant", "nav_assistant", FiMessageSquare],
     ["language", "nav_language", FiBookOpen],
-    ["publisher", "nav_publisher", FiShare2],
+  ]],
+  ["grp_content", FiFilm, [
+    ["research", "nav_research", FiBookOpen],
+    ["trends", "nav_trends", FiActivity],
+    ["planner", "nav_planner", FiCalendar],
+    ["create/auto", "nav_quick", FiZap],
+    ["create/text", "nav_editor", FiEdit3],
+    ["t2v", "nav_t2v", FiFilm],
+    ["i2v", "nav_i2v", FiImage],
+    ["movie", "nav_movie", FiVideo],
+    ["aiimage", "nav_aiimage", FiFeather],
+    ["create/long", "nav_long", FiScissors],
+    ["translator", "nav_translator", FiGlobe],
+    ["voices", "nav_tts", FiVolume2],
+    ["media", "nav_media", FiLayers],
+    ["batch", "nav_batch", FiPlusSquare],
+    ["brand", "nav_brand", FiDroplet],
+  ]],
+  ["grp_social", FiShare2, [
     ["accounts", "nav_accounts", FiUsers],
+    ["publisher", "nav_publisher", FiShare2],
     ["calendar", "nav_content_calendar", FiCalendar],
     ["comments", "nav_comments", FiMessageCircle],
+    ["organic", "nav_organic", FiTrendingUp],
+    ["analytics", "nav_analytics", FiBarChart2],
     ["history", "nav_history", FiClock],
   ]],
-  ["grp_grow", FiTrendingUp, [
-    ["research", "nav_research", FiBookOpen],
-    ["planner", "nav_planner", FiCalendar],
-    ["trends", "nav_trends", FiActivity],
-    ["organic", "nav_organic", FiTrendingUp],
+  ["grp_business", FiAward, [
+    ["assistant/rights", "nav_rights", FiShield],
     ["money", "nav_money", FiAward],
-    ["paid", "nav_paid", FiDollarSign],
-    ["analytics", "nav_analytics", FiBarChart2],
+    ["payouts", "nav_payouts", FiDollarSign],
+    ["reports", "nav_reports", FiFileText],
+    ["paid", "nav_paid", FiAlertTriangle],
   ]],
   ["grp_system", FiSettings, [
     ["providers", "nav_providers", FiCpu],
-    ["settings", "nav_settings", FiSliders],
+    ["projects", "nav_job_manager", FiFolder],
     ["system", "nav_system", FiSettings],
+    ["backup", "nav_backup", FiDatabase],
+    ["settings", "nav_settings", FiSliders],
   ]],
 ];
 const NAV = [["dashboard", "nav_dashboard", FiGrid], ...NAV_GROUPS.flatMap(([, , items]) => items)];
@@ -131,7 +137,7 @@ function activeKey(section, sub) {
 function SideNav({ section, sub, onNavigate }) {
   const { t } = useI18n();
   const current = activeKey(section, sub);
-  const [open, setOpen] = useState(() => loadLocal("tufu-nav-open", { grp_create: true }));
+  const [open, setOpen] = useState(() => loadLocal("tufu-nav-open", { grp_workspace: true }));
   const currentGroup = NAV_GROUPS.find(([, , items]) => items.some(([k]) => k === current))?.[0];
   useEffect(() => {  // always reveal the group of the page you are on
     if (currentGroup && !open[currentGroup]) setOpen((o) => ({ ...o, [currentGroup]: true }));
@@ -236,6 +242,18 @@ function Shell() {
       break;
     case "money":
       page = <Money />;
+      break;
+    case "master":
+      page = <MasterAgent tab={sub} key={sub || "control"} />;
+      break;
+    case "reports":
+      page = <BusinessReports />;
+      break;
+    case "payouts":
+      page = <PayoutCenter />;
+      break;
+    case "backup":
+      page = <Backups />;
       break;
     case "language":
       page = <Language tab={sub} key={sub || "review"} />;

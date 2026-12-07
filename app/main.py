@@ -18,6 +18,7 @@ from .api_assistant import router as assistant_router
 from .api_reels import router as reels_router
 from .api_research import router as research_router
 from .api_language import router as language_router
+from .api_master import router as master_router
 from .api_video import router as video_router
 from .config import VERSION, get_settings
 from .db import migrate
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(assistant_router)
     app.include_router(research_router)
     app.include_router(language_router)
+    app.include_router(master_router)
     app.include_router(media_router)
     if FRONTEND.exists():
         app.mount(

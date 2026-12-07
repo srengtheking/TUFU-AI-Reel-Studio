@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import { loadLocal, saveLocal } from "./api.js";
 import { ASSIST } from "./i18n_assistant.js";
+import { MASTER } from "./i18n_master.js";
 
 const en = {
   app: "TUFU AI Reel Studio",
@@ -679,6 +680,7 @@ const en = {
   resets: "resets",
   voice_piper: "Piper (local, offline)",
   ...ASSIST.en,
+  ...MASTER.en,
 };
 
 const km = {
@@ -1355,6 +1357,7 @@ const km = {
   resets: "កំណត់ឡើងវិញ",
   voice_piper: "Piper (ក្នុងម៉ាស៊ីន គ្មានអ៊ីនធឺណិត)",
   ...ASSIST.km,
+  ...MASTER.km,
 };
 
 const DICTS = { en, km };

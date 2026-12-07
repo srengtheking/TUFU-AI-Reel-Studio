@@ -466,6 +466,95 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (job_id, file)
     );
     """,
+    # v17: Master Agent (daily runs, tasks with atomic claims, decision/audit log), notifications, daily business
+    # reports, payout setup per platform account and payout records (kept apart from revenue: never double-counted)
+    """
+    CREATE TABLE IF NOT EXISTS agent_runs (
+        id TEXT PRIMARY KEY,
+        day TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL,
+        plan_id TEXT NOT NULL DEFAULT '',
+        config TEXT NOT NULL DEFAULT '{}',
+        message TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS agent_tasks (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        agent TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        item_id TEXT NOT NULL DEFAULT '',
+        after TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 3,
+        next_at REAL NOT NULL DEFAULT 0,
+        output TEXT NOT NULL DEFAULT '{}',
+        error TEXT NOT NULL DEFAULT '',
+        started_at REAL,
+        finished_at REAL,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (run_id, key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_tasks_run ON agent_tasks(run_id, seq);
+    CREATE TABLE IF NOT EXISTS agent_decisions (
+        id TEXT PRIMARY KEY,
+        run_id TEXT NOT NULL DEFAULT '',
+        item_id TEXT NOT NULL DEFAULT '',
+        agent TEXT NOT NULL,
+        action TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_decisions_time ON agent_decisions(created_at);
+    CREATE TABLE IF NOT EXISTS notifications (
+        id TEXT PRIMARY KEY,
+        key TEXT NOT NULL UNIQUE,
+        level TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        link TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        read_at REAL
+    );
+    CREATE TABLE IF NOT EXISTS daily_reports (
+        day TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        created_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS payout_profiles (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        account TEXT NOT NULL DEFAULT '',
+        method TEXT NOT NULL DEFAULT 'unknown',
+        masked_ref TEXT NOT NULL DEFAULT '',
+        currency TEXT NOT NULL DEFAULT 'USD',
+        status TEXT NOT NULL DEFAULT 'not_started',
+        note TEXT NOT NULL DEFAULT '',
+        checked_on TEXT NOT NULL DEFAULT '',
+        updated_at REAL NOT NULL,
+        UNIQUE (platform, account)
+    );
+    CREATE TABLE IF NOT EXISTS payouts (
+        id TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        account TEXT NOT NULL DEFAULT '',
+        period TEXT NOT NULL DEFAULT '',
+        amount REAL NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        status TEXT NOT NULL,
+        paid_on TEXT NOT NULL DEFAULT '',
+        masked_ref TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    """,
 ]
 
 

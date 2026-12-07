@@ -233,3 +233,19 @@ All free, local-first and approval-based; nothing here guarantees views, followe
 - **Monetization & revenue** (Grow): each program's official requirements (YouTube Partner Program and its lower tier, TikTok Creator Rewards, Facebook in-stream ads, Subscriptions, Content Monetization), each with its source link and the date it was checked, compared with numbers you copy from the platforms. Unknown numbers stay unknown, and "numbers met" still means the platform reviews you. The revenue ledger records payouts, ads, affiliate, sponsorship income and costs as **actual**, **platform-reported** or **estimate** (never added together), per currency, with filters, grouping, CSV export and CSV report import with preview.
 
 Routes: `/api/trends/*`, `/api/research/*`, `/api/plans`, `/api/plan-items/*`, `/api/comments/*`, `/api/assistant/rights*`, `/api/money/*`, `/api/reports/weekly*`. Test evidence and what is not yet live-tested: [TEST_REPORT.md](TEST_REPORT.md) and `PROGRESS.md`.
+
+## AI Master Agent, Payout Center, reports and backups
+
+**Workspace → AI Master Agent** (off by default, `AGENT_ENABLED=false`) runs one stored daily workflow: analyze your
+own published results → Wikipedia/Wikimedia research → plan → script → fact check → render → quality + rights check
+→ titles/hashtags → posts → daily report. Tasks live in SQLite (`agent_runs`, `agent_tasks`) with atomic claims,
+retries with backoff, restart recovery and one task at a time. Modes: Manual, Assisted (default; every post waits
+for approval) and Autonomous (auto-approval only for accounts you tick and only if `AUTO_PUBLISH_ENABLED=true` and
+`REQUIRE_PUBLISH_APPROVAL=false`; TikTok always waits). Pause, Resume and Emergency stop are shared with the content
+agent. Without a text AI the agent makes no filler videos and asks for your script. Every decision is logged; in-app
+notifications only. **Payout Center** links each platform's official payout settings and thresholds and records
+payouts you enter (last 4 characters only; no withdrawals, no bank credentials). **Business reports** keeps the
+daily reports; **Backup** makes SQLite backups in `data/backups` (newest 20 kept). Guides:
+[AI_AGENT_GUIDE.md](AI_AGENT_GUIDE.md), [MONETIZATION_GUIDE.md](MONETIZATION_GUIDE.md),
+[SOCIAL_ACCOUNT_SETUP.md](SOCIAL_ACCOUNT_SETUP.md). Routes: `/api/master/*`, `/api/notifications*`,
+`/api/reports/daily`, `/api/payouts*`, `/api/backups`.
