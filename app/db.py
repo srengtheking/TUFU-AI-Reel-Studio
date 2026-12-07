@@ -777,6 +777,27 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE movie_storyboards ADD COLUMN movie TEXT NOT NULL DEFAULT '{}';
     """,
+    # v23: Realistic AI video engine — productions (a prompt or a movie storyboard) with their shot list, every
+    # generation attempt, motion-check results and owner decisions
+    """
+    CREATE TABLE IF NOT EXISTS real_productions (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'prompt',
+        project_id TEXT NOT NULL DEFAULT '',
+        storyboard_version INTEGER NOT NULL DEFAULT 0,
+        mode TEXT NOT NULL DEFAULT 'REALISTIC_VIDEO',
+        status TEXT NOT NULL DEFAULT 'planned',
+        settings TEXT NOT NULL DEFAULT '{}',
+        shots TEXT NOT NULL DEFAULT '[]',
+        notes TEXT NOT NULL DEFAULT '[]',
+        job_id TEXT NOT NULL DEFAULT '',
+        result TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_real_productions_project ON real_productions(project_id)
+    """,
 ]
 
 

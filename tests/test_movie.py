@@ -11,6 +11,8 @@ from tests.test_videogen import fakevid  # noqa: F401 - fixture reuse
 def _movie(client, run_jobs, **extra):
     body = {"premise": "A fisherman's daughter on the Tonle Sap searches for a lost lantern", "seconds": 20, "scenes": 3,
             "visuals": {"source": "template"}, "music": "none", "ai_video": "off",
+            # these tests cover stills and the labelled fallback: HYBRID_VIDEO (the strict default is tested in test_realvideo)
+            "production_mode": "HYBRID_VIDEO",
             "options": {"quality": "preview", "voice": {"provider": "none"}}, **extra}
     r = client.post("/api/movies", json=body)
     assert r.status_code == 202, r.text

@@ -153,7 +153,21 @@ def build_storyboard(req: MovieRequest, title: str, cast: list[MovieCharacter], 
     return Storyboard(title=title, lang=req.lang, scenes=out, source=source)
 
 
-def _ai_clips(ctx: JobContext, req: MovieRequest, sb: Storyboard, seed: int, report: list[dict], notes: list[str]) -> Storyboard:
+def production_policy(settings, req: MovieRequest, scenes: int) -> tuple[MovieRequest, str, bool]:  # type: ignore[no-untyped-def]
+    """Apply the production mode: strict realistic/animated video forces AI video for every scene and pauses on
+    used-up quotas instead of falling back to stills."""
+    from .realvideo.production import strict
+
+    mode = req.production_mode or settings.default_movie_mode
+    if mode == "IMAGE_MOTION":
+        return req.model_copy(update={"ai_video": "off"}), mode, False
+    if strict(settings, mode):
+        return req.model_copy(update={"ai_video": "only", "on_quota_exhausted": "pause", "ai_video_scenes": max(1, scenes)}), mode, True
+    return req, mode, False
+
+
+def _ai_clips(ctx: JobContext, req: MovieRequest, sb: Storyboard, seed: int, report: list[dict], notes: list[str],
+              strict_mode: bool = False) -> Storyboard:
     from . import videogen
     from .videogen.base import VideoRequest
 
@@ -179,6 +193,11 @@ def _ai_clips(ctx: JobContext, req: MovieRequest, sb: Storyboard, seed: int, rep
         except ProviderError as e:
             if isinstance(e, videogen.QuotaPaused) and req.on_quota_exhausted == "pause":
                 raise  # worker pauses the job; finished scenes are reused from the cache on resume (same seed)
+            if strict_mode and isinstance(e, videogen.PolicyError):
+                from .realvideo.production import NeedsOwner
+
+                raise NeedsOwner(f"Realistic video mode: scene {i + 1} cannot be generated now ({e}); the movie is on "
+                                 "hold instead of being made from stills") from e
             if req.ai_video == "only":
                 raise ProviderError(f"AI video 'only' mode: scene {i + 1} could not be generated: {e}") from e
             notes.append(f"Scene {i + 1}: AI video unavailable ({str(e)[:160]}); used a cinematic still instead")
@@ -186,6 +205,14 @@ def _ai_clips(ctx: JobContext, req: MovieRequest, sb: Storyboard, seed: int, rep
             if isinstance(e, videogen.PolicyError):
                 break
             continue
+        if strict_mode:
+            from .realvideo import motionqc
+            from .realvideo.production import NeedsOwner
+
+            qc = motionqc.analyze(ctx.asset_path(asset["id"], expect="video")[1])
+            if qc["verdict"] not in motionqc.ACCEPTED:
+                raise NeedsOwner(f"Realistic video mode: the clip of scene {i + 1} failed the motion check ({qc['verdict']}: "
+                                 f"{qc.get('reason')}); use the Realistic AI Video Studio for shot-by-shot repair")
         scenes[i] = sc.model_copy(update={"asset_id": asset["id"], "motion": "none", "trim_start": 0.0,
                                           "visual_source": f"aivideo:{info['provider']}"})
         report.append({"scene": i + 1, "ok": True, "provider": info["provider"], "model": info["model"],
@@ -204,10 +231,15 @@ def run(ctx: JobContext, req: MovieRequest) -> tuple[list[str], dict]:
     seed = movie_seed(req, title)
     ctx.progress(8, f"Script ready: {len(sb.scenes)} scenes, {len(cast)} character(s)")
 
+    req, mode, strict_mode = production_policy(s, req, len(sb.scenes))
+    if strict_mode:
+        notes.append(f"{mode}: every scene must be generated AI video that passes the motion check; no stills, no slideshow")
+    elif mode == "IMAGE_MOTION":
+        notes.append("IMAGE_MOTION: animated stills with camera moves (not AI video)")
     ai_report: list[dict] = []
     if req.ai_video != "off":
         with ctx.timed("ai video"):
-            sb = _ai_clips(ctx, req, sb, seed, ai_report, notes)
+            sb = _ai_clips(ctx, req, sb, seed, ai_report, notes, strict_mode)
 
     with ctx.stage(40, 55), ctx.timed("visuals"):
         # keep the film's camera moves (dolly / parallax / ken burns) instead of the reel defaults
@@ -230,7 +262,7 @@ def run(ctx: JobContext, req: MovieRequest) -> tuple[list[str], dict]:
         opts = opts.model_copy(update={"pacing": "fit_voice"})
 
     report = {"title": title, "seed": seed, "script_source": source,
-              "characters": [c.model_dump() for c in cast], "ai_video": ai_report, "visuals": vis_report, "notes": notes,
+              "characters": [c.model_dump() for c in cast], "ai_video": ai_report, "production_mode": mode, "visuals": vis_report, "notes": notes,
               "consistency": "Same character descriptions and seed in every scene prompt; reference images as start "
                              "frames. Independent generations can still differ in details."}
     (ctx.out / "movie-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

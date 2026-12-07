@@ -23,7 +23,8 @@ def test_parse_smi_and_auto_profile(hw):
     assert g[0]["name"] == "NVIDIA GeForce RTX 2050" and g[0]["vram_total_gb"] == 4.0 and g[0]["temperature_c"] == 52
     assert hw.auto_profile({"present": True, "gpus": g}) == "NVIDIA_LOW_VRAM"
     assert hw.auto_profile({"present": True, "gpus": [{"vram_total_gb": 8}]}) == "NVIDIA_STANDARD"
-    assert hw.auto_profile({"present": True, "gpus": [{"vram_total_gb": 24}]}) == "NVIDIA_HIGH_VRAM"
+    assert hw.auto_profile({"present": True, "gpus": [{"vram_total_gb": 16}]}) == "NVIDIA_HIGH_VRAM"
+    assert hw.auto_profile({"present": True, "gpus": [{"vram_total_gb": 24}]}) == "GPU_ADVANCED"  # realistic video brief
     assert hw.auto_profile({"present": False, "gpus": []}) == "CPU_ONLY"
 
 

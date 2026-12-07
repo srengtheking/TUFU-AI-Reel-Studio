@@ -66,6 +66,7 @@ import AIImage from "./pages/AIImage.jsx";
 import Movie from "./pages/Movie.jsx";
 import Hardware from "./pages/Hardware.jsx";
 import MovieStudio from "./pages/MovieStudio.jsx";
+import RealVideo from "./pages/RealVideo.jsx";
 import Trends from "./pages/Trends.jsx";
 import Comments from "./pages/Comments.jsx";
 import Research from "./pages/Research.jsx";
@@ -171,6 +172,7 @@ const NAV_GROUPS = [
     [
       ["movies", "nav_movie_projects", FiFilm],
       ["movie", "nav_movie", FiVideo],
+      ["realvideo", "nav_realvideo", FiFilm],
     ],
   ],
   [
@@ -323,6 +325,9 @@ function Shell() {
       break;
     case "hardware":
       page = <Hardware />;
+      break;
+    case "realvideo":
+      page = <RealVideo />;
       break;
     case "projects":
       page = <Projects id={sub} key={sub || "list"} />;

@@ -39,11 +39,13 @@ SIDECHAIN = "sidechaincompress=threshold=0.02:ratio=8:attack=20:release=600"
 LABELS = {
     "en": {"story": "Story", "cast": "Cast and voices", "pictures": "Pictures", "music": "Music", "ambience": "Ambience",
            "ai_story": "AI draft ({src})", "edited": "edited by hand", "ai_pictures": "AI images ({src}) with camera moves — not AI video",
+           "ai_video": "AI video ({src}), every shot motion-checked; no lip sync",
            "other_pictures": "Character sheets and placeholder cards", "amb_value": "synthesised locally (CC0)",
            "no_music": "none", "made": "Made with TUFU AI Reel Studio", "narrator": "Narrator"},
     "km": {"story": "សាច់រឿង", "cast": "តួអង្គ និងសំឡេង", "pictures": "រូបភាព", "music": "តន្ត្រី", "ambience": "សំឡេងបរិយាកាស",
            "ai_story": "សេចក្ដីព្រាងដោយ AI ({src})", "edited": "កែសម្រួលដោយមនុស្ស",
            "ai_pictures": "រូបភាព AI ({src}) មានចលនាកាមេរ៉ា — មិនមែនវីដេអូ AI ទេ",
+           "ai_video": "វីដេអូ AI ({src}) ពិនិត្យចលនាគ្រប់ឈុត គ្មានការធ្វើសមកាលកម្មបបូរមាត់",
            "other_pictures": "សន្លឹកតួអង្គ និងកាតជំនួស", "amb_value": "បង្កើតក្នុងកុំព្យូទ័រ (CC0)",
            "no_music": "គ្មាន", "made": "បង្កើតដោយ TUFU AI Reel Studio", "narrator": "អ្នកនិទានរឿង"},
 }
@@ -95,8 +97,14 @@ def movie_name(version: int, quality: str, ext: str = "mp4") -> str:
 
 
 # ------------------------------------------------------------------ checks
-def check_ready(settings: Settings, project: dict, sb: dict, quality: str) -> list[str]:
+def render_key(quality: str, source: str = "stills") -> str:
+    """Scene clips made from generated AI video shots are kept next to the still renders, under ``real-<quality>``."""
+    return f"real-{quality}" if source == "real" else quality
+
+
+def check_ready(settings: Settings, project: dict, sb: dict, quality: str, source: str = "stills") -> list[str]:
     """Problems that block assembly (empty list = ready): every scene approved, rendered and unchanged since."""
+    rkey = render_key(quality, source)
     sp = projects.screenplay(settings, project["id"], sb["screenplay_version"]) or {}
     scenes = {sc["seq"]: sc for sc in sp.get("scenes") or []}
     cast = {c["name"].lower(): c for c in characters.list_characters(settings, project["universe"])}
@@ -106,17 +114,19 @@ def check_ready(settings: Settings, project: dict, sb: dict, quality: str) -> li
         return ["The storyboard has no scenes"]
     for f in sb["frames"]:
         seq = f["seq"]
-        info = (f.get("render") or {}).get(quality) or {}
-        if not f.get("approved"):
+        info = (f.get("render") or {}).get(rkey) or {}
+        if source != "real" and not f.get("approved"):
             problems.append(f"Scene {seq}: approve its picture first")
         elif seq not in scenes:
             problems.append(f"Scene {seq} is not in the screenplay")
         elif not info.get("file") or not (scenerender.cache_dir(settings, project["id"]) / info["file"]).is_file():
-            problems.append(f"Scene {seq}: render it in {quality} quality first")
+            problems.append(f"Scene {seq}: render it in {quality} quality first" if source != "real"
+                            else f"Scene {seq}: its AI video shots are not all accepted and cut yet")
         else:
             parts, _ = scenerender.spoken_parts(scenes[seq], cast, project["lang"])
             silent = None if parts else max(scenerender.MIN_SCENE, min(scenerender.MAX_SILENT, float(scenes[seq].get("duration_s") or 5)))
-            if scenerender.scene_key(f | {"silent_seconds": silent}, parts, size, settings) != info.get("key"):
+            extra = {"picture_key": info["picture_key"]} if info.get("picture_key") else {}
+            if scenerender.scene_key(f | {"silent_seconds": silent} | extra, parts, size, settings) != info.get("key"):
                 problems.append(f"Scene {seq} changed after it was rendered: render it again")
     return problems
 
@@ -156,7 +166,8 @@ def title_text(project: dict, sp: dict, size: tuple[int, int]) -> tuple[str, dic
     return text, {"Title": (big, "&H00FFFFFF", True), "Sub": (small, "&H0000D4FF", False)}
 
 
-def credit_rows(settings: Settings, project: dict, sp: dict, sb: dict, music_credit: str | None, ambience: bool) -> list[tuple[str, str]]:
+def credit_rows(settings: Settings, project: dict, sp: dict, sb: dict, music_credit: str | None, ambience: bool,
+                video_models: list[str] | None = None) -> list[tuple[str, str]]:
     """(label, value) rows of the end credits, in the project language; honest about every source."""
     lab = LABELS.get(project["lang"], LABELS["en"])
     rows: list[tuple[str, str]] = [("", project["title"])]
@@ -177,7 +188,10 @@ def credit_rows(settings: Settings, project: dict, sp: dict, sb: dict, music_cre
     sources = {str(f.get("image_source") or "") for f in sb["frames"]}
     # short model names ("LCM_Dreamshaper_v7", not "SimianLuo/LCM_Dreamshaper_v7"): long tokens cannot wrap
     ai = sorted({(s.split("(", 1)[1].rstrip(")") if "(" in s else s).split("/")[-1] for s in sources if s.startswith("ai_image")})
-    rows.append((lab["pictures"], lab["ai_pictures"].format(src=", ".join(ai)) if ai else lab["other_pictures"]))
+    if video_models:
+        rows.append((lab["pictures"], lab["ai_video"].format(src=", ".join(video_models))))
+    else:
+        rows.append((lab["pictures"], lab["ai_pictures"].format(src=", ".join(ai)) if ai else lab["other_pictures"]))
     rows.append((lab["music"], music_credit or lab["no_music"]))
     if ambience:
         rows.append((lab["ambience"], lab["amb_value"]))
@@ -260,11 +274,13 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
     pr = ctx.params
     pid, version = pr["project_id"], int(pr["version"])
     quality = pr.get("quality") or "preview"
+    source = "real" if pr.get("source") == "real" else "stills"
+    rkey = render_key(quality, source)
     p = projects.get(s, pid)
     sb = storyboard.get(s, pid, version)
     if not p or not sb:
         raise ProviderError("Storyboard not found")
-    if problems := check_ready(s, p, sb, quality):
+    if problems := check_ready(s, p, sb, quality, source):
         raise ProviderError("; ".join(problems[:6]))
     sp = projects.screenplay(s, pid, sb["screenplay_version"]) or {}
     scenes = {sc["seq"]: sc for sc in sp.get("scenes") or []}
@@ -277,6 +293,7 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         # 1. title and credits cards
         ctx.progress(5, "Title and credits")
         music_path, music_credit = _music(ctx, str(pr.get("music") or "auto"), p, sp)
+        models = sorted({m for f in sb["frames"] for m in ((f.get("render") or {}).get(rkey) or {}).get("models") or []})             if source == "real" else []
         use_amb = bool(pr.get("ambience", True))
         clips: list[Path] = []
         title_s = 0.0
@@ -288,11 +305,11 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
             clips.append(work / "title.mp4")
             title_s = TITLE_S
         cache = scenerender.cache_dir(s, pid)
-        scene_clips = [cache / f["render"][quality]["file"] for f in sb["frames"]]
+        scene_clips = [cache / f["render"][rkey]["file"] for f in sb["frames"]]
         clips += scene_clips
         credits_s = 0.0
         if pr.get("credits", True):
-            rows = credit_rows(s, p, sp, sb, music_credit, use_amb)
+            rows = credit_rows(s, p, sp, sb, music_credit, use_amb, models)
             text, styles, n = credits_text(rows, size)
             credits_s = round(max(CREDITS_MIN_S, n * CREDITS_PER_LINE), 2)
             _card(ctx, _ass(size, s.caption_font, styles, text, credits_s), credits_s, size, work / "credits.mp4", None)
@@ -345,9 +362,9 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         for lang, cues in ((sub_lang, sub_km), ("en", sub_en)):
             if not cues or (lang == "en" and sub_lang == "en"):
                 continue
-            srt = mdir / movie_name(version, quality, f"{lang}.srt")
+            srt = mdir / movie_name(version, rkey, f"{lang}.srt")
             srt.write_text(cap.to_srt(cues), encoding="utf-8")
-            (mdir / movie_name(version, quality, f"{lang}.vtt")).write_text(cap.to_vtt(cues), encoding="utf-8")
+            (mdir / movie_name(version, rkey, f"{lang}.vtt")).write_text(cap.to_vtt(cues), encoding="utf-8")
             subs[lang] = srt.name
             sub_files.append((srt, {"km": "khm", "en": "eng"}[lang]))
 
@@ -380,7 +397,7 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         for j, (_, code) in enumerate(sub_files):
             maps += ["-map", f"{sub_in + j}:s"]
             meta += [f"-metadata:s:s:{j}", f"language={code}"]
-        out = mdir / movie_name(version, quality)
+        out = mdir / movie_name(version, rkey)
         tmp = out.with_suffix(".part.mp4")
         ctx.ffmpeg([*args, "-filter_complex", ";".join(fc), *maps, "-c:v", "copy", *audio_encode_args(),
                     *(["-c:s", "mov_text", *meta] if sub_files else []), "-t", f"{total:.3f}", *mp4_args(), tmp])
@@ -396,8 +413,11 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
                   "music": music_credit, "music_volume": mv, "ducking": bool(pr.get("ducking", True)),
                   "ambience": kinds if use_amb else {}, "ambience_volume": av, "subtitles": subs,
                   "lufs": loud["lufs"], "true_peak": loud["true_peak"], "at": time.time(),
-                  "label": "movie: animated stills with camera moves, voices, captions, music and ambience (not AI video)"}
-        storyboard.save(s, pid, version, movie=(sb.get("movie") or {}) | {quality: result})
+                  "source": source, "video_models": models,
+                  "label": ("movie: generated AI video shots (motion-checked), voices, captions, music and ambience; no lip sync"
+                            if source == "real" else
+                            "movie: animated stills with camera moves, voices, captions, music and ambience (not AI video)")}
+        storyboard.save(s, pid, version, movie=(sb.get("movie") or {}) | {rkey: result})
     finally:
         storyboard.save(s, pid, version, status="ready")
     return [], {"project_id": pid, "version": version, "movie": result}

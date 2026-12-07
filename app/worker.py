@@ -21,6 +21,7 @@ from .config import Settings, get_settings
 from .context import JobContext, TimedOut, WorkerShutdown
 from . import storage
 from .videogen import QuotaPaused
+from .realvideo.production import NeedsOwner
 from .db import migrate
 from .media.ffmpeg import Cancelled
 from .providers import ProviderError
@@ -92,6 +93,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .moviestudio.assembly import run as run_assembly
 
         return run_assembly(ctx)
+    if kind == "real_video":
+        from .realvideo.production import run as run_real
+
+        return run_real(ctx)
     if kind == "movie":
         from .movie import run as run_movie
         from .schemas import MovieRequest
@@ -258,6 +263,11 @@ class Worker:
             self.repo.pause(job["id"], e.resume_at, f"Paused: {why}; resumes automatically about {when}. {e}")
             shutil.rmtree(ctx.work, ignore_errors=True)
             log.info("job %s paused until %s (free quotas used up)", job["id"], when)
+        except NeedsOwner as e:
+            # realistic video cannot continue without the owner: hold the job (Resume re-checks), never fall back
+            self.repo.pause(job["id"], self.repo.HOLD_UNTIL, f"On hold — owner decision needed. {e}")
+            shutil.rmtree(ctx.work, ignore_errors=True)
+            log.info("job %s held for the owner: %s", job["id"], e)
         except (ProviderError, ValueError, ValidationError) as e:
             self.repo.fail(job["id"], str(e))
         except Exception as e:  # noqa: BLE001 - report any failure on the job

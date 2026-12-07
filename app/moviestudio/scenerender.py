@@ -77,7 +77,8 @@ def spoken_parts(scene: dict, cast: dict[str, dict], lang: str) -> tuple[list[di
 def scene_key(frame: dict, parts: list[dict], size: tuple[int, int], settings: Settings) -> str:
     blob = json.dumps([RENDER_VERSION, frame.get("image_key"), frame.get("image"), frame.get("move"), size,
                        [(p["text"], p["voice"], p["rate"], p["pitch"]) for p in parts], settings.caption_font,
-                       frame.get("silent_seconds")], ensure_ascii=False)
+                       frame.get("silent_seconds")] + ([frame["picture_key"]] if frame.get("picture_key") else []),
+                      ensure_ascii=False)
     return hashlib.sha256(blob.encode()).hexdigest()[:20]
 
 
@@ -160,12 +161,23 @@ def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, d
     else:
         ctx.ffmpeg(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", total, *audio_encode_args(), audio])
 
-    # 2. picture: the frame image with its camera move
-    img = storyboard.frames_dir(s, project["id"]) / frame["image"]
-    if not frame.get("image") or not img.is_file():
-        raise ProviderError(f"Scene {frame['seq']} has no frame image")
+    # 2. picture: generated AI video shots of the scene (realistic video engine), else the frame image with its camera move
     still = work / "still.mp4"
-    image_clip(ctx, img, total, frame.get("move") or "ken_burns", size, still)
+    if frame.get("picture"):
+        pic = Path(frame["picture"])
+        have = float(media_info(pic).duration or 0)
+        if have + 0.05 < total:
+            notes.append(f"Scene {frame['seq']}: the generated shots are {have:.1f} s for {total:.1f} s of speech; "
+                         f"the last frame is held for {total - have:.1f} s")
+        W2, H2 = size
+        ctx.ffmpeg(["-i", pic, "-vf", f"scale={W2}:{H2}:force_original_aspect_ratio=increase,crop={W2}:{H2},setsar=1,fps=30,"
+                    f"tpad=stop_mode=clone:stop_duration={max(0.0, total - have) + 0.5:.3f},format=yuv420p",
+                    "-an", "-t", total, *video_encode_args(), still])
+    else:
+        img = storyboard.frames_dir(s, project["id"]) / frame["image"]
+        if not frame.get("image") or not img.is_file():
+            raise ProviderError(f"Scene {frame['seq']} has no frame image")
+        image_clip(ctx, img, total, frame.get("move") or "ken_burns", size, still)
 
     # 3. captions + fades, final encode
     vf = [f"fade=t=in:st=0:d={FADE}", f"fade=t=out:st={max(0.0, total - FADE):.3f}:d={FADE}"]

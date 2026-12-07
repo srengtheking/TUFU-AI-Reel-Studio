@@ -56,8 +56,25 @@ order in IMPLEMENTATION_PLAN.md. NVIDIA work is prepared but **not tested** (the
 | Storage budgets and free-space guard | Implemented | jobs pause below 30 GB free |
 | Hardware dashboard | Implemented | AI & system → Hardware |
 | Migration scripts (encrypted, checksums, no duplicate publishing) | Implemented, sample-tested | NEW_COMPUTER_MIGRATION_GUIDE.md |
-| Movie modes (animated / cinematic / real AI video / hybrid) | Partial | cinematic stills + camera moves exist (`app/movie.py`); real AI video only from free remote services; no local video model |
+| Movie modes (animated / cinematic / real AI video / hybrid) | Implemented (strict) | REALISTIC_VIDEO default: generated motion only, motion-checked, repair then owner review, hold instead of stills; HYBRID and IMAGE_MOTION labelled. Real AI video only from free remote services; no local video model |
 | Phase B (new PC) | **Blocked** until the PC arrives | |
+
+## Realistic AI Video Engine brief (2026-12-07/08)
+
+| Area | Status | Notes |
+|---|---|---|
+| Strict realistic mode + config | Implemented, tested | never silently replaced by stills/slideshow; job held with reasons and options |
+| Hardware profiles AUTO … GPU_ADVANCED | Implemented | GPU_* aliases; GPU behaviour not tested (no GPU) |
+| Model catalogue / Model Manager | Implemented | model-card facts, verdicts per hardware; nothing downloaded |
+| Cinematic Director | Implemented, tested | shot plans with actions, speakers, lip-sync flags, continuity |
+| Motion QC (detects slideshows) | Implemented, calibrated | VIDEO_GENERATION_BENCHMARK.md |
+| Automatic repair (≤ 3) + owner review | Implemented, tested | |
+| Long-movie shot pipeline (cache, pause/resume) | Implemented | quota pause tested; a full movie not run (free quota) |
+| Character consistency | Partial | same look words + last-frame continuity; not verified automatically |
+| Dialogue / lip sync | **Missing** | no lip-sync model installed (MuseTalk candidate, GPU) — shots labelled |
+| Low-VRAM local workflows | **Blocked** | no NVIDIA GPU, no ComfyUI here (Phase B) |
+| UI "Realistic AI Video Studio" | Implemented | en/km, backed by the API |
+| Live acceptance | Test 1 passed checks (stylised look); 2–5 not run; 6 passed (automated) | REALISTIC_MOVIE_TEST_REPORT.md |
 
 ## Next phases (dependency order)
 

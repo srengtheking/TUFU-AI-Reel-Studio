@@ -528,7 +528,32 @@ Not verified / limitations:
   the credits. Details: MOVIE_GENERATION_TEST_REPORT.md.
 - Not verified: anything by ear (music level, ducking, ambience, voices); per-event SFX not built.
 
+## Phase — Realistic AI Video Engine (2026-12-07/08)
+- Added: `app/realvideo/` — `motionqc.py` (OpenCV feature tracking: generative / layered / camera-only / static /
+  corrupt; only generative accepted), `catalog.py` (11 video / talking-head / lip-sync models with model-card facts
+  and a verdict per hardware profile), `director.py` (shot plan per scene: type, camera, characters with action,
+  expression, look, environment motion, speech timing → speaker, lip-sync flag, start frame, prompt),
+  `production.py` (job `real_video`: per-shot generation via videogen, last-frame continuity, motion check, up to
+  `VIDEO_REPAIR_ATTEMPTS` tries with new seed + stronger motion words, owner review accept/retry/skip, `NeedsOwner`
+  hold when no provider, quota pause, cut with upscaling label; movie mode cuts scenes through the normal scene render
+  with voices + captions). Migration v23 `real_productions`. `api_realvideo.py` (`/api/realvideo/status|models|plan|
+  qc|productions…`). Config: DEFAULT_MOVIE_MODE=REALISTIC_VIDEO, REQUIRE_GENERATIVE_VIDEO, ALLOW_STATIC_IMAGE_FALLBACK,
+  ALLOW_SLIDESHOW_FALLBACK, VIDEO_REPAIR_ATTEMPTS; hardware profile aliases GPU_LOW_VRAM/STANDARD/HIGH_VRAM + new
+  GPU_ADVANCED (≥ 24 GB). Old AI movie job: `production_mode` (strict realistic forces AI video for every scene,
+  motion-checked, holds instead of stills). Assembly: `source: real` (scene cuts under `real-<quality>`, credits
+  "AI video …, motion-checked; no lip sync"). UI: Create → Realistic AI Video (en/km) + mode select on the AI movie page.
+- Evidence: tests/test_realvideo.py 16 passed; full suite 511 passed + 6 expected failures (strict default and the
+  new 24 GB profile) → test_movie/test_hardware updated, 16 passed. ruff clean, frontend build ok, Docker rebuilt,
+  `/api/realvideo/status` live (CPU_ONLY, usable now: LTX-Video and Wan 2.2 via the free HF Space only).
+- Live Test 1 (forest walk): 2 LTX shots via HF ZeroGPU, both `generative_motion` at the first try (0.174 / 0.212),
+  shot 2 from shot 1's last frame, 720×1280 cut 10.2 s, labelled upscaled from 480×832, 71 s. Viewed: real walking,
+  consistent outfit; stylised CG look, not photorealistic. REALISTIC_MOVIE_TEST_REPORT.md.
+- Not verified / blocked: lip sync (no model), two-character, action and Khmer realistic movies live (free quota),
+  any local model (**no NVIDIA GPU, no ComfyUI**: the hardware blocker).
+
 ## Next action
+R. Realistic video: run Tests 2–4 when the free quota allows (one production per day); on the NVIDIA PC benchmark
+   CogVideoX-2B / Wan 2.1 1.3B / MuseTalk via ComfyUI (owner approves each download). See NEXT_TASK.md.
 M. Movie Studio A13: movie QC + automatic scene repair (see NEXT_TASK.md). Before moving PCs: run
    `scripts\export-migration.ps1` on the real data with the owner present.
 H. Let the agent make one video: confirm QC/auto-repair live and the Quality report button on the phone; check that

@@ -462,6 +462,10 @@ class MovieRequest(BaseModel):
     # when every permitted free quota is used up: pause the job until the quota resets, or finish now with
     # cinematic stills for the remaining scenes (labelled)
     on_quota_exhausted: Literal["fallback", "pause"] = "fallback"
+    # REALISTIC_VIDEO / ANIMATED_VIDEO: every scene must be generated AI video (strict unless the owner allowed
+    # fallbacks in the settings); HYBRID_VIDEO: AI video where possible, labelled stills elsewhere; IMAGE_MOTION:
+    # animated stills only (labelled). Empty = DEFAULT_MOVIE_MODE.
+    production_mode: Literal["", "REALISTIC_VIDEO", "ANIMATED_VIDEO", "HYBRID_VIDEO", "IMAGE_MOTION"] = ""
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)  # one seed for every scene (consistency)
     visuals: AutoVisualsOptions = Field(default_factory=AutoVisualsOptions)
     music: Literal["auto", "none"] | str = "auto"

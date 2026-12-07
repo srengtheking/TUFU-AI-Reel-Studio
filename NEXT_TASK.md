@@ -1,5 +1,22 @@
 # Next task
 
+**R — Realistic AI video: remaining live acceptance tests, then Phase B benchmarks**
+
+1. One production per day within the free Hugging Face quota (5 GPU-min / 24 h): Test 3 action (one character
+   running, 2 shots), Test 4 environment (rain on a temple), Test 2 two characters talking (expect no lip sync;
+   check that both characters stay distinct). Record verdicts, repairs and frames viewed in
+   REALISTIC_MOVIE_TEST_REPORT.md. Prompts asking for "photorealistic" came out stylised (Test 1): try the Wan 2.2
+   image-to-video preset from a photographic start picture.
+2. Khmer realistic movie: a 30-second, 2-scene Khmer project (about 6–8 shots) as a movie production, then Finish the
+   movie with `source: real`; check Khmer captions by eye.
+3. Phase B (new NVIDIA PC only): ComfyUI + CogVideoX-2B (4 GB-class card figure) and MuseTalk lip sync —
+   owner approves every download (size + licence first); benchmark into VIDEO_GENERATION_BENCHMARK.md; only then
+   mark a model "usable locally".
+
+Owner to do: look at the Test 1 cut (Create → Realistic AI Video → "Acceptance test 1: forest walk").
+
+Earlier queue (unchanged):
+
 **A13 — Movie QC and automatic scene repair** (IMPLEMENTATION_PLAN.md; assembly itself was done in A12).
 
 1. Movie QC on the finished movie (reuse `app/qc.py` / `assistant/review.measure` where possible): ffprobe streams,

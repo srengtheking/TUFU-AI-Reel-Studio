@@ -1,0 +1,529 @@
+import { FiFilm, FiPlay, FiRefreshCw } from "react-icons/fi";
+import { useCallback, useEffect, useState } from "react";
+import { api, fmtDate } from "../api.js";
+import { useI18n } from "../i18n.jsx";
+import {
+  Empty,
+  ErrorBox,
+  Field,
+  Select,
+  Spinner,
+  useAssets,
+  useToast,
+} from "../components/ui.jsx";
+
+const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
+const ACTIVE = ["generating"];
+const Pick = ({ options, ...rest }) => <Select {...rest} options={options.map(([value, label]) => ({ value, label }))} />;
+
+/** Create → Realistic AI Video Studio: engine status, model manager, director plan, productions with shot-by-shot
+ * motion check results and owner review, and the quality inspector. Everything comes from /api/realvideo. */
+export default function RealVideo() {
+  const { t } = useI18n();
+  const [st, setSt] = useState(null);
+  const [list, setList] = useState([]);
+  const [error, setError] = useState(null);
+  const [open, setOpen] = useState("");
+
+  const load = useCallback(
+    () =>
+      Promise.all([api("/api/realvideo/status"), api("/api/realvideo/productions")])
+        .then(([s, l]) => {
+          setSt(s);
+          setList(l);
+          setError(null);
+        })
+        .catch(setError),
+    [],
+  );
+  useEffect(() => {
+    load();
+    const id = setInterval(() => api("/api/realvideo/productions").then(setList).catch(() => {}), 5000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  if (!st) return <div className="page">{error ? <ErrorBox error={error} /> : <Spinner />}</div>;
+  const strict = st.require_generative_video && !st.allow_static_image_fallback && !st.allow_slideshow_fallback;
+  return (
+    <div className="page">
+      <header className="page-head">
+        <h1>
+          <FiFilm className="inline-icon" aria-hidden="true" /> {t("nav_realvideo")}
+        </h1>
+        <p className="muted">{fill(t("rv_intro"), { n: st.repair_attempts })}</p>
+      </header>
+      <ErrorBox error={error} />
+      <section className="card">
+        <h2>{t("rv_engine")}</h2>
+        <p>
+          <b>{t("rv_mode")}:</b> {st.default_mode} — {strict ? t("rv_strict_on") : t("rv_strict_off")}
+        </p>
+        <p>
+          <b>{t("rv_profile")}:</b> {st.profile}{" "}
+          <span className="muted">({st.profile_reason})</span>
+        </p>
+        {!st.gpu.present && <p className="warn">{t("rv_gpu_none")}</p>}
+        <p>
+          <b>{t("rv_usable")}:</b> {st.usable_now.length ? st.usable_now.join(", ") : t("rv_usable_none")}
+        </p>
+        <p>
+          <b>{t("rv_lipsync")}:</b> <span className="muted">{st.lip_sync}</span>
+        </p>
+      </section>
+      <NewProduction
+        onCreated={(p) => {
+          load();
+          setOpen(p.id);
+        }}
+      />
+      <section className="card">
+        <h2>{t("rv_productions")}</h2>
+        {!list.length && <Empty>{t("rv_none")}</Empty>}
+        {list.map((p) => (
+          <div key={p.id} className="rv-prod">
+            <button
+              className="btn"
+              aria-expanded={open === p.id}
+              onClick={() => setOpen(open === p.id ? "" : p.id)}
+            >
+              {p.title} · {p.mode} · {t(`st_${p.status}`)} · {p.shots.length} {t("rv_shot").toLowerCase()}
+              {Object.entries(p.counts)
+                .map(([k, v]) => ` · ${v} ${t(`st_${k}`)}`)
+                .join("")}
+            </button>
+            {open === p.id && <Production id={p.id} onChange={load} />}
+          </div>
+        ))}
+      </section>
+      <Models />
+      <Inspector />
+    </div>
+  );
+}
+
+function NewProduction({ onCreated }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [f, setF] = useState({
+    source: "prompt",
+    prompt: "",
+    seconds: 5,
+    clip_seconds: 5,
+    aspect: "9:16",
+    style: "realistic",
+    project_id: "",
+    version: 1,
+  });
+  const [projects, setProjects] = useState([]);
+  const [versions, setVersions] = useState([]);
+  const [plan, setPlan] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
+
+  useEffect(() => {
+    if (f.source === "movie" && !projects.length)
+      api("/api/movie-projects").then(setProjects).catch(setError);
+  }, [f.source, projects.length]);
+  useEffect(() => {
+    if (f.source !== "movie" || !f.project_id) return;
+    api(`/api/movie-projects/${f.project_id}/storyboards`)
+      .then((d) => {
+        setVersions(d.versions || []);
+        if (d.latest) setF((x) => ({ ...x, version: d.latest.version }));
+      })
+      .catch(setError);
+  }, [f.source, f.project_id]);
+
+  const body = () => ({
+    ...f,
+    seconds: Number(f.seconds),
+    clip_seconds: Number(f.clip_seconds),
+    version: f.source === "movie" ? Number(f.version) : 0,
+  });
+  const showPlan = () =>
+    api("/api/realvideo/plan", {
+      method: "POST",
+      json: { project_id: f.project_id, version: Number(f.version), clip_seconds: Number(f.clip_seconds) },
+    })
+      .then(setPlan)
+      .catch(setError);
+  const create = (start) => {
+    setBusy(true);
+    api("/api/realvideo/productions", { method: "POST", json: { ...body(), start } })
+      .then((p) => {
+        toast(t("rv_create"));
+        setError(null);
+        onCreated(p);
+      })
+      .catch(setError)
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <section className="card">
+      <h2>{t("rv_new")}</h2>
+      <ErrorBox error={error} />
+      <Field label={t("rv_source")}>
+        <Pick
+          value={f.source}
+          onChange={set("source")}
+          options={[
+            ["prompt", t("rv_src_prompt")],
+            ["movie", t("rv_src_movie")],
+          ]}
+        />
+      </Field>
+      {f.source === "prompt" ? (
+        <>
+          <Field label={t("rv_prompt")}>
+            <textarea rows={3} value={f.prompt} onChange={set("prompt")} placeholder={t("rv_prompt_ph")} />
+          </Field>
+          <Field label={t("rv_seconds")}>
+            <input type="number" min={2} max={60} value={f.seconds} onChange={set("seconds")} />
+          </Field>
+        </>
+      ) : (
+        <>
+          <Field label={t("rv_project")}>
+            <Pick
+              value={f.project_id}
+              onChange={set("project_id")}
+              options={[["", "—"], ...projects.map((p) => [p.id, p.title || p.idea?.slice(0, 60) || p.id])]}
+            />
+          </Field>
+          <Field label={t("rv_version")}>
+            <Pick
+              value={String(f.version)}
+              onChange={set("version")}
+              options={versions.map((v) => [String(v.version), `v${v.version} · ${fmtDate(v.created_at)}`])}
+            />
+          </Field>
+        </>
+      )}
+      <div className="grid-3">
+        <Field label={t("rv_clip")}>
+          <input type="number" min={2} max={8} value={f.clip_seconds} onChange={set("clip_seconds")} />
+        </Field>
+        <Field label={t("rv_aspect")}>
+          <Pick value={f.aspect} onChange={set("aspect")} options={["9:16", "16:9", "1:1"].map((a) => [a, a])} />
+        </Field>
+        <Field label={t("rv_style")}>
+          <Pick
+            value={f.style}
+            onChange={set("style")}
+            options={["realistic", "2d_animation", "3d_animation", "anime"].map((a) => [a, a])}
+          />
+        </Field>
+      </div>
+      <div className="row">
+        {f.source === "movie" && (
+          <button className="btn" disabled={!f.project_id} onClick={showPlan}>
+            {t("rv_plan")}
+          </button>
+        )}
+        <button className="btn" disabled={busy} onClick={() => create(false)}>
+          {t("rv_create")}
+        </button>
+        <button className="btn primary" disabled={busy} onClick={() => create(true)}>
+          {busy ? <Spinner /> : <FiPlay aria-hidden="true" />} {t("rv_create_start")}
+        </button>
+      </div>
+      {plan && (
+        <div>
+          <p>
+            <b>{fill(t("rv_shots_n"), { n: plan.count, s: plan.seconds, l: plan.lip_sync_shots })}</b>
+          </p>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{t("rv_shot")}</th>
+                <th>Type</th>
+                <th>Subjects</th>
+                <th>s</th>
+              </tr>
+            </thead>
+            <tbody>
+              {plan.shots.slice(0, 80).map((s) => (
+                <tr key={s.id}>
+                  <td>{s.id}</td>
+                  <td>
+                    {s.type} · {s.camera}
+                  </td>
+                  <td>
+                    {s.subjects.map((x) => `${x.character}: ${x.action}`).join(", ") || s.environment_motion.join(", ")}
+                    {s.lip_sync === "needed" ? " · lip sync" : ""}
+                  </td>
+                  <td>{s.seconds}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Production({ id, onChange }) {
+  const { t } = useI18n();
+  const [p, setP] = useState(null);
+  const [error, setError] = useState(null);
+  const load = useCallback(() => api(`/api/realvideo/productions/${id}`).then(setP).catch(setError), [id]);
+  useEffect(() => {
+    load();
+    const iv = setInterval(load, 4000);
+    return () => clearInterval(iv);
+  }, [load]);
+  if (!p) return error ? <ErrorBox error={error} /> : <Spinner />;
+  const act = (path, json) =>
+    api(path, { method: "POST", json })
+      .then(() => {
+        load();
+        onChange();
+      })
+      .catch(setError);
+  const cut = p.result?.cut;
+  const hold = p.result?.hold;
+  return (
+    <div className="card">
+      <ErrorBox error={error} />
+      <div className="row">
+        {!p.busy_job && !ACTIVE.includes(p.status) && p.status !== "cut_ready" && (
+          <button className="btn primary" onClick={() => act(`/api/realvideo/productions/${id}/start`, {})}>
+            <FiPlay aria-hidden="true" /> {t("rv_start")}
+          </button>
+        )}
+        {p.busy_job && p.status === "held" && (
+          <button className="btn" onClick={() => act(`/api/jobs/${p.busy_job}/resume`)}>
+            <FiRefreshCw aria-hidden="true" /> {t("rv_resume_job")}
+          </button>
+        )}
+      </div>
+      {hold && p.status === "held" && (
+        <div className="warn" role="alert">
+          <b>{t("rv_held")}</b>
+          <p>{hold.reason}</p>
+          <b>{t("rv_options")}</b>
+          <ul>
+            {hold.options.map((o) => (
+              <li key={o}>{o}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {cut && (
+        <div>
+          <h3>{t("rv_cut")}</h3>
+          <video
+            controls
+            preload="metadata"
+            style={{ maxWidth: 320, width: "100%" }}
+            src={`/api/realvideo/productions/${id}/files/${cut.file}`}
+          />
+          <p className="muted">
+            {cut.label} · {cut.duration} s · {cut.models.join(", ")}
+          </p>
+          <p className="muted">
+            {t("rv_scaling")}: {cut.scaling_note}
+          </p>
+        </div>
+      )}
+      {p.source === "movie" && p.status === "cut_ready" && (
+        <p>
+          <a href={`#/movies/${p.project_id}`}>{t("rv_open_movie")}</a>
+        </p>
+      )}
+      <table className="table">
+        <thead>
+          <tr>
+            <th>{t("rv_shot")}</th>
+            <th>{t("rv_status")}</th>
+            <th>{t("rv_attempts")}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {p.shots.map((s) => (
+            <tr key={s.id}>
+              <td title={s.prompt}>
+                {s.id}
+                <br />
+                <small className="muted">
+                  {s.type} · {s.start_frame}
+                  {s.lip_sync === "needed" ? " · lip sync not applied" : ""}
+                </small>
+              </td>
+              <td>{t(`st_${s.status}`)}</td>
+              <td>
+                {s.attempts.map((a) => (
+                  <div key={a.n}>
+                    #{a.n} {t(`v_${a.qc?.verdict}`)}
+                    {a.qc?.outside_two_layers != null && ` (${Math.round(a.qc.outside_two_layers * 100)} %)`}
+                    {a.asset_id && (
+                      <>
+                        {" "}
+                        <a href={`/api/assets/${a.asset_id}/content`} target="_blank" rel="noreferrer">
+                          ▶
+                        </a>
+                      </>
+                    )}
+                    {s.status === "needs_owner_review" && a.asset_id && (
+                      <button
+                        className="btn"
+                        onClick={() =>
+                          act(`/api/realvideo/productions/${id}/shots/${s.id}/review`, { action: "accept", attempt: a.n })
+                        }
+                      >
+                        {t("rv_accept")}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </td>
+              <td>
+                {s.status === "needs_owner_review" && (
+                  <>
+                    <button
+                      className="btn"
+                      onClick={() => act(`/api/realvideo/productions/${id}/shots/${s.id}/review`, { action: "retry" })}
+                    >
+                      {t("rv_retry")}
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() => act(`/api/realvideo/productions/${id}/shots/${s.id}/review`, { action: "skip" })}
+                    >
+                      {t("rv_skip")}
+                    </button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!!p.notes.length && (
+        <details>
+          <summary>{t("rv_notes")}</summary>
+          <ul>
+            {p.notes.slice(-20).map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Models() {
+  const { t } = useI18n();
+  const [m, setM] = useState(null);
+  useEffect(() => {
+    api("/api/realvideo/models").then(setM).catch(() => {});
+  }, []);
+  if (!m) return null;
+  return (
+    <section className="card">
+      <h2>{t("rv_models")}</h2>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>{t("rv_model")}</th>
+            <th>{t("rv_tasks")}</th>
+            <th>{t("rv_vram")}</th>
+            <th>{t("rv_licence")}</th>
+            <th>{t("rv_local")}</th>
+            <th>{t("rv_remote")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {m.models.map((x) => (
+            <tr key={x.id}>
+              <td>
+                <a href={x.source} target="_blank" rel="noreferrer">
+                  {x.name}
+                </a>
+                {x.verified_here && (
+                  <>
+                    <br />
+                    <small className="muted">
+                      {t("rv_verified")}: {x.verified_here}
+                    </small>
+                  </>
+                )}
+              </td>
+              <td>{x.tasks.join(", ")}</td>
+              <td>
+                <small>{x.vram_stated}</small>
+              </td>
+              <td>
+                <small>{x.licence}</small>
+              </td>
+              <td>
+                <small>{x.verdict.local}</small>
+              </td>
+              <td>
+                <small>{x.verdict.remote || "—"}</small>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+function Inspector() {
+  const { t } = useI18n();
+  const { assets } = useAssets("video");
+  const [aid, setAid] = useState("");
+  const [r, setR] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const run = () => {
+    setBusy(true);
+    api("/api/realvideo/qc", { method: "POST", json: { asset_id: aid } })
+      .then((x) => {
+        setR(x);
+        setError(null);
+      })
+      .catch(setError)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <section className="card">
+      <h2>{t("rv_qc")}</h2>
+      <p className="muted">{t("rv_qc_intro")}</p>
+      <ErrorBox error={error} />
+      <div className="row">
+        <Field label={t("rv_qc_asset")}>
+          <Pick
+            value={aid}
+            onChange={setAid}
+            options={[["", "—"], ...(assets || []).map((a) => [a.id, a.original_name || a.filename || a.id])]}
+          />
+        </Field>
+        <button className="btn" disabled={!aid || busy} onClick={run}>
+          {busy ? <Spinner /> : null} {t("rv_qc_run")}
+        </button>
+      </div>
+      {r && (
+        <div>
+          <p>
+            <b>
+              {t("rv_verdict")}: {t(`v_${r.verdict}`)}
+            </b>{" "}
+            — {r.reason}
+          </p>
+          <p className="muted">
+            {r.width}×{r.height} · {r.fps} fps · {r.duration} s · outside 1 layer {r.outside_one_layer} · outside 2 layers{" "}
+            {r.outside_two_layers} · camera shift {r.camera_shift_px} px · frozen {r.frozen_ratio}
+          </p>
+          <p className="muted">{t("rv_qc_limits")}</p>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -60,7 +60,7 @@ class Settings:
     voxcpm_unload_ollama: bool = True  # free Ollama's RAM before VoxCPM loads
     heavy_wait: int = 1800  # seconds a heavy AI call waits for another one to finish
     # Hardware (see app/hardware.py and HARDWARE_OPTIMIZATION_STATUS.md)
-    hardware_profile: str = "AUTO"  # AUTO | CPU_ONLY | NVIDIA_LOW_VRAM | NVIDIA_STANDARD | NVIDIA_HIGH_VRAM
+    hardware_profile: str = "AUTO"  # AUTO | CPU_ONLY | NVIDIA_LOW_VRAM (GPU_LOW_VRAM) | NVIDIA_STANDARD | NVIDIA_HIGH_VRAM | GPU_ADVANCED
     gpu_enabled: str = "AUTO"  # AUTO | true | false
     nvenc_enabled: str = "AUTO"  # AUTO (use only after a real test encode) | true | false
     cpu_fallback: bool = True
@@ -122,6 +122,12 @@ class Settings:
     stock_safe_search: bool = True  # provider safe-search + local explicit-content filter on results
     # Generative AI video (cloud APIs; see PROVIDERS.md). FREE_ONLY blocks anything not verified free.
     free_only: bool = True
+    # Realistic video engine: REALISTIC_VIDEO | ANIMATED_VIDEO | HYBRID_VIDEO | IMAGE_MOTION (animated stills)
+    default_movie_mode: str = "REALISTIC_VIDEO"
+    require_generative_video: bool = True  # generative modes never fall back to stills or slideshows
+    allow_static_image_fallback: bool = False
+    allow_slideshow_fallback: bool = False
+    video_repair_attempts: int = 3  # bounded regenerations per shot when quality control fails
     video_generation_enabled: bool = True
     video_provider: str = "auto"  # auto | comfyui
     daily_ai_budget_usd: float = 0.0
@@ -292,6 +298,11 @@ def get_settings() -> Settings:
         import_max_height=min(2160, max(360, _int("IMPORT_MAX_HEIGHT", 1080))),
         stock_safe_search=_bool("STOCK_SAFE_SEARCH", True),
         free_only=_bool("FREE_ONLY", True),
+        default_movie_mode=(os.getenv("DEFAULT_MOVIE_MODE") or "REALISTIC_VIDEO").strip().upper(),
+        require_generative_video=_bool("REQUIRE_GENERATIVE_VIDEO", True),
+        allow_static_image_fallback=_bool("ALLOW_STATIC_IMAGE_FALLBACK", False),
+        allow_slideshow_fallback=_bool("ALLOW_SLIDESHOW_FALLBACK", False),
+        video_repair_attempts=max(0, min(10, _int("VIDEO_REPAIR_ATTEMPTS", 3))),
         video_generation_enabled=_bool("VIDEO_GENERATION_ENABLED", True),
         video_provider=os.getenv("VIDEO_PROVIDER", "auto").strip().lower() or "auto",
         daily_ai_budget_usd=_float("DAILY_AI_BUDGET_USD", 0.0),

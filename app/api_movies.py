@@ -506,6 +506,7 @@ class AssembleIn(BaseModel):
     ambience_volume: float = Field(default=0.6, ge=0, le=1.5)
     titles: bool = True
     credits: bool = True
+    source: str = Field(default="stills", pattern=r"^(stills|real)$")  # real = scenes cut from accepted AI video shots
 
 
 @router.post("/api/movie-projects/{pid}/storyboards/{version}/assemble", status_code=202)
@@ -523,7 +524,7 @@ def assemble_movie(b: AssembleIn, pid: str = PID, version: int = Path(ge=1)) -> 
         a = AssetRepo(s).get(b.music)
         if not a or a["kind"] != "audio":
             raise HTTPException(422, "Music: choose a built-in track or an audio file from your media library")
-    if problems := assembly.check_ready(s, p, sb, b.quality):
+    if problems := assembly.check_ready(s, p, sb, b.quality, b.source):
         raise HTTPException(409, "; ".join(problems[:6]))
     return _start(pid, version, "movie_assemble", b.model_dump(),
                   f"Movie ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")

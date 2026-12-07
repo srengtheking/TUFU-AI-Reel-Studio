@@ -1,6 +1,7 @@
 """Hardware Manager: detects CPU, RAM, NVIDIA GPU, CUDA, NVENC and disk, and picks a hardware profile.
 
-Profiles (``HARDWARE_PROFILE``): AUTO (default), CPU_ONLY, NVIDIA_LOW_VRAM, NVIDIA_STANDARD, NVIDIA_HIGH_VRAM.
+Profiles (``HARDWARE_PROFILE``): AUTO (default), CPU_ONLY, NVIDIA_LOW_VRAM, NVIDIA_STANDARD, NVIDIA_HIGH_VRAM,
+GPU_ADVANCED. The names GPU_LOW_VRAM / GPU_STANDARD / GPU_HIGH_VRAM are accepted as aliases of the NVIDIA_* ones.
 AUTO picks CPU_ONLY unless ``nvidia-smi`` answers inside this container/process; then the profile follows the
 GPU's memory (< 6 GB = low VRAM, e.g. RTX 2050 4 GB). A GPU that is *detected* is not the same as GPU inference
 that *works*: ``gpu_verified`` is true only after a real CUDA test (PyTorch in a subprocess) succeeded, and NVENC
@@ -83,8 +84,27 @@ PROFILES: dict[str, dict] = {
         "offload": ["unload_after_use"],
         "note": "Full-size generation; heavy models still run one at a time.",
     },
+    "GPU_ADVANCED": {
+        "label": "NVIDIA advanced (≥ 24 GB)",
+        "device": "cuda",
+        "precision": "bf16",
+        "image_sizes": [[1024, 1024], [832, 1472], [1472, 832]],
+        "image_batch": 2,
+        "max_video_frames": 121,
+        "whisper_device": "cuda",
+        "whisper_compute": "float16",
+        "ollama_gpu_layers": -1,
+        "offload": [],
+        "note": "Room for 5B-class video models at 720p (e.g. Wan 2.2 TI2V-5B states ≥ 24 GB); still one heavy model at a time.",
+    },
 }
+ALIASES = {"GPU_LOW_VRAM": "NVIDIA_LOW_VRAM", "GPU_STANDARD": "NVIDIA_STANDARD", "GPU_HIGH_VRAM": "NVIDIA_HIGH_VRAM"}
 NAMES = ("AUTO", *PROFILES)
+
+
+def canonical(name: str) -> str:
+    n = (name or "").strip().upper()
+    return ALIASES.get(n, n)
 
 _cache: dict[str, tuple[float, object]] = {}
 _lock = threading.Lock()
@@ -419,7 +439,7 @@ def auto_profile(gpu: dict) -> str:
     return (
         "NVIDIA_LOW_VRAM"
         if vram < 6
-        else "NVIDIA_STANDARD" if vram < 12 else "NVIDIA_HIGH_VRAM"
+        else "NVIDIA_STANDARD" if vram < 12 else "NVIDIA_HIGH_VRAM" if vram < 24 else "GPU_ADVANCED"
     )
 
 
@@ -431,14 +451,14 @@ def chosen(settings: Settings) -> str:
         ui = vault.get_value(settings, "HARDWARE_PROFILE_UI").strip().upper()
     except Exception:  # noqa: BLE001 - database not ready
         ui = ""
-    want = ui or settings.hardware_profile
+    want = canonical(ui or settings.hardware_profile)
     return want if want in NAMES else "AUTO"
 
 
 def choose(settings: Settings, name: str) -> None:
     from . import vault
 
-    name = name.strip().upper()
+    name = canonical(name)
     if name not in NAMES:
         raise ValueError(
             f"unknown hardware profile {name!r}; choose one of {', '.join(NAMES)}"

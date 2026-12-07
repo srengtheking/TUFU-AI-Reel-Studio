@@ -303,6 +303,15 @@ or your own licensed track, ducked under the voices), locally synthesised ambien
 English subtitle files. Movie QC, trailers and series are not built yet —
 see [AI_MOVIE_STUDIO_GUIDE.md](AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
 
+## Realistic AI Video Engine
+
+Create → **Realistic AI Video**: real generated motion shot by shot (prompt or movie storyboard). Every clip passes an
+objective motion check (zoom/pan over a still is rejected), up to 3 automatic repairs, then owner review. With the
+default `DEFAULT_MOVIE_MODE=REALISTIC_VIDEO` nothing is silently replaced by stills or a slideshow: without a usable
+provider the job is held with the reason. On this PC (no NVIDIA GPU) real video comes only from the free Hugging Face
+ZeroGPU Spaces (a few 5-second clips per day); no lip sync. Guide: REALISTIC_VIDEO_ENGINE_GUIDE.md; models:
+VIDEO_MODEL_COMPATIBILITY.md; results: REALISTIC_MOVIE_TEST_REPORT.md.
+
 ## Hardware Manager, storage and moving to a new PC
 
 - **Hardware page** (`#/hardware`, `GET /api/hardware?deep=1`): CPU, RAM, disk, NVIDIA GPU (via `nvidia-smi`), a

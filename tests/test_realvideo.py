@@ -1,0 +1,290 @@
+"""Realistic AI video engine: motion check on synthetic clips, Cinematic Director, model verdicts, and productions
+with a fake AI video provider (repair, owner review, hold when no provider, quota pause)."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from tests.conftest import upload
+from tests.test_storyboard import fakes, writer  # noqa: F401 - pytest fixtures
+
+W, H, FPS, N = 320, 240, 24, 48
+
+
+def _texture(w: int, h: int, seed: int = 1) -> np.ndarray:
+    import cv2
+
+    rng = np.random.default_rng(seed)
+    img = cv2.GaussianBlur(rng.integers(0, 255, (h, w)).astype(np.uint8), (0, 0), 2.0)
+    return cv2.cvtColor(cv2.normalize(img, None, 0, 255, cv2.NORM_MINMAX), cv2.COLOR_GRAY2BGR)
+
+
+def _write(path: Path, frames: list[np.ndarray]) -> Path:
+    import cv2
+
+    vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (W, H))
+    for f in frames:
+        vw.write(f)
+    vw.release()
+    return path
+
+
+def clip(kind: str, path: Path) -> Path:
+    """still | pan | zoom (a still picture with camera motion) | generative (many parts moving independently)."""
+    import cv2
+
+    big = _texture(W * 2, H * 2)
+    frames = []
+    rng = np.random.default_rng(7)
+    blobs = [(rng.uniform(20, W - 60), rng.uniform(20, H - 60), rng.uniform(-3, 3), rng.uniform(-3, 3)) for _ in range(30)]
+    patch = _texture(36, 36, 3)
+    for i in range(N):
+        if kind == "still":
+            f = big[:H, :W].copy()
+        elif kind == "pan":
+            f = big[40: 40 + H, 3 * i: 3 * i + W].copy()
+        elif kind == "zoom":
+            z = 1 + 0.01 * i
+            cw, ch = int(W * 1.6 / z), int(H * 1.6 / z)
+            x0, y0 = (W * 2 - cw) // 2, (H * 2 - ch) // 2
+            f = cv2.resize(big[y0: y0 + ch, x0: x0 + cw], (W, H), interpolation=cv2.INTER_AREA)
+        else:
+            f = big[:H, :W].copy()
+            for k, (x, y, dx, dy) in enumerate(blobs):
+                a = np.sin(i / 6 + k)  # every part has its own path and speed
+                xx, yy = int(np.clip(x + dx * i + 6 * a, 0, W - 36)), int(np.clip(y + dy * i - 6 * a, 0, H - 36))
+                f[yy: yy + 36, xx: xx + 36] = patch
+        frames.append(f)
+    return _write(path, frames)
+
+
+@pytest.mark.parametrize(("kind", "verdict"), [("still", "static"), ("pan", "camera_only"), ("zoom", "camera_only"),
+                                               ("generative", "generative_motion")])
+def test_motion_check_tells_generated_motion_from_camera_moves(tmp_path, kind, verdict):
+    from app.realvideo import motionqc
+
+    out = motionqc.analyze(clip(kind, tmp_path / f"{kind}.mp4"))
+    assert out["verdict"] == verdict, out
+    assert (out["verdict"] in motionqc.ACCEPTED) == (kind == "generative")
+
+
+def test_motion_check_reports_unreadable_files(tmp_path):
+    from app.realvideo import motionqc
+
+    bad = tmp_path / "bad.mp4"
+    bad.write_bytes(b"not a video")
+    assert motionqc.analyze(bad)["verdict"] == "corrupt"
+
+
+def test_director_plans_shots_and_only_speakers_talk():
+    from app.realvideo import director
+
+    cast = {"srey": {"name": "Srey", "data": {"look": "a ten-year-old Khmer girl in a long blue dress"}},
+            "lao": {"name": "Lao", "data": {"look": "an old monk in saffron robes"}}}
+    scene = {"seq": 2, "duration_s": 12, "location": "jungle temple", "lighting": "golden sunset light",
+             "visual": "Srey walks through the jungle toward the temple, Lao sits on the steps", "narration": "",
+             "dialogue": [{"character": "Lao", "line": "You came back, child.", "emotion": "gentle"}]}
+    shots = director.plan_scene(scene, cast, "en", clip_seconds=5)
+    assert len(shots) >= 3 and shots[0]["id"] == "s002-01" and shots[1]["start_frame"] == "previous_last_frame"
+    acts = {s["character"]: s["action"] for sh in shots for s in sh["subjects"] if s["action"] != "talking"}
+    assert acts.get("Srey") == "walking" and acts.get("Lao") == "sitting"
+    talkers = [(sh["id"], s["character"]) for sh in shots for s in sh["subjects"] if s["action"] == "talking"]
+    assert talkers and all(c == "Lao" for _, c in talkers)  # only the character with a line talks
+    assert all((sh["lip_sync"] == "needed") == bool(sh["dialogue_lines"]) for sh in shots)
+    assert all("jungle" in sh["prompt"].lower() or "temple" in sh["prompt"].lower() for sh in shots)
+
+
+def test_model_verdicts_follow_the_hardware():
+    from app.realvideo import catalog
+
+    by = {m.id: m for m in catalog.MODELS}
+    none = {"present": False, "vram_gb": 0.0, "reason": "nvidia-smi not found"}
+    small = {"present": True, "vram_gb": 4.0, "name": "RTX 2050"}
+    v = catalog.verdict(by["cogvideox-2b"], "CPU_ONLY", none, {})
+    assert v["local"].startswith("needs an NVIDIA GPU") and not v["usable_now"]
+    assert catalog.verdict(by["cogvideox-2b"], "GPU_LOW_VRAM", small, {})["local"].startswith("fits the stated 4 GB")
+    assert "not expected to fit" in catalog.verdict(by["wan22-ti2v-5b"], "GPU_LOW_VRAM", small, {})["local"]
+    ltx = catalog.verdict(by["ltx-video-2b"], "CPU_ONLY", none, {"hfspace": True})
+    assert ltx["usable_now"] and ltx["remote"].startswith("ready")
+
+
+def test_hardware_profile_aliases():
+    from app import hardware
+
+    assert hardware.canonical("GPU_LOW_VRAM") == "NVIDIA_LOW_VRAM" and hardware.canonical("GPU_ADVANCED") == "GPU_ADVANCED"
+    assert hardware.canonical("CPU_ONLY") == "CPU_ONLY"
+
+
+def test_strict_mode_defaults(settings):
+    from app.realvideo import production
+
+    assert settings.default_movie_mode == "REALISTIC_VIDEO" and settings.require_generative_video
+    assert not settings.allow_static_image_fallback and not settings.allow_slideshow_fallback
+    assert production.strict(settings, "REALISTIC_VIDEO") and not production.strict(settings, "HYBRID_VIDEO")
+
+
+# ------------------------------------------------------------------ productions with a fake AI video provider
+@pytest.fixture()
+def fake_video(client, monkeypatch, tmp_path):
+    """videogen.generate returns uploaded clips in order: first a zoom over a still, then real-looking motion."""
+    from app import videogen
+
+    lib = {k: upload(client, clip(k, tmp_path / f"{k}.mp4"))["id"] for k in ("zoom", "generative")}
+    calls: list = []
+    script = {"sequence": ["zoom", "generative"]}
+
+    def generate(settings, req, work, provider_name="auto", job_id=None, progress=None, check=None, **kw):  # noqa: ANN001
+        calls.append(req)
+        seq = script["sequence"]
+        kind = seq[min(len(calls) - 1, len(seq) - 1)]
+        from app.repository import AssetRepo
+
+        return AssetRepo(settings).get(lib[kind]), {"provider": "fake", "model": "fake-t2v", "cached": False}
+
+    monkeypatch.setattr(videogen, "choose", lambda *a, **k: [("fake", "fake-t2v")])
+    monkeypatch.setattr(videogen, "generate", generate)
+    return {"calls": calls, "script": script, "lib": lib}
+
+
+def _create(client, **kw) -> dict:  # noqa: ANN001
+    body = {"source": "prompt", "prompt": "A fictional young woman walks through a misty forest, leaves moving in the wind",
+            "seconds": 8, "clip_seconds": 4, "aspect": "9:16"} | kw
+    r = client.post("/api/realvideo/productions", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_production_repairs_camera_only_clips_and_cuts_the_accepted_shots(client, run_jobs, fake_video, settings):
+    from app.media.ffmpeg import media_info
+
+    pr = _create(client)
+    assert pr["mode"] == "REALISTIC_VIDEO" and len(pr["shots"]) == 2 and pr["settings"]["strict"]
+    assert client.post(f"/api/realvideo/productions/{pr['id']}/start", json={}).status_code == 202
+    assert client.post(f"/api/realvideo/productions/{pr['id']}/start", json={}).status_code == 409  # one job at a time
+    run_jobs()
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    assert out["status"] == "cut_ready", out["notes"]
+    first, second = out["shots"]
+    # shot 1: the zoom over a still was rejected, the second try (new seed, stronger motion words) accepted
+    assert [a["qc"]["verdict"] for a in first["attempts"]] == ["camera_only", "generative_motion"]
+    assert first["status"] == "accepted" and first["attempts"][0]["seed"] != first["attempts"][1]["seed"]
+    assert fake_video["calls"][1].prompt != fake_video["calls"][0].prompt and fake_video["calls"][0].mode == "text"
+    # shot 2 continues from the last frame of shot 1 (image-to-video)
+    assert second["status"] == "accepted" and fake_video["calls"][2].mode == "image" and fake_video["calls"][2].image_sha
+    cut = out["result"]["cut"]
+    assert cut["upscaled"] and "not generated natively" in cut["scaling_note"] and "no lip sync" in cut["label"]
+    path = settings.data_dir / "realvideo" / pr["id"] / cut["file"]
+    info = media_info(path)
+    assert (info.width, info.height) == (720, 1280) and info.has_audio and info.vcodec == "h264"
+    assert client.get(f"/api/realvideo/productions/{pr['id']}/files/{cut['file']}").status_code == 200
+    assert client.get(f"/api/realvideo/productions/{pr['id']}/files/..%2F..%2Fapp.db").status_code == 404
+
+
+def test_shot_goes_to_owner_review_after_the_repair_budget(client, run_jobs, fake_video, monkeypatch):
+    monkeypatch.setenv("VIDEO_REPAIR_ATTEMPTS", "2")
+    from app import config
+
+    config.get_settings.cache_clear()
+    fake_video["script"]["sequence"] = ["zoom"]  # the provider only ever returns a still with a zoom
+    pr = _create(client, seconds=4)
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    shot = out["shots"][0]
+    assert out["status"] == "needs_review" and shot["status"] == "needs_owner_review" and len(shot["attempts"]) == 2
+    assert "cut" not in out["result"]  # nothing was joined from rejected clips
+    # the owner may accept an attempt anyway (labelled), which then allows a cut on the next run
+    r = client.post(f"/api/realvideo/productions/{pr['id']}/shots/{shot['id']}/review", json={"action": "accept", "attempt": 1})
+    assert r.status_code == 200 and r.json()["shots"][0]["status"] == "owner_accepted"
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    assert client.get(f"/api/realvideo/productions/{pr['id']}").json()["status"] == "cut_ready"
+
+
+def test_no_provider_holds_the_job_instead_of_making_a_slideshow(client, run_jobs, settings):
+    from app.repository import JobRepo
+
+    pr = _create(client)  # no AI video provider is configured in tests
+    job = client.post(f"/api/realvideo/productions/{pr['id']}/start", json={}).json()
+    run_jobs()
+    j = JobRepo(settings).get(job["id"])
+    assert j["status"] == "queued" and j["not_before"] >= JobRepo.HOLD_UNTIL and "owner decision" in j["message"]
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    assert out["status"] == "held" and out["result"]["hold"]["options"] and "slideshow" in out["result"]["hold"]["reason"]
+    assert all(not s["attempts"] for s in out["shots"])  # nothing generated, nothing replaced by stills
+
+
+def test_used_up_quota_pauses_until_reset(client, run_jobs, fake_video, monkeypatch, settings):
+    import time
+
+    from app import videogen
+    from app.repository import JobRepo
+
+    when = time.time() + 3600
+
+    def out_of_quota(*a, **k):  # noqa: ANN002, ANN003
+        raise videogen.QuotaPaused("free quota used up", when)
+
+    monkeypatch.setattr(videogen, "generate", out_of_quota)
+    pr = _create(client, seconds=4)
+    job = client.post(f"/api/realvideo/productions/{pr['id']}/start", json={}).json()
+    run_jobs()
+    j = JobRepo(settings).get(job["id"])
+    assert j["status"] == "queued" and abs(j["not_before"] - when) < 1
+    assert client.get(f"/api/realvideo/productions/{pr['id']}").json()["status"] == "planned"
+
+
+def test_old_movie_job_follows_the_strict_mode(settings):
+    from app.movie import production_policy
+    from app.schemas import MovieRequest
+
+    req = MovieRequest(premise="A girl guards a jungle temple")
+    strict_req, mode, strict = production_policy(settings, req, 6)
+    assert mode == "REALISTIC_VIDEO" and strict and strict_req.ai_video == "only" and strict_req.on_quota_exhausted == "pause"
+    img, mode, strict = production_policy(settings, req.model_copy(update={"production_mode": "IMAGE_MOTION"}), 6)
+    assert mode == "IMAGE_MOTION" and not strict and img.ai_video == "off"
+    hyb, _, strict = production_policy(settings, req.model_copy(update={"production_mode": "HYBRID_VIDEO"}), 6)
+    assert not strict and hyb.ai_video == "prefer"
+
+
+def test_status_and_models_endpoints(client):
+    st = client.get("/api/realvideo/status").json()
+    assert st["default_mode"] == "REALISTIC_VIDEO" and "lip sync" not in st["lip_sync"][:3]
+    m = client.get("/api/realvideo/models").json()
+    assert {x["id"] for x in m["models"]} >= {"ltx-video-2b", "cogvideox-2b", "musetalk"}
+
+
+def test_movie_production_cuts_scenes_from_ai_shots_and_assembles_an_honest_movie(client, run_jobs, writer, fakes,  # noqa: F811
+                                                                                   fake_video, monkeypatch, settings):
+    from app.media.ffmpeg import media_info
+    from app.moviestudio import storyboard
+    from tests.test_storyboard import _storyboard
+
+    p, sb = _storyboard(client, run_jobs, monkeypatch)
+    storyboard.save(settings, p["id"], 1, frames=sb["frames"][:2])  # two scenes keep the test fast
+    plan = client.post("/api/realvideo/plan", json={"project_id": p["id"], "version": 1}).json()
+    assert plan["count"] >= 2 and plan["shots"][0]["start_frame"] == "storyboard"
+    pr = _create(client, source="movie", project_id=p["id"], version=1, clip_seconds=5)
+    pr["shots"] = [s for s in pr["shots"] if s["scene"] in (1, 2)]
+    from app.realvideo import production
+
+    production.save(settings, pr["id"], shots=pr["shots"])
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    assert out["status"] == "cut_ready", out["notes"]
+    assert fake_video["calls"][0].mode == "image"  # the first shot starts from the approved storyboard frame
+    assert set(out["result"]["scenes"]) == {"1", "2"}
+    sbd = client.get(f"/api/movie-projects/{p['id']}/storyboards/1").json()
+    r1 = sbd["frames"][0]["render"]["real-preview"]
+    assert r1["picture_key"] and r1["models"] == ["fake-t2v"] and media_info(settings.data_dir / "scene_cache" / p["id"] / r1["file"]).has_audio
+    assert "preview" not in sbd["frames"][0]["render"]  # the still render is separate and was not made
+    r = client.post(f"/api/movie-projects/{p['id']}/storyboards/1/assemble", json={"source": "real", "titles": False})
+    assert r.status_code == 202, r.text
+    run_jobs()
+    m = client.get(f"/api/movie-projects/{p['id']}/storyboards/1").json()["movie"]["real-preview"]
+    assert m["source"] == "real" and "generated AI video" in m["label"] and "no lip sync" in m["label"]
+    assert m["video_models"] == ["fake-t2v"] and m["file"] == "movie-sb1-real-preview.mp4"
+    # the still-picture assembly is still refused until those scenes are rendered
+    assert client.post(f"/api/movie-projects/{p['id']}/storyboards/1/assemble", json={}).status_code == 409

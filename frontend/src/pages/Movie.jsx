@@ -26,6 +26,7 @@ export default function Movie() {
   const [scenes, setScenes] = useState(d.scenes || 6);
   const [chars, setChars] = useState(d.chars || []);
   const [aiVideo, setAiVideo] = useState(d.aiVideo || "prefer");
+  const [prodMode, setProdMode] = useState(d.prodMode || "");
   const [provider, setProvider] = useState(d.provider || "auto");
   const [aiScenes, setAiScenes] = useState(d.aiScenes || 6);
   const [onQuota, setOnQuota] = useState(d.onQuota || "fallback");
@@ -37,8 +38,8 @@ export default function Movie() {
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    saveLocal(KEY, { premise, title, lang, style, seconds, scenes, chars, aiVideo, provider, aiScenes, onQuota, seed, options, jobId });
-  }, [premise, title, lang, style, seconds, scenes, chars, aiVideo, provider, aiScenes, onQuota, seed, options, jobId]);
+    saveLocal(KEY, { premise, title, lang, style, seconds, scenes, chars, aiVideo, prodMode, provider, aiScenes, onQuota, seed, options, jobId });
+  }, [premise, title, lang, style, seconds, scenes, chars, aiVideo, prodMode, provider, aiScenes, onQuota, seed, options, jobId]);
 
   const setChar = (i, k, v) => setChars((cs) => cs.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
   const ready = (providers?.providers || []).filter((p) => p.ready);
@@ -54,7 +55,7 @@ export default function Movie() {
         json: {
           premise: premise.trim(), title: title.trim(), lang, style, seconds: Number(seconds), scenes: Number(scenes),
           characters: chars.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), look: c.look.trim(), ref_asset_id: c.ref || null })),
-          ai_video: aiVideo, ai_video_provider: provider, ai_video_scenes: Number(aiScenes), on_quota_exhausted: onQuota,
+          ai_video: aiVideo, ai_video_provider: provider, ai_video_scenes: Number(aiScenes), on_quota_exhausted: onQuota, production_mode: prodMode,
           seed: seed === "" ? null : Number(seed), music: opts.music?.asset_id || "auto",
           options: { ...opts, music: { ...opts.music, asset_id: null } },
         },
@@ -133,6 +134,10 @@ export default function Movie() {
       <section className="card">
         <h2>{t("ai_video")}</h2>
         <div className="grid-3">
+          <Field label={t("rv_mode")} hint={t("movie_mode_hint")}>
+            <Select value={prodMode} onChange={setProdMode} options={[{ value: "", label: t("movie_mode_default") },
+              ...["REALISTIC_VIDEO", "ANIMATED_VIDEO", "HYBRID_VIDEO", "IMAGE_MOTION"].map((v) => ({ value: v, label: t(`mode_${v}`) }))]} />
+          </Field>
           <Field label={t("ai_video_mode")} hint={providers && !ready.length ? t("no_video_provider_short") : t("movie_ai_hint")}>
             <Select value={aiVideo} onChange={setAiVideo} options={["off", "prefer", "only"].map((v) => ({ value: v, label: t(`aiv_${v}`) }))} />
           </Field>
