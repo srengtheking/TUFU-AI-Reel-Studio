@@ -136,7 +136,7 @@ def inspect(settings: Settings, job_id: str, file: str = "reel.mp4", *, refresh:
         if info:
             _technical(settings, job, path, info, media)
             try:
-                r = review.review(settings, job_id, file, use_ai=False)
+                r = review.review(settings, job_id, file, use_ai=False, refresh=refresh)  # its cache is keyed on the video only
             except Exception as e:  # noqa: BLE001
                 r = {}
                 media.append(_check("review", "Frame and subtitle analysis", "warn", f"Could not run: {str(e)[:160]}"))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 
 from tests.test_publish import _account
 from tests.test_rights import _mp4
@@ -77,11 +78,12 @@ def test_pause_and_emergency_stop(client, settings, tmp_path, monkeypatch):
     starts = []
     monkeypatch.setattr(scheduler, "_start", lambda *a, **k: starts.append(1) or 1)
     scheduler.save(settings, "Daily", scheduler.ScheduleConfig(), enabled=True)
-    noon = time.time()
+    # fixed local time 11:00: the 12:00 slot is inside its generation window (was time.time(), which failed at some hours)
+    noon = datetime.now(scheduler.tz(settings)).replace(hour=11, minute=0, second=0, microsecond=0).timestamp()
     assert client.post("/api/agent/mode", json={"mode": "paused", "reason": "holiday"}).json()["mode"] == "paused"
     assert scheduler.tick(settings, noon)["mode"] == "paused" and starts == []
     client.post("/api/agent/mode", json={"mode": "running"})
-    scheduler.tick(settings, noon + 86400 * 0.5)
+    scheduler.tick(settings, noon)
     assert starts  # running again: slots start
 
     # emergency stop cancels a scheduled render and blocks uploads

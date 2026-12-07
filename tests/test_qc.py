@@ -126,3 +126,14 @@ def test_low_resolution_and_wrong_fps_are_reported(settings, tmp_path, size):
     r = qc.inspect(settings, jid)
     res = next(c for c in r["checks"] if c["id"] == "resolution")
     assert res["status"] == "warn" and res["basis"] == "measured"
+
+
+def test_story_captions_file_counts_as_subtitles(settings, tmp_path):
+    """Story renders write captions.srt (not reel.srt) next to reel.mp4; QC must not report "No subtitle file"."""
+    from app import qc
+
+    jid = _job(settings, tmp_path)
+    _meta(settings, jid)
+    assert "no_subtitles" in qc.inspect(settings, jid)["codes"]
+    (settings.jobs_dir / jid / "out" / "captions.srt").write_text("1\n00:00:00,000 --> 00:00:03,000\nAngkor Wat.\n", encoding="utf-8")
+    assert "no_subtitles" not in qc.inspect(settings, jid, refresh=True)["codes"]

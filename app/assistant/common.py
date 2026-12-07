@@ -94,6 +94,8 @@ def video_context(settings: Settings, job_id: str, file: str) -> dict:
     """Everything the assistant may use about one video. Transcript text is untrusted user/media content."""
     job, path = video_path(settings, job_id, file)
     srt = path.with_suffix(".srt")
+    if not srt.is_file() and file == "reel.mp4":  # story renders write captions.srt next to reel.mp4 (same as langreview.caption_file)
+        srt = path.parent / "captions.srt"
     cues = _srt_text(srt) if srt.is_file() else []
     meta = clip_meta(settings, job, file)
     script = " ".join(c["text"] for c in cues)

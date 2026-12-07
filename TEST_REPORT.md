@@ -109,3 +109,10 @@ cd frontend; npm.cmd run build
 The two stock tests that were deselected earlier failed for real reasons (fixture text and weak keywords), not network;
 both are fixed. New tests: `tests/test_qc.py` (7, real FFmpeg), `tests/test_supervisor.py` (5), 3 new Telegram
 channel/QC tests. Not run live yet: QC/auto-repair on a new agent video, the 7-day trial.
+
+### Live agent video with QC (2026-12-07)
+
+One Master Agent video (Khmer) driven through script, fact check, render, review: QC measured -20.3 LUFS, repaired
+automatically to -14.3 LUFS / -2.2 dBTP (original kept), then held for the owner because the fact check found no
+evidence and the Khmer text was not checked by a person; no approval card was sent. Bugs found live and fixed:
+captions.srt not recognised by QC/review, stale review cache on QC refresh (`test_story_captions_file_counts_as_subtitles`).

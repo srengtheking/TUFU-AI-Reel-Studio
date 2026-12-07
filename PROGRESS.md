@@ -450,6 +450,14 @@ Not verified / limitations:
   corrections and scene replacement are held for the owner, not auto-repaired. The `/api/qc` endpoint requires a title
   in the job's metadata.json, so older jobs whose title lives only on the post show `no_title`.
 
+- Live agent video (2026-12-07, job 250cac56, Khmer, Cambodian history): script (Ollama) -> fact check (1 partial,
+  1 not found) -> render 4 min -> QC measured -20.3 LUFS -> automatic loudness repair -> -14.3 LUFS, true peak -2.2 dBTP
+  (original kept as reel.qc1.mp4, history.json written) -> held for the owner (no fact evidence + Khmer text not yet
+  checked by a person); "Video held" notification sent; no approval card. Found and fixed: QC/review looked only for
+  reel.srt, story renders write captions.srt (now found: 5 cues, sync/readability/language pass); a QC refresh reused a
+  stale review cache; the "Telegram bot offline" alert now says how long there was no contact.
+- Seen live, not fixed: the Ollama qwen2.5:3b topic planner produced a garbled Khmer topic (twice today).
+
 ## Next action
 H. Let the agent make one video: confirm QC/auto-repair live and the Quality report button on the phone; check that
    loudness normalisation brings narration near -14 LUFS (published reel measured -21.2).

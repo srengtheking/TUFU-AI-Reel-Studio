@@ -167,8 +167,9 @@ def _alerts(settings: Settings, comp: dict, hour: str, day: str) -> None:
     if comp["ollama"]["status"] == "down":
         say(f"sup:ollama:{day}", "Local AI (Ollama) is not reachable", "Scripts fall back to templates. Check: docker compose ps ollama")
     if comp["telegram"]["status"] == "down":
-        say(f"sup:tg:{hour}", "Telegram bot offline", f"State {comp['telegram'].get('state')}: approvals and TELEGRAM_ONLY publishing wait. "
-            "Check: docker compose logs --tail=50 telegram")
+        tg = comp["telegram"]
+        say(f"sup:tg:{hour}", "Telegram bot offline", f"No contact with Telegram for {tg.get('last_ok_s', 0) // 60} min (last state: {tg.get('state')}): "
+            "approvals and TELEGRAM_ONLY publishing wait. Check: docker compose logs --tail=50 telegram")
     mem = comp.get("memory") or {}
     if mem.get("used_pct", 0) >= 92:
         say(f"sup:mem:{hour}", "Memory almost full", f"{mem['used_pct']}% used: heavy AI steps may fail. Close other programs.")

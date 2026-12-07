@@ -19,7 +19,7 @@ Updated 2026-12-07. "Live" = done with real accounts on this PC; "simulated" = a
 | TikTok | **Not connected** | needs a TikTok developer app; direct posting needs TikTok's audit; inbox upload is the default |
 | Ollama (local AI) | **Live** | Master Agent run produced a reel earlier (TEST_REPORT.md); models qwen2.5:3b, gemma3:4b |
 | Edge TTS (online, unofficial, free) | **Live** | regenerated video has AAC narration |
-| Quality control + automatic repair | **Simulated** + real FFmpeg | `tests/test_qc.py` (real FFmpeg on generated clips); not yet run by the agent on a new live video |
+| Quality control + automatic repair | **Live** (one agent video) | job 250cac56: -20.3 → -14.3 LUFS by automatic repair, original kept; held for the owner (fact evidence missing, Khmer text unchecked), no card sent |
 | Supervisor, 7-day trial | **Simulated** | `tests/test_supervisor.py`; runs in the rebuilt worker |
 | Revenue | **None recorded** | no revenue entries; earnings are never estimated |
 
