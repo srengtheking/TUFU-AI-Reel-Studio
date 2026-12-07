@@ -135,6 +135,11 @@ def send_approval(settings: Settings, client, chat_id: str, aid: str) -> str:  #
     if st["status"] not in approvals.OPEN + (approvals.EXPIRED,):
         return ""  # decided meanwhile on the web: nothing to ask
     rev = st.get("revision") or {}
+    qcr = approvals.qc_for(settings, aid)  # only videos that pass quality control are offered for approval
+    if qcr.get("verdict") == "fail":
+        m = client.send_message(chat_id, cards.qc_failed_text(settings, st, qcr),
+                                [[cards.btn("📋 " + cards.t(settings, "qc_report"), cards.cb(settings, chat_id, "qc_report", aid=aid, one_shot=False))]])
+        return str(m["message_id"])
     try:
         src = service.video_path(settings, st["video_job_id"], st["video_file"])
     except Exception:  # noqa: BLE001

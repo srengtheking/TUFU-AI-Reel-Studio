@@ -32,6 +32,7 @@ class ConfigIn(BaseModel):
     approval_timeout_hours: int | None = Field(default=None, ge=1, le=168)
     timezone: str | None = Field(default=None, max_length=60)
     polling_enabled: bool | None = None
+    approval_channel: str | None = Field(default=None, pattern=r"^(|TELEGRAM_ONLY|WEB_ONLY|TELEGRAM_OR_WEB)$")
 
 
 def _view() -> dict:
@@ -51,7 +52,8 @@ def _view() -> dict:
                       for u in tgconfig.users(s)],
             "env_admins": sorted(tgconfig.env_admins(s)), "pairing_expires_at": tgconfig.pairing_pending(s),
             "outbox": outbox.stats(s), "categories": list(tgconfig.CATEGORIES),
-            "require_approval": s.telegram_require_approval}
+            "require_approval": s.telegram_require_approval, "approval_channel": approvals.channel(s),
+            "approval_channel_env": s.approval_channel}
 
 
 @router.get("/api/telegram")

@@ -205,7 +205,7 @@ def test_preview_and_approve_from_telegram(settings, bot, video_job):
     kinds = [k for k, _ in bot.sent]
     assert kinds == ["video", "message"]
     card = bot.texts()[-1]
-    assert "Angkor sunrise" in card and "#angkor" in card and "540×960" in card and "YouTube" in card and "WAITING_APPROVAL" in card
+    assert "Angkor sunrise" in card and "#angkor" in card and "720×1280" in card and "Quality control" in card and "YouTube" in card and "WAITING_APPROVAL" in card
     data = bot.button("Approve all")
     assert _handle(settings, bot, press(data)) == "action:approve"
     assert service.get(settings, j["id"])["status"] == "queued"
@@ -297,6 +297,74 @@ def test_publish_gate_blocks_unapproved_or_changed_posts(settings, bot, video_jo
     approvals.tick(settings)
     _deliver(settings, bot)
     assert any("https://youtu.be/x" in t for t in bot.texts())  # publishing result with the link
+
+
+def _set_channel(settings, ch: str) -> None:  # noqa: ANN001
+    from app.telegram import config as tgconfig
+
+    cfg = tgconfig.load(settings)
+    cfg.approval_channel = ch
+    tgconfig.save(settings, cfg)
+
+
+def test_telegram_only_channel_blocks_web_and_outage(settings, bot, video_job, monkeypatch):
+    from app import approvals
+    from app.publish import base, service
+    from app.telegram import runner
+
+    calls = []
+
+    class Stub:
+        label = "YouTube"
+
+        def validate(self, info, job):  # noqa: ANN001
+            return []
+
+        def publish(self, ctx):  # noqa: ANN001
+            calls.append(ctx.job["id"])
+            return base.Outcome("published", "UP1", "https://youtu.be/x", "ok")
+    monkeypatch.setattr(service, "platform", lambda s, name: Stub())
+    _set_channel(settings, "TELEGRAM_ONLY")
+    acc = _account(settings)
+    direct, _ = service.create(settings, video_job_id=video_job, account_id=acc["id"], title="Direct", privacy="private", approve=True,
+                               actor="web")
+    assert direct["status"] == "awaiting_approval" and "TELEGRAM_ONLY" in direct["message"]  # web cannot approve at creation
+    aid = approvals.list_requests(settings)[0]["id"]
+    with pytest.raises(approvals.ApprovalError, match="TELEGRAM_ONLY"):
+        approvals.approve(settings, aid, "web")
+    with pytest.raises(approvals.ApprovalError, match="not paired"):
+        approvals.approve(settings, aid, "telegram:424242")  # a Telegram user who is not paired
+    approvals.approve(settings, aid, f"telegram:{ADMIN}")
+    assert service.get(settings, direct["id"])["status"] == "queued"
+    runner.set_status(settings, state="offline", last_ok=time.time() - 3600)  # Telegram outage
+    service.process(settings, service.claim(settings, "w1"))
+    j = service.get(settings, direct["id"])
+    assert calls == [] and j["status"] == "retry" and "cannot reach Telegram" in j["message"]
+    runner.set_status(settings, state="connected", last_ok=time.time())
+    from app.db import session
+
+    with session(settings) as c:
+        c.execute("UPDATE publish_jobs SET next_attempt_at=0 WHERE id=?", (direct["id"],))
+    service.process(settings, service.claim(settings, "w1"))
+    assert calls == [direct["id"]]  # the Telegram approval stayed valid through the outage
+
+
+def test_web_approval_refused_at_upload_when_channel_switches(settings, bot, video_job):
+    from app import approvals
+    from app.publish import service
+    from app.telegram import runner
+
+    acc = _account(settings)
+    j = _post(settings, video_job, acc)
+    approvals.approve(settings, approvals.list_requests(settings)[0]["id"], "web")  # allowed under TELEGRAM_OR_WEB
+    _set_channel(settings, "TELEGRAM_ONLY")
+    runner.set_status(settings, state="connected", last_ok=time.time())
+    gate_ok, why = approvals.verify(settings, service.get(settings, j["id"]))
+    assert not gate_ok and "TELEGRAM_ONLY" in why
+    _set_channel(settings, "WEB_ONLY")
+    approvals.refresh(settings, approvals.list_requests(settings)[0]["id"], "web", "ask again")
+    with pytest.raises(approvals.ApprovalError, match="WEB_ONLY"):
+        approvals.approve(settings, approvals.list_requests(settings)[0]["id"], f"telegram:{ADMIN}")
 
 
 def test_policy_approval_needs_a_person_by_default(settings, video_job):
@@ -543,3 +611,24 @@ def test_khmer_card_and_preview_limits(settings, bot, video_job, monkeypatch):
     path, compressed = cards.preview_file(settings, video_job, src, (st["revision"] or {}).get("info") or {"duration": 4})
     assert compressed and path != src and path.is_file() and "out" not in path.parts[-2:]
     assert src.stat().st_size > 0  # the original is untouched
+
+
+def test_failed_quality_video_is_never_offered_for_approval(settings, bot, tmp_path):
+    from app import approvals
+    from tests.test_qc import _job, _meta
+
+    jid = _job(settings, tmp_path, audio=None)  # narration requested, but the file has no audio stream
+    _meta(settings, jid)
+    acc = _account(settings)
+    j = _post(settings, jid, acc)
+    _deliver(settings, bot)
+    kinds = [k for k, _ in bot.sent]
+    assert "video" not in kinds and any("failed quality control" in x for x in bot.texts())
+    aid = approvals.list_requests(settings)[0]["id"]
+    with pytest.raises(approvals.ApprovalError, match="quality control"):
+        approvals.approve(settings, aid, f"telegram:{ADMIN}")
+    assert _handle(settings, bot, press(bot.button("Quality report"))) == "action:qc_report"
+    assert any("Audio stream" in x and "No audio stream" in x for x in bot.texts())
+    from app.publish import service
+
+    assert service.get(settings, j["id"])["status"] == "awaiting_approval"

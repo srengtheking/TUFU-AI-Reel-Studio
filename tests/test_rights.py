@@ -13,7 +13,7 @@ from app.assistant import rights
 
 
 def _mp4(path, src: str) -> None:
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"{src}=s=540x960:r=30,trim=duration=4",
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"{src}=s=720x1280:r=30,trim=duration=4",
                     "-f", "lavfi", "-i", "sine=f=440:d=4:sample_rate=48000", "-c:v", "libx264", "-preset", "ultrafast",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)], check=True, timeout=120)
 
@@ -86,7 +86,7 @@ def test_imported_footage_needs_confirmation_before_publishing(client, settings,
     acc = _account(settings)
     job, _ = service.create(settings, video_job_id=jid, account_id=acc["id"], title="T", privacy="private", approve=True)
     assert job["status"] == "awaiting_approval" and job["message"].startswith("Rights check")  # explicit approve is held
-    with pytest.raises(service.PublishError, match="Rights check"):
+    with pytest.raises(service.PublishError, match="Rights check|imported footage"):
         service.approve(settings, job["id"])
 
     assert client.post("/api/assistant/rights/confirm", json={"job_id": jid, "file": "reel.mp4", "basis": "bogus"}).status_code == 422

@@ -36,6 +36,7 @@ class TelegramConfig(BaseModel):
     approval_timeout_hours: int = Field(default=24, ge=1, le=168)
     timezone: str = Field(default="Asia/Phnom_Penh", max_length=60)
     polling_enabled: bool = True
+    approval_channel: str = Field(default="", pattern=r"^(|TELEGRAM_ONLY|WEB_ONLY|TELEGRAM_OR_WEB)$")  # "" = APPROVAL_CHANNEL from .env
 
     @field_validator("daily_report_time")
     @classmethod

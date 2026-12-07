@@ -283,6 +283,17 @@ class Worker:
         except Exception:  # noqa: BLE001
             log.exception("scheduler tick failed")
         try:
+            from . import supervisor
+
+            if time.time() - getattr(self, "_supervised", 0) >= 300:  # every 5 minutes; a deep DB check once an hour
+                self._supervised = time.time()
+                deep = time.time() - getattr(self, "_deep_db", 0) >= 3600
+                if deep:
+                    self._deep_db = time.time()
+                supervisor.check(self.s, deep_db=deep)
+        except Exception:  # noqa: BLE001
+            log.exception("supervisor check failed")
+        try:
             from . import master
 
             master.tick(self.s)  # Master Agent daily workflow (off unless you started it)

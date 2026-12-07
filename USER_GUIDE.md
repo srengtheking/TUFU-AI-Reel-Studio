@@ -322,3 +322,17 @@ asks you for a script instead. More in AI_AGENT_GUIDE.md, MONETIZATION_GUIDE.md 
 The **Publishing approvals** list at the bottom of the same page shows the same decisions as Telegram. Details:
 TELEGRAM_BOT_SETUP.md.
 
+---
+
+## 13. Autopilot: quality checks, repairs, health and the 7-day trial
+
+- **Telegram only approvals**: System → Telegram Bot → *Who may approve publishing* → **Telegram only**. Then only
+  your phone can approve; the web page shows the requests but cannot approve them.
+- Every video is checked before you see it (sound, loudness, picture, length, subtitles, title, licences). The card
+  shows the result and a **📋 Quality report** button. A video that fails is not sent for approval: the agent tries to
+  fix it (up to 3 times) and otherwise sends you the reasons. A video made with voice "none" is silent on purpose and is
+  not failed for that.
+- **AI Master Agent → Control** shows **System health** (checked every 5 minutes) and the **Seven-day production
+  trial**: press *Start 7-day trial* after starting the agent; each day's real numbers appear in the table and in the
+  22:00 Telegram report. `/health` and `/trial` work in Telegram too.
+- More: PRODUCTION_AUTOPILOT_GUIDE.md, QUALITY_CONTROL_GUIDE.md, SEVEN_DAY_PRODUCTION_GUIDE.md.

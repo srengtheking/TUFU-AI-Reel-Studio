@@ -179,6 +179,12 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
     hold = ""
     if approved and policy and settings.telegram_require_approval:
         approved, hold = False, "Waiting for a person's approval (TELEGRAM_REQUIRE_APPROVAL=true)"
+    if approved and not policy:
+        from .. import approvals
+
+        why = approvals.channel_refusal(settings, actor)
+        if why:
+            approved, hold = False, why
     if approved:
         from ..assistant import rights
 
@@ -320,6 +326,11 @@ def process(settings: Settings, j: dict) -> dict:
             # a stale "uploading" row (worker crash) resumes from its saved state and also counts as an attempt
             from .. import approvals
 
+            if approvals.channel(settings) == "TELEGRAM_ONLY" and not approvals.telegram_reachable(settings):
+                # approval channel down: wait (the approval stays valid), never upload in the meantime
+                _update(settings, pid, message="Waiting: the Telegram bot cannot reach Telegram (APPROVAL_CHANNEL=TELEGRAM_ONLY)",
+                        next_attempt_at=time.time() + 300, status="retry", locked_by=None, locked_at=None)
+                return get(settings, pid)  # type: ignore[return-value]
             ok, why = approvals.verify(settings, j)  # independent check right before any external request
             if not ok:
                 approvals.reopen_after_failed_gate(settings, j, why)

@@ -94,3 +94,18 @@ cd frontend; npm.cmd run build
 | Payout Center | Native: profile with last 4 characters, payout record | Masking, refusal of full numbers, no double counting | No platform payout API exists; nothing to integrate |
 | Daily report | Docker scratch + native | Missing data stays missing | Revenue from YouTube Analytics (revenue scopes not requested) |
 | Backups | Native: 504 KB SQLite backup | Retention 20 | Restore (manual, documented) |
+
+## Production autopilot (Claude, 2026-12-07)
+
+| Command | Result |
+|---|---|
+| `.venv/Scripts/ruff.exe check app tests` | All checks passed |
+| `python -m pytest -q -p no:cacheprovider` (no deselects) | **431 passed** in 460 s |
+| `npm.cmd run build` | ok |
+| `docker compose up -d --build studio worker telegram` | studio, worker, telegram healthy |
+| `POST /api/supervisor/check` (live) | database, worker, telegram, ollama, disk, accounts, stuck: ok |
+| `GET /api/qc/<job>` (live) | 096f722c silent on purpose (info); 9fede49b -21.2 LUFS (warn), 40% silence (warn) |
+
+The two stock tests that were deselected earlier failed for real reasons (fixture text and weak keywords), not network;
+both are fixed. New tests: `tests/test_qc.py` (7, real FFmpeg), `tests/test_supervisor.py` (5), 3 new Telegram
+channel/QC tests. Not run live yet: QC/auto-repair on a new agent video, the 7-day trial.

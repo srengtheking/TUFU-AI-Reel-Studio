@@ -2,6 +2,7 @@ import { FiAlertTriangle, FiBell, FiCheck, FiCpu, FiDatabase, FiDollarSign, FiFi
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtBytes, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
+import { Health, Trial } from "./Autopilot.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 
 const PLAT = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
@@ -366,7 +367,7 @@ export default function MasterAgent({ tab: initial }) {
             onClick={() => { setTab(k); history.replaceState(null, "", `#/master/${k}`); }}>{t(`ma_tab_${k}`)}</button>
         ))}
       </div>
-      {tab === "control" && <Control />}
+      {tab === "control" && <><Control /><Health /><Trial /></>}
       {tab === "setup" && <Wizard />}
       {tab === "decisions" && <Decisions />}
       {tab === "notifications" && <Notifications />}

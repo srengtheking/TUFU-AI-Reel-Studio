@@ -226,6 +226,18 @@ class JobRepo:
                 return None
         return self.get(jid)
 
+    def rerun(self, jid: str, message: str = "Re-rendering") -> dict | None:
+        """Render a finished job again with the same parameters (quality repair). Outputs stay on disk until replaced."""
+        with session(self.s) as c, immediate(c):
+            cur = c.execute(
+                "UPDATE jobs SET status='queued', progress=0, message=?, error='', attempts=0, cancel_requested=0, worker_id=NULL, "
+                "finished_at=NULL, updated_at=? WHERE id=? AND status='done' AND kind!='legacy'",
+                (message[:300], time.time(), jid),
+            )
+            if cur.rowcount != 1:
+                return None
+        return self.get(jid)
+
     def requeue(self, jid: str, message: str = "Re-queued (worker stopped)") -> None:
         """Put a running job back in the queue without counting the interrupted attempt."""
         with session(self.s) as c:

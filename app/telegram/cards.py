@@ -30,6 +30,9 @@ T: dict[str, dict[str, str]] = {
         "approve_all": "✅ Approve all", "approve": "✅", "reject": "❌ Reject", "regen": "🔄 Regenerate", "improve": "✨ Improve with AI",
         "e_title": "✏️ Title", "e_desc": "✏️ Description", "e_tags": "#️⃣ Hashtags", "cover": "🖼 Cover", "language": "🌐 Language",
         "b_schedule": "🕒 Schedule", "b_accounts": "👥 Accounts", "details": "ℹ️ Details", "cancel": "🚫 Cancel publishing",
+        "qc_report": "Quality report", "qc": "Quality control", "audio": "Audio", "repairs": "Automatic repairs",
+        "qc_failed": "❌ This video failed quality control and was NOT sent for approval. It will not be published.",
+        "qc_measured": "measured", "qc_records": "records", "qc_estimate": "estimate",
         "not_auth": "This bot is private. Ask the owner for a pairing code (Settings → Telegram Bot).",
         "paired": "✅ Paired. You will get videos to approve and reports here. /help shows the commands.",
         "bad_code": "That pairing code is wrong or expired. Create a new one in Settings → Telegram Bot.",
@@ -54,6 +57,9 @@ T: dict[str, dict[str, str]] = {
         "approve_all": "✅ អនុម័តទាំងអស់", "approve": "✅", "reject": "❌ បដិសេធ", "regen": "🔄 បង្កើតឡើងវិញ", "improve": "✨ កែលម្អដោយ AI",
         "e_title": "✏️ ចំណងជើង", "e_desc": "✏️ ការពិពណ៌នា", "e_tags": "#️⃣ ហាស់ថេក", "cover": "🖼 រូបគម្រប", "language": "🌐 ភាសា",
         "b_schedule": "🕒 កាលវិភាគ", "b_accounts": "👥 គណនី", "details": "ℹ️ ព័ត៌មានលម្អិត", "cancel": "🚫 បោះបង់ការផ្សាយ",
+        "qc_report": "របាយការណ៍គុណភាព", "qc": "ការត្រួតពិនិត្យគុណភាព", "audio": "សំឡេង", "repairs": "ការជួសជុលស្វ័យប្រវត្តិ",
+        "qc_failed": "❌ វីដេអូនេះមិនឆ្លងការត្រួតពិនិត្យគុណភាព ហើយមិនត្រូវបានផ្ញើសម្រាប់អនុម័តទេ។ វានឹងមិនត្រូវបានផ្សាយទេ។",
+        "qc_measured": "វាស់វែង", "qc_records": "កំណត់ត្រា", "qc_estimate": "ការប៉ាន់ស្មាន",
         "not_auth": "បូតនេះជាឯកជន។ សុំលេខកូដភ្ជាប់ពីម្ចាស់ (Settings → Telegram Bot)។",
         "paired": "✅ បានភ្ជាប់។ អ្នកនឹងទទួលវីដេអូសម្រាប់អនុម័ត និងរបាយការណ៍នៅទីនេះ។ /help បង្ហាញពាក្យបញ្ជា។",
         "bad_code": "លេខកូដភ្ជាប់មិនត្រឹមត្រូវ ឬផុតកំណត់។ បង្កើតលេខកូដថ្មីនៅ Settings → Telegram Bot។",
@@ -222,7 +228,8 @@ def card_text(settings: Settings, st: dict, *, full: bool = False) -> str:
              f"{info.get('width', '?')}×{info.get('height', '?')}",
              f"{t(settings, 'lang')}: {_langs(settings, job)}",
              f"{t(settings, 'quality')}: {_quality(settings, st['video_job_id'], st['video_file'])}",
-             f"{t(settings, 'rights')}: {_rights(settings, st['video_job_id'], st['video_file'])}", ""]
+             f"{t(settings, 'rights')}: {_rights(settings, st['video_job_id'], st['video_file'])}"]
+    lines += _qc_lines(settings, st) + [""]
     lim = 3000 if full else 600
     lines += [f"{t(settings, 'desc')}: {desc[:lim]}{'…' if len(desc) > lim else ''}", f"{t(settings, 'tags')}: {tags[:400]}", ""]
     if tg:
@@ -244,6 +251,51 @@ def card_text(settings: Settings, st: dict, *, full: bool = False) -> str:
     return "\n".join(lines)
 
 
+def _qc(settings: Settings, st: dict) -> dict:
+    from .. import approvals
+
+    req = approvals.get(settings, st["id"]) or {}
+    return (req.get("data") or {}).get("qc") or {}
+
+
+def _qc_lines(settings: Settings, st: dict) -> list[str]:
+    q = _qc(settings, st)
+    if not q:
+        return []
+    out = [f"{t(settings, 'qc')}: {q.get('summary', '')}"]
+    a = q.get("audio") or {}
+    parts = [a[k]["detail"] for k in ("audio_stream", "loudness", "clipping") if k in a]
+    if parts:
+        out.append(f"{t(settings, 'audio')}: " + " · ".join(parts)[:300])
+    if q.get("repairs"):
+        out.append(f"{t(settings, 'repairs')}: {q['repairs']}")
+    out += [f"⚠️ {w[:160]}" for w in (q.get("warnings") or [])[:3]]
+    return out
+
+
+def qc_failed_text(settings: Settings, st: dict, q: dict) -> str:
+    lines = [t(settings, "qc_failed"), f"[{st['id'][:6]}] {st['video_job_id'][:8]}", ""]
+    lines += [f"• {f[:200]}" for f in q.get("failed") or []]
+    if q.get("repairs"):
+        lines.append(f"{t(settings, 'repairs')}: {q['repairs']}")
+    return "\n".join(lines)
+
+
+def qc_report_text(settings: Settings, job_id: str, file: str) -> str:
+    from .. import qc
+
+    r = qc.inspect(settings, job_id, file, require_title=False)
+    icon = {"pass": "✅", "warn": "⚠️", "fail": "❌", "info": "ℹ️"}
+    lines = [f"📋 {t(settings, 'qc_report')} — {qc.summary_line(r)}", ""]
+    for c in r["checks"]:
+        lines.append(f"{icon.get(c['status'], '·')} {c['label']}: {c['detail'][:180]} ({t(settings, 'qc_' + c['basis']) if 'qc_' + c['basis'] in T['en'] else c['basis']})")
+    h = qc.history(settings, job_id)
+    if h:
+        lines += ["", f"{t(settings, 'repairs')}:"] + [f"· {fmt_time(settings, e.get('at'))} {e.get('action')}: {e.get('result') or e.get('error', '')}"[:200]
+                                                      for e in h[-5:]]
+    return "\n".join(lines)
+
+
 def card_keyboard(settings: Settings, chat_id: str, st: dict) -> list:
     aid, rev = st["id"], st["meta_rev"]
 
@@ -258,5 +310,6 @@ def card_keyboard(settings: Settings, chat_id: str, st: dict) -> list:
     rows += [[b("reject", "reject_menu"), b("regen", "regen_menu"), b("improve", "improve_menu")],
              [b("e_title", "edit", "title"), b("e_desc", "edit", "description"), b("e_tags", "edit", "hashtags")],
              [b("cover", "cover_menu"), b("language", "lang_menu"), b("b_schedule", "schedule_menu")],
-             [b("b_accounts", "accounts_menu"), b("details", "details"), b("cancel", "cancel_menu")]]
+             [b("b_accounts", "accounts_menu"), b("details", "details"), b("cancel", "cancel_menu")],
+             [btn("📋 " + t(settings, "qc_report"), cb(settings, chat_id, "qc_report", aid=aid, meta_rev=rev, one_shot=False))]]
     return rows

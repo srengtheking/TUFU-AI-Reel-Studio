@@ -228,3 +228,51 @@ def backup_create() -> dict:
         p.unlink(missing_ok=True)
     master.decide(s, "system", "backup", f"Database backup created: {name}")
     return {"name": name, "bytes": dest.stat().st_size}
+
+
+# ------------------------------------------------------------------ supervisor, production trial, quality control
+@router.get("/api/supervisor")
+def supervisor_status() -> dict:
+    from . import supervisor
+
+    return supervisor.status(get_settings())
+
+
+@router.post("/api/supervisor/check")
+def supervisor_check() -> dict:
+    from . import supervisor
+
+    return supervisor.check(get_settings(), deep_db=True)
+
+
+@router.get("/api/trial")
+def trial_report() -> dict:
+    from . import trial
+
+    return trial.report(get_settings())
+
+
+@router.post("/api/trial/start")
+def trial_start() -> dict:
+    from . import trial
+
+    return trial.start(get_settings(), "web")
+
+
+@router.post("/api/trial/stop")
+def trial_stop() -> dict:
+    from . import trial
+
+    return trial.stop(get_settings(), "web")
+
+
+@router.get("/api/qc/{job_id}")
+def qc_report(job_id: str, file: str = "reel.mp4", refresh: bool = False) -> dict:
+    from . import qc
+
+    if not job_id.isalnum() or "/" in file or "\\" in file or ".." in file:
+        raise HTTPException(400, "Invalid video reference")
+    try:
+        return qc.inspect(get_settings(), job_id, file, refresh=refresh) | {"history": qc.history(get_settings(), job_id)}
+    except qc.QCError as e:
+        raise HTTPException(404, str(e)) from e

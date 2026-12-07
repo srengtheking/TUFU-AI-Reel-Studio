@@ -29,7 +29,14 @@ COMMANDS = [("dashboard", "Business overview"), ("pending", "Videos waiting for 
             ("published", "Published videos"), ("analytics", "Audience metrics (official APIs)"), ("revenue", "Recorded revenue"),
             ("payout", "Payout status (read-only)"), ("report", "Daily business report"), ("agent", "AI Master Agent status"),
             ("pause", "Pause the agent and new publishing"), ("resume", "Resume permitted workflows"), ("stop", "Emergency stop"),
+            ("health", "Service health (supervisor)"), ("trial", "Seven-day production trial"),
             ("settings", "Bot settings"), ("cancel", "Cancel the current edit"), ("help", "Commands")]
+COMMANDS_KM = [("dashboard", "ទិដ្ឋភាពអាជីវកម្ម"), ("pending", "វីដេអូរង់ចាំការអនុម័ត"), ("generate", "ស្នើវីដេអូ AI ថ្មី"),
+               ("approveall", "អនុម័តវីដេអូដែលរង់ចាំ (ត្រូវបញ្ជាក់)"), ("schedule", "ប្រតិទិនផ្សាយ"), ("published", "វីដេអូដែលបានផ្សាយ"),
+               ("analytics", "ទិន្នន័យទស្សនិកជន (API ផ្លូវការ)"), ("revenue", "ចំណូលដែលបានកត់ត្រា"), ("payout", "ស្ថានភាពការទូទាត់ (អានប៉ុណ្ណោះ)"),
+               ("report", "របាយការណ៍ប្រចាំថ្ងៃ"), ("agent", "ស្ថានភាពភ្នាក់ងារ AI"), ("pause", "ផ្អាកភ្នាក់ងារ និងការផ្សាយថ្មី"),
+               ("resume", "បន្តដំណើរការដែលបានអនុញ្ញាត"), ("stop", "បញ្ឈប់បន្ទាន់"), ("health", "សុខភាពសេវាកម្ម"),
+               ("trial", "ការសាកល្បងផលិតកម្ម ៧ ថ្ងៃ"), ("settings", "ការកំណត់បូត"), ("cancel", "បោះបង់ការកែ"), ("help", "ពាក្យបញ្ជា")]
 _slow = threading.Lock()
 
 
@@ -512,6 +519,19 @@ def a_details(ctx: Ctx, tok: dict) -> str:
     return ""
 
 
+def a_qc_report(ctx: Ctx, tok: dict) -> str:
+    from .. import approvals
+
+    st = approvals.get(ctx.s, tok["approval_id"])
+    if not st:
+        return "?"
+
+    def work() -> None:
+        ctx.say(cards.qc_report_text(ctx.s, st["video_job_id"], st["video_file"]), aid=st["id"])
+    _in_background(ctx, "qc", work)
+    return t(ctx.s, "busy")
+
+
 def a_show(ctx: Ctx, tok: dict) -> str:
     st = _st(ctx, tok)
     ctx.say(cards.card_text(ctx.s, st), cards.card_keyboard(ctx.s, ctx.chat, st), aid=st["id"])
@@ -571,7 +591,8 @@ ACTIONS = {"approve": a_approve, "approve_platform": a_approve_platform, "reject
            "cover_menu": a_cover_menu, "cover": a_cover, "lang_menu": a_lang_menu, "schedule_menu": a_schedule_menu, "schedule": a_schedule,
            "accounts_menu": a_accounts_menu, "accounts_toggle": a_accounts_toggle, "accounts_save": a_accounts_save, "details": a_details,
            "show": a_show, "cancel_menu": a_cancel_menu, "cancel_confirm": a_cancel_confirm, "noop": a_noop,
-           "approveall_confirm": a_approveall_confirm, "intent": a_intent, "agent": a_agent}
+           "approveall_confirm": a_approveall_confirm, "intent": a_intent, "agent": a_agent,
+           "qc_report": a_qc_report}
 
 
 # ------------------------------------------------------------------ conversational edits (fixed intents only)
@@ -754,8 +775,38 @@ def run_intent(ctx: Ctx, aid: str, d: dict) -> None:
 
 # ------------------------------------------------------------------ commands
 def c_help(ctx: Ctx, arg: str) -> None:
+    if tgconfig.load(ctx.s).language == "km":
+        ctx.say("បូត TUFU AI Studio\n" + "\n".join(f"/{c} — {d}" for c, d in COMMANDS_KM) +
+                "\n\nឆ្លើយតបលើសាររបស់វីដេអូ ដើម្បីកែវា ឧ. “Schedule tomorrow at 7 PM” ឬ “Publish only to Facebook”។")
+        return
     ctx.say("TUFU AI Studio bot\n" + "\n".join(f"/{c} — {d}" for c, d in COMMANDS) +
             "\n\nReply to a video's message to change it, e.g. “Schedule tomorrow at 7 PM” or “Publish only to Facebook”.")
+
+
+def c_health(ctx: Ctx, arg: str) -> None:
+    from .. import supervisor
+
+    r = supervisor.status(ctx.s) or {}
+    comp = r.get("components") or {}
+    if not comp:
+        ctx.say("No supervisor check yet (it runs every 5 minutes in the worker).")
+        return
+    age = f"{int(time.time() - r['at'])} s ago" if r.get("at") else "never"
+    lines = [f"🩺 Health (checked {age})"]
+    for k, v in comp.items():
+        if isinstance(v, dict):
+            extra = {kk: vv for kk, vv in v.items() if kk != "status" and vv not in (None, [], {}, "")}
+            lines.append(f"• {k}: {v.get('status', '')} {json.dumps(extra, ensure_ascii=False, default=str)[:140]}")
+    if r.get("actions"):
+        lines.append("Recovered: " + "; ".join(r["actions"]))
+    ctx.say("\n".join(lines))
+
+
+def c_trial(ctx: Ctx, arg: str) -> None:
+    from .. import trial
+
+    tx = trial.text(ctx.s)
+    ctx.say(tx or "No production trial is running. Start it on the web page (AI Master Agent → Production trial).")
 
 
 def c_start(ctx: Ctx, arg: str) -> None:
@@ -940,6 +991,15 @@ def report_text(settings: Settings, day: str | None = None) -> str:
     if r["next_topics"]:
         lines.append("Next topics: " + "; ".join(str(x)[:50] for x in r["next_topics"][:5]))
     lines.append("System: " + system_line(r["system"]))
+    from .. import supervisor, trial
+
+    sup = (supervisor.status(settings).get("components") or {})
+    down = [k for k, v in sup.items() if isinstance(v, dict) and v.get("status") in ("down", "corrupt", "error", "low", "action")]
+    if sup:
+        lines.append("Supervisor: " + (("problems: " + ", ".join(down)) if down else "all services OK"))
+    tr = trial.text(settings)
+    if tr:
+        lines.append(tr)
     return "\n".join(lines)
 
 
@@ -1005,7 +1065,7 @@ def c_settings(ctx: Ctx, arg: str) -> None:
 
 CMD = {"start": c_start, "help": c_help, "cancel": c_cancel, "pending": c_pending, "approveall": c_approveall, "generate": c_generate,
        "dashboard": c_dashboard, "schedule": c_schedule, "published": c_published, "analytics": c_analytics, "revenue": c_revenue,
-       "payout": c_payout, "report": c_report, "agent": c_agent, "pause": c_pause, "resume": c_resume, "stop": c_stop, "settings": c_settings}
+       "payout": c_payout, "report": c_report, "agent": c_agent, "health": c_health, "trial": c_trial, "pause": c_pause, "resume": c_resume, "stop": c_stop, "settings": c_settings}
 
 
 def _audit(settings: Settings, action: str, actor: str, detail: dict) -> None:

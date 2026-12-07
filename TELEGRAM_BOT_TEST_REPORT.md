@@ -8,7 +8,7 @@ Date: 2026-12-07. Machine: Windows 11, Docker Desktop, CPU only.
 |---|---|
 | Automated tests with a simulated Telegram (`tests/test_telegram.py`, 20 tests) | **Pass** |
 | Existing tests touched by the change (`test_master.py`, `test_publish.py`) | **Pass** |
-| Full suite (2 network-dependent stock tests deselected, as in earlier sessions) | **413 passed**, 2 deselected (452 s) |
+| Full suite at the time (2 stock tests deselected; they were later found to be real failures, not network problems, and fixed: see TEST_REPORT.md) | **413 passed**, 2 deselected (452 s) |
 | `ruff check app tests` | **Pass** |
 | Frontend build (`npm.cmd run build`) | **Pass** |
 | Settings → Telegram Bot page in the browser (native dev server, port 8091, scratch data) | **Pass** (manual check) |
@@ -16,11 +16,12 @@ Date: 2026-12-07. Machine: Windows 11, Docker Desktop, CPU only.
 | Real Telegram: card buttons Details, Improve, Accounts, Reject + reason + note, Regenerate (male voice) | **Pass** (live) after 2 fixes |
 | Real Telegram: Approve → real private YouTube upload → result notification | **Pass** (live, owner-authorized) |
 | Real Telegram: Title edit + old button refused, 409 conflict, rate limits | **Not yet tested live** |
-| Real platform publishing after a Telegram approval | **Not tested** (no authorized publishing during tests) |
-| Docker `telegram` service | **Healthy**, state `disabled` (no token) |
+| Real publishing after a Telegram approval | **Pass** for YouTube (private upload, see below); Facebook and TikTok not connected, not tested |
+| Docker `telegram` service | **Healthy**, state `connected` (bot paired) |
 
-Nothing in this report was run against the real Telegram servers. "Simulated" means a fake client that records the
-Bot API calls the code makes and returns Telegram-shaped responses.
+Rows marked *live* ran against the real Telegram servers and the owner's phone. All other Telegram rows are
+*simulated*: a fake client records the Bot API calls the code makes and returns Telegram-shaped responses.
+(Earlier drafts of this report said nothing was tested live; that was true only before the token was saved.)
 
 ## Commands
 
@@ -63,7 +64,8 @@ removed it. Scratch data deleted afterwards.
 
 The `telegram` service (`python -m app.telegram`, no ports, health check on `/data/telegram.alive`) was built and
 started with `docker compose up -d studio worker telegram`: studio, worker and telegram report healthy, `/api/health` ok, `/api/telegram` state `disabled`, `/api/approvals` ok, UI 200 on port 8090, existing 112 jobs kept. With no token
-it stays in the `disabled` state and makes no network calls to Telegram.
+it stays in the `disabled` state and makes no network calls to Telegram (this was the first build, before the owner saved
+the token; since then the state is `connected`).
 
 ## Live test with the real Telegram (2026-12-07)
 
@@ -114,8 +116,19 @@ answered and the agent buttons switched the content agent (now `paused`, by the 
 
 1. **Title edit live** (the old card's buttons must then be refused), a plain-language edit with Yes/No, Khmer
    rendering on the phone, the 22:00 report, a restart with an open request.
-2. **Real publishing** after an approval (YouTube private / Facebook draft / TikTok inbox) on your own accounts.
+2. **Real publishing** to Facebook (draft) and TikTok (inbox): not connected yet. YouTube private publishing after a
+   Telegram approval is verified (above).
 3. **Restart recovery in a live run** (stop the `telegram` container while a request is open, start it again).
+
+## Production autopilot additions (2026-12-07, simulated tests)
+
+- `APPROVAL_CHANNEL=TELEGRAM_ONLY`: web approval refused; a web approval recorded earlier is refused by the worker
+  right before upload after switching to Telegram only; no upload while the bot cannot reach Telegram
+  (`test_telegram_only_channel_blocks_web_and_outage`, `test_web_approval_refused_at_upload_when_channel_switches`).
+- A video that fails quality control is never sent as an approval card (the owner gets the reasons and a
+  **📋 Quality report** button) and cannot be approved (`test_failed_quality_video_is_never_offered_for_approval`).
+- Cards now show the QC result, audio measurements and repairs. `/health`, `/trial` and a Khmer command menu were
+  added. Not yet seen live on the phone.
 
 ## Design decisions to know
 

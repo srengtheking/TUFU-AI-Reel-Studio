@@ -610,12 +610,15 @@ def _job_of(settings: Settings, run: dict, t: dict) -> dict:
 def _review(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     """Quality + copyright: the same gate as scheduled videos plus the measured technical review."""
     from . import agent
-    from .assistant import review
 
     it = _item(settings, t)
     job = _job_of(settings, run, t)
+    if job["status"] in ("queued", "running"):  # an automatic repair is re-rendering it
+        raise Wait(f"Re-rendering after a quality problem ({int(job.get('progress') or 0)} %)", after_s=60)
+    if job["status"] != "done":
+        raise RuntimeError(f"Re-render {job['status']}: {job.get('message', '')[:200]}")
     released = bool(json.loads(_task_row(settings, t["id"]).get("output") or "{}").get("released"))
-    from . import approvals
+    from . import approvals, qc
 
     approvals.track(settings, job["id"], "reel.mp4", approvals.QUALITY_REVIEW, source="agent", plan_item_id=it["id"])
     hold = [] if released else agent.gate(settings, job)
@@ -623,14 +626,21 @@ def _review(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     if not released and fc.get("support") == 0:
         n = sum((fc.get("counts") or {}).values())
         hold.append(f"Fact check found no Wikipedia evidence for any of its {n} statements; check the script before posting")
-    tech = {}
+    tech: dict = {}
     try:
-        r = review.review(settings, job["id"], "reel.mp4", use_ai=False)
-        tech = {"score": r.get("score"), "ready": r.get("ready"), "fails": [c["label"] for c in r.get("checks", []) if c["status"] == "fail"]}
-        if not released and not r.get("ready"):
-            hold.append("Technical check failed: " + ", ".join(tech["fails"]))
-    except Exception as e:  # noqa: BLE001 - a broken file must not pass
-        hold.append(f"Technical review failed: {str(e)[:200]}")
+        rep = qc.auto_repair(settings, job["id"], "reel.mp4", require_title=False)  # metadata is written in the next step
+        q = rep["qc"]
+        tech = {"verdict": q["verdict"], "failed": q["failed"], "repairs": rep["done"], "state": rep["state"]}
+        if rep["done"]:
+            decide(settings, "quality", "repair", f"Repaired '{it['topic']}': " + "; ".join(rep["done"]), tech, run_id=run["id"], item_id=it["id"])
+        if rep["state"] == "rendering":
+            decide(settings, "quality", "repair", f"Re-rendering '{it['topic']}': " + "; ".join(q["failed"])[:300], tech, run_id=run["id"], item_id=it["id"])
+            raise Wait("Re-rendering to fix: " + "; ".join(q["failed"])[:200], after_s=60)
+        if q["verdict"] == "fail":  # never released past a failed objective check
+            n = qc.attempts(settings, job["id"])
+            hold.append(f"Quality control failed after {n} automatic repair(s): " + "; ".join(q["failed"]))
+    except qc.QCError as e:  # a file that cannot be inspected must not pass
+        hold.append(f"Quality inspection failed: {str(e)[:200]}")
     if hold:
         _item_status(settings, it["id"], "held")
         notify(settings, f"held:{it['id']}", "warn", "Video held for your review", f"'{it['topic']}': " + "; ".join(hold), "#/master")

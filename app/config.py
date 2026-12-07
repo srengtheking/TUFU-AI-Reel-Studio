@@ -33,6 +33,14 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+CHANNELS = ("TELEGRAM_ONLY", "WEB_ONLY", "TELEGRAM_OR_WEB")
+
+
+def _channel(raw: str) -> str:
+    v = (raw or "").strip().upper()
+    return v if v in CHANNELS else "TELEGRAM_OR_WEB"
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -150,6 +158,14 @@ class Settings:
     telegram_daily_report_time: str = "22:00"
     telegram_language: str = "en"
     telegram_timezone: str = "Asia/Phnom_Penh"
+    # who may approve publishing: TELEGRAM_ONLY | WEB_ONLY | TELEGRAM_OR_WEB (a saved choice on the Telegram page wins)
+    approval_channel: str = "TELEGRAM_OR_WEB"
+    telegram_outage_blocks_s: int = 600  # TELEGRAM_ONLY: no upload while the bot has not reached Telegram for this long
+    auto_repair_enabled: bool = True  # Master Agent: try safe automatic repairs when a video fails quality control
+    max_auto_repair_attempts: int = 3
+    loudness_target_lufs: float = -14.0  # narrated social video; accepted window is target ± loudness_tolerance
+    loudness_tolerance: float = 2.0
+    true_peak_max_db: float = -1.0
     analytics_refresh_hours: int = 12  # re-fetch official metrics of published posts this often (0 = off)
     weekly_report_enabled: bool = True  # build last week's report automatically every Monday
     weekly_report_hour: int = 8  # local hour (APP_TIMEZONE) on Monday when the report is built
@@ -301,6 +317,13 @@ def get_settings() -> Settings:
         telegram_daily_report_enabled=_bool("TELEGRAM_DAILY_REPORT_ENABLED", True),
         telegram_daily_report_time=os.getenv("TELEGRAM_DAILY_REPORT_TIME", "22:00").strip() or "22:00",
         telegram_language="km" if os.getenv("TELEGRAM_LANGUAGE", "en").strip().lower() == "km" else "en",
+        approval_channel=_channel(os.getenv("APPROVAL_CHANNEL", "")),
+        telegram_outage_blocks_s=max(60, _int("TELEGRAM_OUTAGE_BLOCKS_S", 600)),
+        auto_repair_enabled=_bool("AUTO_REPAIR_ENABLED", True),
+        max_auto_repair_attempts=max(0, min(5, _int("MAX_AUTO_REPAIR_ATTEMPTS", 3))),
+        loudness_target_lufs=max(-24.0, min(-9.0, _float("LOUDNESS_TARGET_LUFS", -14.0))),
+        loudness_tolerance=max(0.5, min(6.0, _float("LOUDNESS_TOLERANCE", 2.0))),
+        true_peak_max_db=max(-6.0, min(0.0, _float("TRUE_PEAK_MAX_DB", -1.0))),
         telegram_timezone=(os.getenv("TELEGRAM_TIMEZONE") or os.getenv("APP_TIMEZONE") or "Asia/Phnom_Penh").strip() or "Asia/Phnom_Penh",
         analytics_refresh_hours=max(0, min(168, _int("ANALYTICS_REFRESH_HOURS", 12))),
         weekly_report_enabled=_bool("WEEKLY_REPORT_ENABLED", True),

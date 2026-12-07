@@ -134,7 +134,7 @@ class Runner:
 
     def _connect(self, token: str) -> None:
         from .client import Client
-        from .handlers import COMMANDS
+        from .handlers import COMMANDS, COMMANDS_KM
 
         if self.client:
             self.client.close()
@@ -145,6 +145,7 @@ class Runner:
                    holder=self.holder, connected_at=time.time())
         try:
             self.client.set_commands(COMMANDS)
+            self.client.set_commands(COMMANDS_KM, language="km")  # phones set to Khmer show Khmer descriptions
         except Exception as e:  # noqa: BLE001
             log.info("setMyCommands: %s", e)
         log.info("telegram bot connected as @%s", me.get("username"))

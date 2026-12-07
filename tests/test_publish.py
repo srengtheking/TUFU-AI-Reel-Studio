@@ -60,7 +60,7 @@ def net(monkeypatch):
 def vertical(tmp_path_factory):
     d = tmp_path_factory.mktemp("pub")
     out = d / "reel.mp4"
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=540x960:r=30:d=4",
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=720x1280:r=30:d=4",
                     "-f", "lavfi", "-i", "sine=f=440:d=4:sample_rate=48000", "-c:v", "libx264", "-preset", "ultrafast",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(out)], check=True, timeout=120)
     return out

@@ -43,6 +43,16 @@ export default function TelegramBot() {
       <p className={d.require_approval ? "notes" : "error-box"}>{d.require_approval ? t("tg_require") : t("tg_require_off")}</p>
 
       <section className="card">
+        <h2>{t("tg_channel")}</h2>
+        <Field label={t("tg_channel")} hint={t("tg_channel_hint")}>
+          <Select value={cfg.approval_channel || ""} onChange={(v) => saveCfg({ approval_channel: v })}
+            options={[{ value: "", label: `${t("tg_ch_env")}: ${d.approval_channel_env}` }, { value: "TELEGRAM_ONLY", label: t("tg_ch_tg") },
+              { value: "WEB_ONLY", label: t("tg_ch_web") }, { value: "TELEGRAM_OR_WEB", label: t("tg_ch_both") }]} />
+        </Field>
+        <p className="muted">→ {d.approval_channel}</p>
+      </section>
+
+      <section className="card">
         <h2>{t("tg_status")}</h2>
         <ul className="notes">
           <li>{t("tg_state")}: <b>{st.state || "—"}</b>{st.bot_username ? ` · @${st.bot_username}` : ""}{st.last_error ? ` · ${st.last_error}` : ""}</li>

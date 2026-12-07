@@ -270,3 +270,20 @@ encrypted, masked and redacted from logs. Live-tested with the real Telegram (pa
 commands); card buttons so far by automated tests only: see
 [TELEGRAM_BOT_SETUP.md](TELEGRAM_BOT_SETUP.md) and [TELEGRAM_BOT_TEST_REPORT.md](TELEGRAM_BOT_TEST_REPORT.md).
 Routes: `/api/telegram*`, `/api/approvals*`.
+
+## Production autopilot: quality control, automatic repair, supervisor, trial
+
+- **Approval channel** (`APPROVAL_CHANNEL` or System → Telegram Bot): `TELEGRAM_ONLY` (recommended), `WEB_ONLY`,
+  `TELEGRAM_OR_WEB` (default when unset). With Telegram only, the web cannot approve, the publishing worker rejects any
+  non-Telegram approval and no upload starts while the bot cannot reach Telegram.
+- **Quality control** (`app/qc.py`): container, codecs, duration, resolution, aspect, frame rate, audio presence,
+  silence, EBU R128 loudness (LUFS) and true peak, audio/video length, black/frozen frames, subtitles, Khmer font,
+  title, licences, identical videos. Only passing videos get a Telegram approval card; failed ones cannot be approved.
+  Details: [QUALITY_CONTROL_GUIDE.md](QUALITY_CONTROL_GUIDE.md).
+- **Automatic repair** (Master Agent, max 3 per video, originals kept): re-render, loudness normalisation, audio
+  fitting, re-encode, title.
+- **Supervisor** (`app/supervisor.py`, every 5 min): database, worker, Telegram, Ollama, disk, memory, CPU, failed
+  jobs, accounts, stuck work; bounded safe recovery; Telegram alerts. `/health` in Telegram.
+- **Seven-day production trial**: counted daily scoreboard ([SEVEN_DAY_PRODUCTION_GUIDE.md](SEVEN_DAY_PRODUCTION_GUIDE.md)).
+- Guides: [PRODUCTION_AUTOPILOT_GUIDE.md](PRODUCTION_AUTOPILOT_GUIDE.md), [LIVE_INTEGRATION_STATUS.md](LIVE_INTEGRATION_STATUS.md).
+  Routes: `/api/qc/{job_id}`, `/api/supervisor`, `/api/supervisor/check`, `/api/trial`, `/api/trial/start|stop`.

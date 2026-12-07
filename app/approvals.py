@@ -270,6 +270,12 @@ def approve(settings: Settings, aid: str, actor: str, *, platform: str | None = 
         raise ApprovalError("The title, text, accounts or schedule changed after this message. Use the newest message.")
     if revision_id is not None and revision_id != req["revision_id"]:
         raise ApprovalError("This is not the newest version of the video.")
+    why = channel_refusal(settings, actor)
+    if why:
+        raise ApprovalError(why)
+    qcr = qc_for(settings, aid)
+    if qcr.get("verdict") == "fail":
+        raise ApprovalError("This video failed quality control (" + "; ".join(qcr.get("failed") or [])[:200] + "). It cannot be approved.")
     todo = _scope(targets(settings, aid), platform, target_ids)
     if not todo:
         raise ApprovalError("Nothing waiting for approval here" + (f" on {platform}" if platform else ""))
@@ -314,6 +320,68 @@ def approve(settings: Settings, aid: str, actor: str, *, platform: str | None = 
         raise ApprovalError("Nothing approved: the video or its settings changed; a new request was sent" if stale else
                             "Already decided")
     return status(settings, aid)
+
+
+# ------------------------------------------------------------------ quality control of the requested revision
+def qc_for(settings: Settings, aid: str) -> dict:
+    """Mandatory quality inspection of this request's video (cached per content hash), stored on the request."""
+    from . import qc
+
+    req = get(settings, aid)
+    if not req:
+        return {"verdict": "fail", "failed": ["Unknown approval request"]}
+    try:
+        r = qc.inspect(settings, req["video_job_id"], req["video_file"], require_title=False)
+        out = {"verdict": r["verdict"], "failed": r["failed"][:6], "summary": qc.summary_line(r), "content_hash": r["content_hash"],
+               "audio": r["audio"], "repairs": r.get("repairs", 0),
+               "warnings": [f"{c['label']}: {c['detail']}" for c in r["checks"] if c["status"] == "warn"][:8]}
+    except Exception as e:  # noqa: BLE001 - a video that cannot be inspected never passes
+        out = {"verdict": "fail", "failed": [f"Quality inspection could not run: {str(e)[:200]}"], "summary": "❌ inspection failed"}
+    if (req.get("data") or {}).get("qc") != out:
+        with session(settings) as c:
+            c.execute("UPDATE approval_requests SET data=? WHERE id=?", (json.dumps((req.get("data") or {}) | {"qc": out}), aid))
+    return out
+
+
+# ------------------------------------------------------------------ approval channel (who may approve)
+def channel(settings: Settings) -> str:
+    """TELEGRAM_ONLY | WEB_ONLY | TELEGRAM_OR_WEB: the choice saved on the Telegram page, else APPROVAL_CHANNEL."""
+    from .telegram import config as tgconfig
+
+    return tgconfig.load(settings).approval_channel or settings.approval_channel
+
+
+def _actor_channel(actor: str) -> str:
+    return "telegram" if actor.startswith("telegram:") else "policy" if actor.startswith("policy") else "web"
+
+
+def channel_refusal(settings: Settings, actor: str) -> str:
+    """Why this actor may not approve under the current channel ("" = allowed)."""
+    ch, kind = channel(settings), _actor_channel(actor)
+    if kind == "telegram":
+        if ch == "WEB_ONLY":
+            return "Approvals are set to the web page only (APPROVAL_CHANNEL=WEB_ONLY)"
+        if not _telegram_user_ok(settings, actor):
+            return "This Telegram user is not paired any more"
+    elif kind == "web" and ch == "TELEGRAM_ONLY":
+        return "Only your paired Telegram account can approve publishing (APPROVAL_CHANNEL=TELEGRAM_ONLY)"
+    return ""
+
+
+def _telegram_user_ok(settings: Settings, actor: str) -> bool:
+    from .telegram import config as tgconfig
+
+    uid = actor.split(":", 1)[1] if ":" in actor else ""
+    active = {u["user_id"] for u in tgconfig.users(settings) if u["status"] == "active"} | tgconfig.env_admins(settings)
+    return uid in active
+
+
+def telegram_reachable(settings: Settings) -> bool:
+    """The bot reached Telegram recently (TELEGRAM_ONLY blocks uploads during an outage)."""
+    from .telegram import runner
+
+    st = runner.get_status(settings)
+    return st.get("state") == "connected" and time.time() - float(st.get("last_ok") or 0) < settings.telegram_outage_blocks_s
 
 
 def approve_post(settings: Settings, pid: str, actor: str = "web") -> dict:
@@ -783,7 +851,7 @@ def verify(settings: Settings, post: dict) -> tuple[bool, str]:
                       "WHERE t.publish_job_id=? AND t.status='approved' ORDER BY t.approved_at DESC", (post["id"],)).fetchone()
         since = c.execute("SELECT value FROM app_settings WHERE key='approvals_since'").fetchone()
     if not t:
-        if post.get("approved_at") and since and post["approved_at"] < float(since["value"] or 0):
+        if post.get("approved_at") and since and post["approved_at"] < float(since["value"] or 0) and channel(settings) != "TELEGRAM_ONLY":
             record_policy_or_direct(settings, post, "legacy (approved before approval records)")
             return True, ""
         return False, "No approval on record for this post"
@@ -791,6 +859,9 @@ def verify(settings: Settings, post: dict) -> tuple[bool, str]:
         return False, f"The approval request is {t['rstatus'].lower()}"
     if t["approved_by"].startswith("policy") and settings.telegram_require_approval:
         return False, "A person must approve this post (TELEGRAM_REQUIRE_APPROVAL=true)"
+    why = channel_refusal(settings, t["approved_by"])
+    if why and not t["approved_by"].startswith("policy"):
+        return False, why
     try:
         cur = fingerprint(settings, post)
     except Exception as e:  # noqa: BLE001

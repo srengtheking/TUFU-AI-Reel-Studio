@@ -430,7 +430,29 @@ Not verified / limitations:
 - Not verified: Facebook/TikTok metrics (permissions not requested); a real multi-week comparison (needs a week
   of history).
 
+## Phase — Production autopilot, quality control, self-healing (2026-12-07)
+- Added: `app/qc.py` (objective checks incl. EBU R128 LUFS/true peak, silent-on-purpose detection, Khmer font,
+  licences, identical-video check; cached per content hash; repairs re-encode/loudnorm/fit_audio/re-render/title,
+  max 3, originals archived, history kept), `app/supervisor.py` (5-min checks, bounded recovery, never retries uncertain
+  uploads, Telegram alerts), `app/trial.py` (7-day trial counted from records), approval channels
+  TELEGRAM_ONLY/WEB_ONLY/TELEGRAM_OR_WEB (env or Telegram page; worker re-checks the approver's channel; Telegram
+  outage blocks uploads), QC on Telegram cards + Quality report button, failed QC never offered/approvable, `/health`,
+  `/trial`, Khmer command menu, React System health + Trial panels, routes `/api/qc`, `/api/supervisor*`, `/api/trial*`.
+- The 2 long-deselected stock tests were real failures (test data + weak keywords), now fixed; nothing deselected.
+- Evidence: ruff clean; frontend build ok; full suite **431 passed, 0 deselected** (460 s). Docker rebuilt: studio,
+  worker, telegram healthy; `/api/supervisor/check` all ok (Ollama models gemma3:4b, qwen2.5:3b); approval channel set to
+  TELEGRAM_ONLY on the live install (bot connected); live QC: job 096f722c reported "silent on purpose" (info, not a
+  failure); published job 9fede49b measured -21.2 LUFS (quieter than the -14 target, warning) and 40% silence.
+  Browser: System health and Trial panels render on 8090.
+- Not done / not verified: QC + auto-repair on a new live agent video; live Title edit, plain-language edit, Khmer on
+  the phone, 22:00 report, /stop-/resume, restart with an open request; Facebook/TikTok (not connected); no real 7-day
+  trial yet; Content Director and Growth gap work; originality only identical-hash (no similar-script check); fact
+  corrections and scene replacement are held for the owner, not auto-repaired. The `/api/qc` endpoint requires a title
+  in the job's metadata.json, so older jobs whose title lives only on the post show `no_title`.
+
 ## Next action
+H. Let the agent make one video: confirm QC/auto-repair live and the Quality report button on the phone; check that
+   loudness normalisation brings narration near -14 LUFS (published reel measured -21.2).
 - AI Assistant (v0.6.0): YouTube live-tested (private). Next: Facebook/TikTok draft posts when the user has developer
   apps; re-fetch YouTube metrics after a few days to exercise Organic Boost with real data.
 0. Done 2026-12-05: stock safe search (v0.4.6) and full regression (v0.4.7, below). Open from the regression: stock relevance for loosely described scenes (Khmer one-click picked weakly related images); one-click visuals time depends on Commons download speed.

@@ -43,7 +43,7 @@ WEAK = set(
     """doing making getting having being going taking using trying keeping starting feeling
     do make get have go take use try keep start feel help helps enjoy enjoying illuminate illuminates
     quick quickly together very really bright new old daily everyday easy simple happy little big small
-    many more most some other own early late fresh nice""".split()
+    many more most some other own early late fresh nice beautiful pretty amazing awesome lovely wonderful view views""".split()
 )
 WORD = re.compile(r"[A-Za-z][A-Za-z\-']+")
 KHMER = re.compile(r"[ក-៿]")

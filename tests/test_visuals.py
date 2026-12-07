@@ -88,7 +88,7 @@ PEXELS_PHOTOS = {
             "url": "https://www.pexels.com/photo/1/",
             "photographer": "Ann",
             "photographer_url": "https://www.pexels.com/@ann",
-            "alt": "soup",
+            "alt": "hot soup",  # the relevance filter needs 2 of the query's content words
             "src": {
                 "large2x": "https://images.pexels.com/1.jpg",
                 "medium": "https://images.pexels.com/1m.jpg",
