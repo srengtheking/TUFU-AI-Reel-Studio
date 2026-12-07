@@ -61,7 +61,9 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setenv(k, "")  # AI video / publishing credentials: only what a test sets
     for k in ("FREE_ONLY", "VIDEO_PROVIDER", "DAILY_AI_BUDGET_USD", "VIDEO_DAILY_LIMIT", "COMFYUI_VIDEO_COST",
               "VIDEO_GENERATION_ENABLED", "AUTO_PUBLISH_ENABLED", "REQUIRE_PUBLISH_APPROVAL", "DAILY_VIDEO_LIMIT",
-              "AGENT_ENABLED", "DAILY_VIDEO_TARGET", "TIMEZONE"):
+              "AGENT_ENABLED", "DAILY_VIDEO_TARGET", "TIMEZONE", "TELEGRAM_BOT_ENABLED", "TELEGRAM_BOT_TOKEN",
+              "TELEGRAM_ADMIN_USER_IDS", "TELEGRAM_ADMIN_CHAT_ID", "TELEGRAM_REQUIRE_APPROVAL", "TELEGRAM_APPROVAL_TIMEOUT_HOURS",
+              "TELEGRAM_LANGUAGE", "TELEGRAM_TIMEZONE", "TELEGRAM_DAILY_REPORT_TIME", "TELEGRAM_POLLING_ENABLED"):
         monkeypatch.delenv(k, raising=False)  # defaults
     monkeypatch.setenv("OPENVERSE_ENABLED", "false")
     monkeypatch.setenv("WIKIMEDIA_ENABLED", "false")

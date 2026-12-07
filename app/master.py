@@ -136,7 +136,14 @@ def notify(settings: Settings, key: str, level: str, title: str, body: str = "",
     with session(settings) as c:
         cur = c.execute("INSERT OR IGNORE INTO notifications (id, key, level, title, body, link, created_at) VALUES (?,?,?,?,?,?,?)",
                         (uuid.uuid4().hex, key[:200], level, title[:200], body[:1000], link[:200], time.time()))
-        return cur.rowcount > 0
+        new = cur.rowcount > 0
+    if new and not key.startswith(("ready-manual", "approve")):  # those two are covered by the Telegram approval message itself
+        from .telegram import outbox
+
+        cat = "system" if key.startswith(("disk", "reconnect")) else "reports" if key.startswith("report") else "agent"
+        icon = {"warn": "⚠️", "error": "🛑"}.get(level, "ℹ️")
+        outbox.safe_notify(settings, "n:" + key, cat, f"{icon} {title}\n{body}".strip())
+    return new
 
 
 def notifications(settings: Settings, unread_only: bool = False, limit: int = 100) -> list[dict]:
@@ -568,6 +575,9 @@ def _render(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
         job_id = it["job_id"]
         _finish(settings, t, "running", {"job_id": job_id})
         decide(settings, "video", "render", f"Rendering '{it['topic']}' (job {job_id[:8]})", {"job_id": job_id}, run_id=run["id"], item_id=it["id"])
+        from . import approvals
+
+        approvals.track(settings, job_id, "reel.mp4", approvals.GENERATING, source="agent", plan_item_id=it["id"])
     job = JobRepo(settings).get(job_id)
     if not job:
         raise RuntimeError("The render job was deleted")
@@ -605,6 +615,9 @@ def _review(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     it = _item(settings, t)
     job = _job_of(settings, run, t)
     released = bool(json.loads(_task_row(settings, t["id"]).get("output") or "{}").get("released"))
+    from . import approvals
+
+    approvals.track(settings, job["id"], "reel.mp4", approvals.QUALITY_REVIEW, source="agent", plan_item_id=it["id"])
     hold = [] if released else agent.gate(settings, job)
     fc = _task_output(settings, run["id"], t["key"].split(":")[0] + ":factcheck")
     if not released and fc.get("support") == 0:
@@ -645,6 +658,7 @@ def _metadata(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict
 
 
 def _queue(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
+    from . import approvals
     from .assistant import metadata
     from .publish import PublishError, accounts, service
 
@@ -662,6 +676,10 @@ def _queue(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
                f"'{it['topic']}' is ready. Allow an account for the agent or download the posting kit.", "#/assistant")
         decide(settings, "publishing", "no_account", f"'{it['topic']}' ready; no allowed connected account for {it['lang']}/{it['platforms']}",
                run_id=run["id"], item_id=it["id"])
+        from . import approvals
+
+        req = approvals.open_request(settings, job["id"], "reel.mp4", [], source="agent", plan_item_id=it["id"], actor="agent")
+        approvals.announce(settings, req["id"])  # Telegram: video + metadata for posting by hand
         return {"posts": []}
     slot = datetime.strptime(f"{it['day']} {it['time'] or cfg.times[0]}", "%Y-%m-%d %H:%M")
     from .scheduler import tz
@@ -678,8 +696,9 @@ def _queue(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
         try:
             pj, created = service.create(settings, video_job_id=job["id"], account_id=a["id"], title=meta.get("title") or it["topic"],
                                          description=desc, hashtags=meta.get("hashtags", ""),
-                                         privacy=cfg.privacy if a["platform"] == "youtube" else "", options=opts, scheduled_at=when,
-                                         approve=auto, require_approval=not auto)
+                                         privacy=approvals.default_privacy(a["platform"], cfg.privacy), options=opts, scheduled_at=when,
+                                         approve=auto, require_approval=not auto, actor="policy:agent" if auto else "agent",
+                                         source="agent", plan_item_id=it["id"])
             posts.append({"id": pj["id"], "platform": a["platform"], "status": pj["status"], "created": created})
         except PublishError as e:
             notes.append(f"{a['platform']}: {str(e)[:200]}")
@@ -775,6 +794,10 @@ def enable(settings: Settings, on: bool) -> dict:
             raise MasterError("Cannot start: " + "; ".join(c["detail"] for c in r["checks"] if c["status"] == "fail"))
     cfg.enabled = on
     save_config(settings, cfg, "started" if on else "agent turned off")
+    if on:
+        from .telegram import outbox
+
+        outbox.safe_notify(settings, f"agent-start:{int(time.time() // 60)}", "agent", f"🤖 AI Master Agent started ({cfg.mode} mode)")
     return config(settings).model_dump()
 
 

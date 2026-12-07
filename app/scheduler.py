@@ -279,7 +279,8 @@ def _advance(settings: Settings, now: float, skip_gate: set[str] | None = None) 
             try:
                 service.create(settings, video_job_id=job["id"], account_id=t.account_id, title=meta["title"],
                                description=meta["description"], hashtags=meta["hashtags"], privacy=t.privacy,
-                               options=t.options | {"ai_generated": True}, scheduled_at=max(r["slot_at"], now + 60), approve=approve)
+                               options=t.options | {"ai_generated": True}, scheduled_at=max(r["slot_at"], now + 60), approve=approve,
+                               actor="policy:schedule")
             except PublishError as e:
                 notes.append(str(e)[:200])
         status = "queued" if approve and cfg.targets else "ready"

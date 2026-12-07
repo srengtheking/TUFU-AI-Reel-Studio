@@ -271,6 +271,12 @@ class Worker:
         except Exception:  # noqa: BLE001 - keep the loop alive
             log.exception("publisher tick failed")
         try:
+            from . import approvals
+
+            approvals.tick(self.s)  # approval expiry/reminders, regenerated versions, publishing results
+        except Exception:  # noqa: BLE001
+            log.exception("approvals tick failed")
+        try:
             from . import scheduler
 
             scheduler.tick(self.s)

@@ -555,6 +555,128 @@ MIGRATIONS: list[str] = [
         updated_at REAL NOT NULL
     );
     """,
+    # v18: publishing approvals (video revisions, approval requests per revision, per-post targets bound to a fingerprint
+    # of video + metadata + account + settings, decision log) and the Telegram bot (paired users, outbox, processed
+    # updates, one-shot callback tokens, pending text input, polling lease)
+    """
+    CREATE TABLE IF NOT EXISTS video_revisions (
+        id TEXT PRIMARY KEY,
+        video_job_id TEXT NOT NULL,
+        video_file TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        size INTEGER NOT NULL DEFAULT 0,
+        info TEXT NOT NULL DEFAULT '{}',
+        parent_id TEXT NOT NULL DEFAULT '',
+        reason TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        UNIQUE(video_job_id, video_file, content_hash)
+    );
+    CREATE TABLE IF NOT EXISTS approval_requests (
+        id TEXT PRIMARY KEY,
+        revision_id TEXT NOT NULL,
+        video_job_id TEXT NOT NULL,
+        video_file TEXT NOT NULL,
+        status TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT '',
+        plan_item_id TEXT NOT NULL DEFAULT '',
+        meta_rev INTEGER NOT NULL DEFAULT 1,
+        reason TEXT NOT NULL DEFAULT '',
+        reason_note TEXT NOT NULL DEFAULT '',
+        expires_at REAL,
+        reminded_at REAL,
+        decided_by TEXT NOT NULL DEFAULT '',
+        decided_at REAL,
+        superseded_by TEXT NOT NULL DEFAULT '',
+        data TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_appr_status ON approval_requests(status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_appr_video ON approval_requests(video_job_id, video_file);
+    CREATE TABLE IF NOT EXISTS approval_targets (
+        id TEXT PRIMARY KEY,
+        approval_id TEXT NOT NULL,
+        publish_job_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        account_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        fingerprint TEXT NOT NULL DEFAULT '',
+        approved_by TEXT NOT NULL DEFAULT '',
+        approved_at REAL,
+        settings TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        UNIQUE(approval_id, publish_job_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_appr_target_post ON approval_targets(publish_job_id);
+    CREATE TABLE IF NOT EXISTS approval_decisions (
+        id TEXT PRIMARY KEY,
+        approval_id TEXT NOT NULL,
+        target_id TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        revision_id TEXT NOT NULL DEFAULT '',
+        content_hash TEXT NOT NULL DEFAULT '',
+        meta_rev INTEGER NOT NULL DEFAULT 0,
+        fingerprint TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_appr_dec ON approval_decisions(approval_id, created_at);
+    CREATE TABLE IF NOT EXISTS tg_users (
+        user_id TEXT PRIMARY KEY,
+        chat_id TEXT NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        paired_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS tg_outbox (
+        id TEXT PRIMARY KEY,
+        key TEXT NOT NULL UNIQUE,
+        chat_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_at REAL NOT NULL DEFAULT 0,
+        approval_id TEXT NOT NULL DEFAULT '',
+        message_id TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        created_at REAL NOT NULL,
+        sent_at REAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tg_outbox ON tg_outbox(status, next_at);
+    CREATE TABLE IF NOT EXISTS tg_updates (
+        update_id INTEGER PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT '',
+        user_id TEXT NOT NULL DEFAULT '',
+        result TEXT NOT NULL DEFAULT '',
+        processed_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS tg_callbacks (
+        token TEXT PRIMARY KEY,
+        approval_id TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL,
+        arg TEXT NOT NULL DEFAULT '',
+        chat_id TEXT NOT NULL DEFAULT '',
+        meta_rev INTEGER NOT NULL DEFAULT 0,
+        one_shot INTEGER NOT NULL DEFAULT 1,
+        used_at REAL,
+        expires_at REAL NOT NULL,
+        created_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS tg_pending_input (
+        chat_id TEXT PRIMARY KEY,
+        approval_id TEXT NOT NULL DEFAULT '',
+        field TEXT NOT NULL,
+        created_at REAL NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS tg_lease (
+        name TEXT PRIMARY KEY,
+        holder TEXT NOT NULL,
+        heartbeat REAL NOT NULL
+    );
+    INSERT OR IGNORE INTO app_settings (key, value, secret, updated_at) VALUES ('approvals_since', CAST(strftime('%s','now') AS TEXT), 0, strftime('%s','now'))
+    """,
 ]
 
 

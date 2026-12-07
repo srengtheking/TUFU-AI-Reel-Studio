@@ -42,6 +42,7 @@ CONFIGURABLE: dict[str, str] = {
     "TIKTOK_CLIENT_KEY": "tiktok_client_key",
     "TIKTOK_CLIENT_SECRET": "tiktok_client_secret",
     "TIKTOK_REDIRECT_URI": "tiktok_redirect_uri",
+    "TELEGRAM_BOT_TOKEN": "telegram_bot_token",
 }
 # Non-secret values (shown back in the UI); everything else in CONFIGURABLE is write-only
 PUBLIC_VALUES = {"GEMINI_MODEL", "TEXT_PROVIDER", "HF_SPACES_ENABLED", "KAGGLE_USERNAME", "KAGGLE_WEEKLY_GPU_H", "META_APP_ID", "META_REDIRECT_URI", "GOOGLE_CLIENT_ID", "GOOGLE_REDIRECT_URI",
@@ -159,6 +160,7 @@ def describe(settings: Settings) -> dict[str, dict]:
 
 
 # ------------------------------------------------------------------ redaction
+_BOT_TOKEN = re.compile(r"\d{5,}:[A-Za-z0-9_-]{30,}")  # Telegram bot token, e.g. in api.telegram.org/bot<token>/
 _TOKENISH = re.compile(r"(?i)(access_token|refresh_token|client_secret|api[_-]?key|authorization)([\"'=:\s]+)([^\s\"'&,}]+)")
 
 
@@ -173,4 +175,5 @@ def redact(settings: Settings, text: str) -> str:
         v = get(settings, name)
         if v and len(v) >= 6:
             text = text.replace(v, "***")
+    text = _BOT_TOKEN.sub("***", text)
     return _TOKENISH.sub(lambda m: f"{m[1]}{m[2]}***", text)

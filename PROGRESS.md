@@ -1,6 +1,6 @@
 # TUFU AI Reel Studio — Progress
 
-Last updated: 2026-12-06 (v0.5.0 AI video + social publisher). Resume from **Next action** at the bottom.
+Last updated: 2026-12-07 (Telegram bot + publishing approval). Resume from **Next action** at the bottom.
 
 ## Environment (inspected 2026-12-04)
 - Windows 11 Pro, 16 logical CPUs, 15.5 GB RAM, **no NVIDIA GPU** (`nvidia-smi` absent). Free disk: C 249 GB, D 89 GB.
@@ -1024,7 +1024,25 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Open:  USER_GUIDE_KM.md not yet updated for the agent; payout platform text is English-only in the Khmer UI;
   Image to Reel not in the new nav; Facebook/TikTok still not live-tested.
 
+## Phase — Telegram bot and publishing approval (2026-12-07)
+- Added: `app/approvals.py` (video revisions with content hash, approval requests/targets/decisions, 15 states,
+  fingerprint over file+text+account+settings+schedule, atomic approve, expiry without auto-approval, reject reasons,
+  regenerate = new revision, publish-time re-verification in `publish/service.process`), `app/telegram/` (httpx Bot API
+  client with token redaction, cards en/km, outbox with dedup/retry/retry_after, handlers with server-side one-shot
+  callback tokens, pairing codes, fixed-intent conversation edits, commands, daily/weekly report, single-poller lease),
+  `app/api_telegram.py` (`/api/telegram*`, `/api/approvals*`), migration v18, `TELEGRAM_*` settings, Compose service
+  `telegram` (no ports, health check), React page System -> Telegram Bot + Publishing approvals list.
+- Behaviour change: `TELEGRAM_REQUIRE_APPROVAL=true` (default) blocks policy approvals (AUTO_PUBLISH rules, agent
+  autonomous mode); agent Facebook posts default to DRAFT. Posts approved before v18 are grandfathered.
+- Evidence: ruff clean; frontend build ok; `tests/test_telegram.py` 18 passed (simulated Telegram); full suite
+  413 passed, 2 deselected (452 s); browser check of the page on the dev server; Docker rebuilt, studio/worker/telegram
+  healthy, telegram state `disabled` (no token), `/api/approvals` ok, 112 existing jobs kept, DB user_version 18.
+- Not verified: real Telegram (no bot token), real publishing after approval, live restart with an open request.
+  Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
+
 ## Next action
+F. Telegram: create a @BotFather token and save it on System -> Telegram Bot; then live-test pairing, a card with
+   buttons, Khmer rendering on the phone, the 22:00 report and a restart with an open request.
 E. AI Master Agent: Khmer guide section; translate payout texts; Image to Reel in the nav.
 Creator Business Platform spec — remaining, in order:
 A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.

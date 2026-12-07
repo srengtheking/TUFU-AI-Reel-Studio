@@ -45,7 +45,7 @@ The left menu has five groups; click a group to open it. **Dashboard** is always
 | | **Payout Center** | Where to set up payouts, thresholds, your payout records (no money moves here) |
 | | **Business reports** | Daily reports from the agent |
 | | Paid Promotion | Off by default; plan only, you pay in the official ads tool |
-| System | AI Providers, Job manager, System, **Backup**, Settings | Free AI services and keys; all jobs; health; database backups; app credentials |
+| System | AI Providers, Job manager, System, **Backup**, **Telegram Bot**, Settings | Free AI services and keys; all jobs; health; database backups; approvals on your phone (section 12); app credentials |
 
 The round **chat button** at the bottom-right of every page opens the AI Assistant.
 
@@ -301,3 +301,24 @@ Nothing here guarantees views, followers or income.
 
 Without a text AI (Ollama or a free Gemini key) the agent plans topics but does not make generic filler videos: it
 asks you for a script instead. More in AI_AGENT_GUIDE.md, MONETIZATION_GUIDE.md and SOCIAL_ACCOUNT_SETUP.md.
+
+---
+
+## 12. Telegram bot (approve from your phone)
+
+1. In Telegram, send `/newbot` to **@BotFather** and copy the token it gives you (keep it secret).
+2. In the studio open **System → Telegram Bot**, paste the token, press **Save token**, then **Test connection**, and
+   switch **Telegram integration on**.
+3. Press **Create pairing code** and send `/start CODE` to your bot. It answers *Paired*.
+4. From now on every finished video arrives in Telegram with its title, text, hashtags, accounts and schedule. Press
+   **Approve all** (or one platform), **Reject**, **Regenerate**, **Improve with AI**, edit the text, or change the
+   cover, language, schedule or accounts. You can also reply in plain words, e.g. *"Schedule tomorrow at 7 PM"*; the
+   bot asks **Yes/No** first.
+5. A change after approving (text, schedule, accounts, a new version) means the video must be approved again. Requests
+   not answered within 24 hours expire and are never approved automatically.
+6. `/pause`, `/resume` and `/stop` control the AI agent; `/report`, `/analytics`, `/revenue` and `/payout` show your
+   real numbers (read-only). The daily report arrives at 22:00.
+
+The **Publishing approvals** list at the bottom of the same page shows the same decisions as Telegram. Details:
+TELEGRAM_BOT_SETUP.md.
+

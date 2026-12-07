@@ -44,6 +44,20 @@ services:
     mem_limit: ${WORKER_MEM_LIMIT:-6g}
     cpus: ${WORKER_CPUS:-4}
 
+  # Telegram bot (official Bot API, long polling: no public URL, no open port). Idle until you enable it in
+  # Settings -> Telegram Bot. Only one copy polls a token (lease in the database).
+  telegram:
+    <<: *studio
+    command: ["python", "-m", "app.telegram"]
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import time,sys; sys.exit(0 if time.time()-float(open('/data/telegram.alive').read().split()[0])<120 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: ${TELEGRAM_MEM_LIMIT:-768m}
+    cpus: 1
+
   ollama:
     image: ollama/ollama:latest
     volumes:

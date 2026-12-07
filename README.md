@@ -249,3 +249,23 @@ daily reports; **Backup** makes SQLite backups in `data/backups` (newest 20 kept
 [AI_AGENT_GUIDE.md](AI_AGENT_GUIDE.md), [MONETIZATION_GUIDE.md](MONETIZATION_GUIDE.md),
 [SOCIAL_ACCOUNT_SETUP.md](SOCIAL_ACCOUNT_SETUP.md). Routes: `/api/master/*`, `/api/notifications*`,
 `/api/reports/daily`, `/api/payouts*`, `/api/backups`.
+
+## Telegram bot and mandatory publishing approval
+
+**System → Telegram Bot** connects your own bot (from @BotFather; free Bot API, long polling, no public URL or open
+port) running in the `telegram` Compose service. Finished videos arrive with a preview (compressed copy only when
+above Telegram's 50 MB limit), metadata, quality and copyright status and buttons to approve (all or per platform),
+reject with a reason, regenerate (same, stronger hook, female/male voice, new topic), improve the text with the local
+AI, edit title/description/hashtags, change cover, language, schedule or accounts, view details or cancel. Replies in
+plain words map to a fixed list of actions and are confirmed before anything changes. Commands: `/dashboard`,
+`/pending`, `/generate`, `/approveall`, `/schedule`, `/published`, `/analytics`, `/revenue`, `/payout` (read-only),
+`/report`, `/agent`, `/pause`, `/resume`, `/stop`, `/settings`, `/help`. Daily report at 22:00 (Asia/Phnom_Penh) and
+deduplicated notifications from real events.
+
+Every post is now bound to an approval record (`app/approvals.py`): video revision + content hash + metadata revision +
+account + settings + who approved. The publishing worker re-checks it right before each upload; any change, expiry,
+rejection or regeneration blocks the upload and asks again. `TELEGRAM_REQUIRE_APPROVAL=true` (default) means a person
+approves every post (web or Telegram); automatic approval is blocked. Pairing uses a one-time code; the token is
+encrypted, masked and redacted from logs. Not yet tested against the real Telegram (no token available): see
+[TELEGRAM_BOT_SETUP.md](TELEGRAM_BOT_SETUP.md) and [TELEGRAM_BOT_TEST_REPORT.md](TELEGRAM_BOT_TEST_REPORT.md).
+Routes: `/api/telegram*`, `/api/approvals*`.

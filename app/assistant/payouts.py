@@ -145,7 +145,17 @@ def add_payout(settings: Settings, b: PayoutIn) -> dict:
         c.execute("INSERT INTO payouts (id, platform, account, period, amount, currency, status, paid_on, masked_ref, note, created_at, updated_at) "
                   "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", (pid, b.platform, b.account, b.period, round(b.amount, 2), b.currency, b.status,
                                                         b.paid_on, _mask(b.last4), b.note, now, now))
-        return dict(c.execute("SELECT * FROM payouts WHERE id=?", (pid,)).fetchone())
+        row = dict(c.execute("SELECT * FROM payouts WHERE id=?", (pid,)).fetchone())
+    _tell(settings, row)
+    return row
+
+
+def _tell(settings: Settings, p: dict) -> None:
+    from ..telegram import outbox
+
+    outbox.safe_notify(settings, f"payout:{p['id']}:{p['status']}:{p['amount']}", "money",
+                       f"🏦 Payout {p['status']}: {p['amount']:.2f} {p['currency']} ({p['platform']}, {p['period'] or p['paid_on']}) — "
+                       "recorded by you; check the official portal")
 
 
 def update_payout(settings: Settings, pid: str, b: PayoutIn) -> dict:
@@ -156,7 +166,9 @@ def update_payout(settings: Settings, pid: str, b: PayoutIn) -> dict:
                        b.note, time.time(), pid)).rowcount
         if not n:
             raise PayoutError("Payout not found")
-        return dict(c.execute("SELECT * FROM payouts WHERE id=?", (pid,)).fetchone())
+        row = dict(c.execute("SELECT * FROM payouts WHERE id=?", (pid,)).fetchone())
+    _tell(settings, row)
+    return row
 
 
 def delete_payout(settings: Settings, pid: str) -> bool:

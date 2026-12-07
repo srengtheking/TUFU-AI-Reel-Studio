@@ -138,6 +138,18 @@ class Settings:
     daily_video_limit: int = 3  # scheduler: videos generated per day
     agent_enabled: bool = False  # Master Agent default (the setup wizard / control center can turn it on)
     daily_video_target: int = 3  # Master Agent: original videos planned per day
+    # Telegram bot (official Bot API, long polling; off by default). The token is a secret (vault / .env only).
+    telegram_bot_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_admin_user_ids: str = ""  # comma-separated numeric Telegram user IDs
+    telegram_admin_chat_id: str = ""
+    telegram_polling_enabled: bool = True
+    telegram_require_approval: bool = True  # every post needs a person's approval (web or Telegram); no auto-approval
+    telegram_approval_timeout_hours: int = 24
+    telegram_daily_report_enabled: bool = True
+    telegram_daily_report_time: str = "22:00"
+    telegram_language: str = "en"
+    telegram_timezone: str = "Asia/Phnom_Penh"
     analytics_refresh_hours: int = 12  # re-fetch official metrics of published posts this often (0 = off)
     weekly_report_enabled: bool = True  # build last week's report automatically every Monday
     weekly_report_hour: int = 8  # local hour (APP_TIMEZONE) on Monday when the report is built
@@ -279,6 +291,17 @@ def get_settings() -> Settings:
         daily_video_limit=max(0, min(24, _int("DAILY_VIDEO_LIMIT", 3))),
         agent_enabled=_bool("AGENT_ENABLED", False),
         daily_video_target=max(1, min(6, _int("DAILY_VIDEO_TARGET", 3))),
+        telegram_bot_enabled=_bool("TELEGRAM_BOT_ENABLED", False),
+        telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
+        telegram_admin_user_ids=os.getenv("TELEGRAM_ADMIN_USER_IDS", "").strip(),
+        telegram_admin_chat_id=os.getenv("TELEGRAM_ADMIN_CHAT_ID", "").strip(),
+        telegram_polling_enabled=_bool("TELEGRAM_POLLING_ENABLED", True),
+        telegram_require_approval=_bool("TELEGRAM_REQUIRE_APPROVAL", True),
+        telegram_approval_timeout_hours=max(1, min(168, _int("TELEGRAM_APPROVAL_TIMEOUT_HOURS", 24))),
+        telegram_daily_report_enabled=_bool("TELEGRAM_DAILY_REPORT_ENABLED", True),
+        telegram_daily_report_time=os.getenv("TELEGRAM_DAILY_REPORT_TIME", "22:00").strip() or "22:00",
+        telegram_language="km" if os.getenv("TELEGRAM_LANGUAGE", "en").strip().lower() == "km" else "en",
+        telegram_timezone=(os.getenv("TELEGRAM_TIMEZONE") or os.getenv("APP_TIMEZONE") or "Asia/Phnom_Penh").strip() or "Asia/Phnom_Penh",
         analytics_refresh_hours=max(0, min(168, _int("ANALYTICS_REFRESH_HOURS", 12))),
         weekly_report_enabled=_bool("WEEKLY_REPORT_ENABLED", True),
         weekly_report_hour=max(0, min(23, _int("WEEKLY_REPORT_HOUR", 8))),

@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useState } from "react";
 import { loadLocal, saveLocal } from "./api.js";
 import { ASSIST } from "./i18n_assistant.js";
 import { MASTER } from "./i18n_master.js";
+import { TELEGRAM } from "./i18n_telegram.js";
 
 const en = {
   app: "TUFU AI Reel Studio",
@@ -681,6 +682,7 @@ const en = {
   voice_piper: "Piper (local, offline)",
   ...ASSIST.en,
   ...MASTER.en,
+  ...TELEGRAM.en,
 };
 
 const km = {
@@ -1358,6 +1360,7 @@ const km = {
   voice_piper: "Piper (ក្នុងម៉ាស៊ីន គ្មានអ៊ីនធឺណិត)",
   ...ASSIST.km,
   ...MASTER.km,
+  ...TELEGRAM.km,
 };
 
 const DICTS = { en, km };

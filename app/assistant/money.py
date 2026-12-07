@@ -142,7 +142,21 @@ def set_metrics(settings: Settings, b: MetricsIn, source: str = "manual") -> dic
             c.execute("INSERT INTO monetization_metrics (metric, value, source, as_of, updated_at) VALUES (?,?,?,?,?) "
                       "ON CONFLICT(metric) DO UPDATE SET value=excluded.value, source=excluded.source, as_of=excluded.as_of, "
                       "updated_at=excluded.updated_at", (k, v, source, as_of, now))
+    _eligibility_changes(settings)
     return get_metrics(settings)
+
+
+def _eligibility_changes(settings: Settings) -> None:
+    """Telegram: tell the creator when a program's status (from their own numbers) changes."""
+    from ..telegram import outbox
+
+    try:
+        for p in center(settings)["programs"]:
+            outbox.safe_notify(settings, f"elig:{p.get('id', p.get('name'))}:{p['status']}", "money",
+                               f"🏅 {p.get('name', p.get('id'))}: {p['status'].replace('_', ' ')} (your numbers vs the official requirements; "
+                               "the platform still reviews eligibility)")
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _eval(rule: dict, m: dict, f: dict) -> dict:
@@ -200,6 +214,11 @@ def add_entry(settings: Settings, e: EntryIn, source: str = "manual") -> dict:
                   "amount, currency, note, source, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (eid, e.day, e.platform.lower(), e.account, e.video_job_id, e.video_title, e.lang, e.category, e.type, e.status,
                    round(e.amount, 2), e.currency, e.note, source, time.time()))
+    if e.type != "cost":
+        from ..telegram import outbox
+
+        outbox.safe_notify(settings, f"rev:{eid}", "money", f"💰 Revenue recorded: {e.amount:.2f} {e.currency} ({e.status}, {e.platform or e.type}) "
+                           f"for {e.day}")
     return entry(settings, eid)  # type: ignore[return-value]
 
 

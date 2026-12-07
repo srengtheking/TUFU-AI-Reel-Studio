@@ -129,11 +129,14 @@ def idempotency_key(video_job_id: str, video_file: str, account_id: str) -> str:
 
 def create(settings: Settings, *, video_job_id: str, account_id: str, title: str, description: str = "", hashtags: str = "",
            privacy: str = "", options: dict | None = None, scheduled_at: float | None = None, video_file: str = "reel.mp4",
-           approve: bool = False, require_approval: bool = False) -> tuple[dict, bool]:
+           approve: bool = False, require_approval: bool = False, actor: str = "web", open_approval: bool = True,
+           source: str = "", plan_item_id: str = "") -> tuple[dict, bool]:
     """Returns (job, created). The same video is never queued twice for the same account.
 
     ``require_approval`` keeps the post waiting even when AUTO_PUBLISH_ENABLED allows automatic approval (used by the
-    Master Agent for accounts you did not allow for autonomous posting and for TikTok's per-post consent)."""
+    Master Agent for accounts you did not allow for autonomous posting and for TikTok's per-post consent).
+    ``actor`` "policy" marks an automatic approval: refused while TELEGRAM_REQUIRE_APPROVAL=true (a person must approve).
+    Every post is bound to an approval record (``app.approvals``); waiting posts open/join an approval request."""
     acc = accounts.get(settings, account_id)
     if not acc:
         raise PublishError("Unknown social account")
@@ -171,8 +174,11 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
     if probs:
         raise PublishError("Cannot publish: " + "; ".join(probs))
     now = time.time()
+    policy = actor.startswith("policy") or (not approve and settings.auto_publish_enabled and not settings.require_publish_approval)
     approved = not require_approval and (approve or (settings.auto_publish_enabled and not settings.require_publish_approval))
     hold = ""
+    if approved and policy and settings.telegram_require_approval:
+        approved, hold = False, "Waiting for a person's approval (TELEGRAM_REQUIRE_APPROVAL=true)"
     if approved:
         from ..assistant import rights
 
@@ -189,6 +195,13 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
                   (pid, video_job_id, video_file, acc["platform"], account_id, "queued" if approved else "awaiting_approval",
                    job["title"], job["description"], job["hashtags"], privacy, json.dumps(opts), scheduled_at,
                    now if approved else None, key, now, now, "" if approved else (hold or "Waiting for your approval")))
+    from .. import approvals
+
+    post = get(settings, pid)
+    if approved:
+        approvals.record_policy_or_direct(settings, post, "policy" if policy and not approve else actor)  # type: ignore[arg-type]
+    elif open_approval:
+        approvals.open_request(settings, video_job_id, video_file, [pid], source=source or actor, plan_item_id=plan_item_id, actor=actor)
     return get(settings, pid), True  # type: ignore[return-value]
 
 
@@ -200,16 +213,11 @@ def _rights_gate(settings: Settings, video_job_id: str, video_file: str) -> None
         raise PublishError("Rights check: " + " ".join(block) + " (Assistant → Rights & monetization).")
 
 
-def approve(settings: Settings, pid: str) -> dict:
-    j = get(settings, pid)
-    if j and j["status"] == "awaiting_approval":
-        _rights_gate(settings, j["video_job_id"], j["video_file"])
-    with session(settings) as c:
-        n = c.execute("UPDATE publish_jobs SET status='queued', approved_at=?, message='Approved', updated_at=? "
-                      "WHERE id=? AND status='awaiting_approval'", (time.time(), time.time(), pid)).rowcount
-    if not n:
-        raise PublishError("Only jobs awaiting approval can be approved")
-    return get(settings, pid)  # type: ignore[return-value]
+def approve(settings: Settings, pid: str, actor: str = "web") -> dict:
+    """A person approves one post (web Auto Publisher). Recorded as an approval bound to the current video + settings."""
+    from .. import approvals
+
+    return approvals.approve_post(settings, pid, actor)
 
 
 def cancel(settings: Settings, pid: str) -> dict:
@@ -310,6 +318,13 @@ def process(settings: Settings, j: dict) -> dict:
             out = p.poll(ctx)
         else:
             # a stale "uploading" row (worker crash) resumes from its saved state and also counts as an attempt
+            from .. import approvals
+
+            ok, why = approvals.verify(settings, j)  # independent check right before any external request
+            if not ok:
+                approvals.reopen_after_failed_gate(settings, j, why)
+                log.warning("publish job %s blocked by the approval gate: %s", pid, why)
+                return get(settings, pid)  # type: ignore[return-value]
             j["attempts"] += 1
             _update(settings, pid, status="uploading", attempts=j["attempts"], message="Starting upload", error="")
             if j["attempts"] > j["max_attempts"] + 1:

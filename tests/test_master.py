@@ -158,7 +158,16 @@ def test_autonomous_only_with_env_permission(settings, wired, monkeypatch):
     cfg.account_ids = [wired["acc"]["id"], tt["id"]]
     cfg.auto_publish_account_ids = cfg.account_ids
     master.save_config(settings, cfg)
-    s2 = dataclasses.replace(settings, auto_publish_enabled=True, require_publish_approval=False)
+    s1 = dataclasses.replace(settings, auto_publish_enabled=True, require_publish_approval=False)  # TELEGRAM_REQUIRE_APPROVAL=true
+    _drain(s1)
+    assert {p["status"] for p in service.list_jobs(s1)} == {"awaiting_approval"}  # a person must approve
+    from app.db import session
+
+    with session(s1) as c:  # queue the same video again, now with automatic approval allowed
+        c.execute("DELETE FROM publish_jobs")
+        c.execute("UPDATE agent_tasks SET status='pending', attempts=0, next_at=0 WHERE key LIKE '%:queue'")
+        c.execute("UPDATE agent_runs SET status='running'")
+    s2 = dataclasses.replace(s1, telegram_require_approval=False)
     _drain(s2)
     st = {p["platform"]: p["status"] for p in service.list_jobs(s2)}
     assert st["youtube"] == "queued"  # explicitly allowed account + env permission

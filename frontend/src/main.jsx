@@ -1,4 +1,4 @@
-import { FiAlertTriangle, FiDatabase, FiFileText, FiShield, FiActivity, FiAward, FiBookOpen, FiMessageCircle, FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiChevronDown, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX } from "react-icons/fi";
+import { FiAlertTriangle, FiDatabase, FiFileText, FiShield, FiActivity, FiAward, FiBookOpen, FiMessageCircle, FiDollarSign, FiMessageSquare, FiTrendingUp, FiBarChart2, FiChevronDown, FiClock, FiShare2, FiUsers, FiSliders, FiCpu, FiFilm, FiScissors, FiVolume2, FiEdit3, FiFeather, FiCalendar, FiDroplet, FiFolder, FiGlobe, FiGrid, FiImage, FiLayers, FiMenu, FiMonitor, FiMoon, FiPlay, FiSun, FiZap, FiPlusSquare, FiSettings, FiVideo, FiX, FiSend } from "react-icons/fi";
 import ModeCards from "./components/ModeCards.jsx";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -28,6 +28,7 @@ import Planner from "./pages/Planner.jsx";
 import Money from "./pages/Money.jsx";
 import Language from "./pages/Language.jsx";
 import MasterAgent, { Backups, BusinessReports, PayoutCenter } from "./pages/Master.jsx";
+import TelegramBot from "./pages/Telegram.jsx";
 import { Analytics, AutoPublisher, PublishForm, PublishHistory, Settings, SocialAccounts } from "./pages/Publisher.jsx";
 import ContentCalendar from "./pages/Schedule.jsx";
 import Assistant, { AssistantPanel } from "./pages/Assistant.jsx";
@@ -122,6 +123,7 @@ const NAV_GROUPS = [
     ["projects", "nav_job_manager", FiFolder],
     ["system", "nav_system", FiSettings],
     ["backup", "nav_backup", FiDatabase],
+    ["telegram", "nav_telegram", FiSend],
     ["settings", "nav_settings", FiSliders],
   ]],
 ];
@@ -254,6 +256,9 @@ function Shell() {
       break;
     case "backup":
       page = <Backups />;
+      break;
+    case "telegram":
+      page = <TelegramBot />;
       break;
     case "language":
       page = <Language tab={sub} key={sub || "review"} />;
