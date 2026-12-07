@@ -29,7 +29,7 @@ from pathlib import Path
 from ..config import Settings
 from ..db import session
 from ..providers import ProviderError
-from . import director, motionqc
+from . import director, motionqc, subjectqc
 
 MODES = ("REALISTIC_VIDEO", "ANIMATED_VIDEO", "HYBRID_VIDEO", "IMAGE_MOTION")
 GENERATIVE = ("REALISTIC_VIDEO", "ANIMATED_VIDEO")
@@ -42,6 +42,7 @@ REPAIR_WORDS = (
     "strong continuous natural motion of the body and limbs, wind moving hair, clothes and leaves, no still frames",
     "dynamic real motion in every second, the subject walks or acts continuously, natural motion blur",
 )
+SUBJECT_WORDS = "the person is clearly visible in full body in the centre of the frame for the whole shot, performing the action"
 NO_PROVIDER_OPTIONS = (
     "Turn on the free Hugging Face Spaces provider (AI Providers page) — a few short clips per day",
     "Wait for the NVIDIA computer and a local ComfyUI server with a benchmarked model (Phase B)",
@@ -228,11 +229,12 @@ def _seed(prod_id: str, shot: dict, attempt: int) -> int:
     return int(hashlib.sha256(raw.encode()).hexdigest()[:8], 16) % (2**31 - 1)
 
 
-def _request(shot: dict, attempt: int, seed: int, aspect: str, image: Path | None):  # type: ignore[no-untyped-def]
+def _request(shot: dict, attempt: int, seed: int, aspect: str, image: Path | None,  # type: ignore[no-untyped-def]
+             need_subject: bool = False):
     from ..videogen.base import VideoRequest
 
     words = REPAIR_WORDS[min(attempt - 1, len(REPAIR_WORDS) - 1)]
-    prompt = shot["prompt"] + (f". {words}" if words else "")
+    prompt = shot["prompt"] + (f". {SUBJECT_WORDS}" if need_subject else "") + (f". {words}" if words else "")
     sha = hashlib.sha256(image.read_bytes()).hexdigest() if image else ""
     return VideoRequest(mode="image" if image else "text", prompt=prompt[:1800], duration=int(min(5, max(2, round(shot["seconds"])))),
                         aspect=aspect, style="custom", motion="high" if attempt > 1 else "medium", seed=seed,
@@ -304,10 +306,11 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
     image = _start_image(ctx, pr, shots, i, notes)
     rnd = int(shot.get("retry_round") or 0)
     tried = [a for a in shot["attempts"] if int(a.get("round", 0)) == rnd]
+    need_subject = any(a.get("rejected_for") == "subject_missing" for a in tried)
     for n in range(len(tried) + 1, budget + 1):
         ctx.check()
         seed = _seed(pr["id"], shot, n)
-        req = _request(shot, n, seed, st["aspect"], image)
+        req = _request(shot, n, seed, st["aspect"], image, need_subject)
         att: dict = {"n": len(shot["attempts"]) + 1, "round": rnd, "try": n, "seed": seed, "mode": req.mode, "at": time.time(),
                      "repair": REPAIR_WORDS[min(n - 1, len(REPAIR_WORDS) - 1)]}
         try:
@@ -329,12 +332,18 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
                 "width": qc.get("width"), "height": qc.get("height"), "duration": qc.get("duration"),
                 "qc": {k: qc.get(k) for k in ("verdict", "reason", "outside_one_layer", "outside_two_layers", "camera_shift_px",
                                               "frozen_ratio", "flicker", "fps", "frames")}}
+        if qc["verdict"] in motionqc.ACCEPTED and s.video_subject_check:
+            sub = subjectqc.check(shot | {"style": shot.get("style") or st.get("style") or ""}, clip)
+            att["subject"] = sub
+            if not sub["ok"]:
+                att["rejected_for"] = "subject_missing"
+                need_subject = True
         shot["attempts"].append(att)
-        if qc["verdict"] in motionqc.ACCEPTED:
+        if qc["verdict"] in motionqc.ACCEPTED and not att.get("rejected_for"):
             shot |= {"status": "accepted", "accepted": att}
             return shot
-        notes.append(f"{shot['id']} try {n}: motion check '{qc['verdict']}' — trying again" if n < budget
-                     else f"{shot['id']} try {n}: motion check '{qc['verdict']}'")
+        why = "no person found (subject check)" if att.get("rejected_for") else f"motion check '{qc['verdict']}'"
+        notes.append(f"{shot['id']} try {n}: {why} — trying again" if n < budget else f"{shot['id']} try {n}: {why}")
     shot["status"] = "needs_owner_review"
     return shot
 

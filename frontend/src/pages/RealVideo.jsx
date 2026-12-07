@@ -360,6 +360,8 @@ function Production({ id, onChange }) {
                   <div key={a.n}>
                     #{a.n} {t(`v_${a.qc?.verdict}`)}
                     {a.qc?.outside_two_layers != null && ` (${Math.round(a.qc.outside_two_layers * 100)} %)`}
+                    {a.subject?.checked &&
+                      ` · ${a.subject.ok ? fill(t("rv_person_found"), { k: a.subject.with_person, n: a.subject.frames }) : t("rv_person_missing")}`}
                     {a.asset_id && (
                       <>
                         {" "}

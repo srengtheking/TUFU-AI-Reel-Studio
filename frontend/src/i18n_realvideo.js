@@ -87,6 +87,8 @@ export const REALVIDEO = {
     v_static: "static",
     v_corrupt: "unreadable",
     v_failed: "provider error",
+    rv_person_found: "person in {k}/{n} frames",
+    rv_person_missing: "rejected: no person found (subject check)",
   },
   km: {
     nav_realvideo: "វីដេអូ AI ប្រាកដ",
@@ -174,5 +176,7 @@ export const REALVIDEO = {
     v_static: "នៅស្ងៀម",
     v_corrupt: "អានមិនបាន",
     v_failed: "កំហុសអ្នកផ្ដល់សេវា",
+    rv_person_found: "មានមនុស្សក្នុង {k}/{n} ស៊ុម",
+    rv_person_missing: "បានបដិសេធ៖ រកមិនឃើញមនុស្ស (ការពិនិត្យតួអង្គ)",
   },
 };

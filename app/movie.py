@@ -213,6 +213,13 @@ def _ai_clips(ctx: JobContext, req: MovieRequest, sb: Storyboard, seed: int, rep
             if qc["verdict"] not in motionqc.ACCEPTED:
                 raise NeedsOwner(f"Realistic video mode: the clip of scene {i + 1} failed the motion check ({qc['verdict']}: "
                                  f"{qc.get('reason')}); use the Realistic AI Video Studio for shot-by-shot repair")
+            if ctx.settings.video_subject_check:
+                from .realvideo import subjectqc
+
+                sub = subjectqc.check({"prompt": sc.visual_prompt, "style": ""}, ctx.asset_path(asset["id"], expect="video")[1])
+                if not sub["ok"]:
+                    raise NeedsOwner(f"Realistic video mode: scene {i + 1} — {sub['reason']}; use the Realistic AI Video "
+                                     "Studio for shot-by-shot repair")
         scenes[i] = sc.model_copy(update={"asset_id": asset["id"], "motion": "none", "trim_start": 0.0,
                                           "visual_source": f"aivideo:{info['provider']}"})
         report.append({"scene": i + 1, "ok": True, "provider": info["provider"], "model": info["model"],

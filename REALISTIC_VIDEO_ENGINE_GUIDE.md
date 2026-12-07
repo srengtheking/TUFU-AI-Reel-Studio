@@ -12,6 +12,7 @@ video. Page: **Create → Realistic AI Video** (English / Khmer). API: `/api/rea
 | Model catalogue | `app/realvideo/catalog.py` | 11 candidate models with licence, VRAM and native size **as stated on their model cards** (read 2026-12-07), and a verdict per model for this PC: local / remote / usable now. Nothing is downloaded. |
 | Cinematic Director | `app/realvideo/director.py` | Turns a screenplay into shots: shot type, camera, characters with position, action (walking, sitting, fighting, talking…), expression, look, environment motion, light, time of day, objects, speech timing, lip-sync need, sound effects, start frame, and one video prompt per shot. |
 | Motion check | `app/realvideo/motionqc.py` | Feature tracking (OpenCV) between frames 0.25 s apart: `generative_motion` (accepted), `layered_motion` (parallax / one rigid object — rejected), `camera_only` (zoom/pan/rotation over a still — rejected), `static`, `corrupt`. About a second per clip on the CPU. |
+| Subject check | `app/realvideo/subjectqc.py` | OpenCV HOG person detector (local, no download) on ~20 frames. A full-body action shot of a person (walking, running, fighting, dancing; realistic/3D style; not a close-up) is rejected when **no** person is found in any frame — live Test 3 showed water and splashes passing the motion check without the runner. Weak detector, so it only catches a missing person, never proves the right one acts naturally. `VIDEO_SUBJECT_CHECK=true`. |
 | Production job | `app/realvideo/production.py` (`real_video`) | Per shot: start picture (approved storyboard frame, or the last frame of the previous accepted shot for continuity), generate through the existing AI video providers (quotas, cache and free-only policy apply), motion check, up to `VIDEO_REPAIR_ATTEMPTS` (3) tries with a new seed and stronger motion wording, then **owner review**. Every attempt is kept. |
 | Owner hold | worker | No permitted provider → the job is **held** (status queued, "owner decision needed") with the reason and options; nothing is generated, nothing replaced. Used-up free quota → paused until it resets. |
 | Cutting | `production.py`, `moviestudio/scenerender.py`, `moviestudio/assembly.py` | Prompt productions: accepted shots joined, scaled to 720×1280 (preview) or 1080×1920 (final), an ambience bed added. Movie productions: per scene the shots are joined, then the normal scene render adds voices and burned-in Khmer captions; **Finish the movie** with `source: "real"` adds titles, credits, music, ambience and subtitle tracks. |
@@ -37,6 +38,7 @@ video. Page: **Create → Realistic AI Video** (English / Khmer). API: `/api/rea
 | `ALLOW_STATIC_IMAGE_FALLBACK` | `false` | `true` lets realistic mode use stills (labelled) |
 | `ALLOW_SLIDESHOW_FALLBACK` | `false` | `true` lets realistic mode fall back to a slideshow (labelled) |
 | `VIDEO_REPAIR_ATTEMPTS` | `3` | tries per shot before owner review (0–10) |
+| `VIDEO_SUBJECT_CHECK` | `true` | reject full-body action shots in which no person is detected |
 | `HARDWARE_PROFILE` | `AUTO` | see above |
 | `FREE_ONLY` | `true` | only free providers |
 

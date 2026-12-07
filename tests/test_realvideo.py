@@ -144,6 +144,13 @@ def fake_video(client, monkeypatch, tmp_path):
 
     monkeypatch.setattr(videogen, "choose", lambda *a, **k: [("fake", "fake-t2v")])
     monkeypatch.setattr(videogen, "generate", generate)
+    # the synthetic clips contain no people: the person detector is scripted here and tested on its own below
+    from app.realvideo import subjectqc
+
+    script["people"] = [3]
+    monkeypatch.setattr(subjectqc, "presence", lambda path, samples=20: {
+        "detector": "fake", "frames": 20, "with_person": script["people"].pop(0) if len(script["people"]) > 1 else script["people"][0],
+        "ratio": 0.1})
     return {"calls": calls, "script": script, "lib": lib}
 
 
@@ -288,3 +295,49 @@ def test_movie_production_cuts_scenes_from_ai_shots_and_assembles_an_honest_movi
     assert m["video_models"] == ["fake-t2v"] and m["file"] == "movie-sb1-real-preview.mp4"
     # the still-picture assembly is still refused until those scenes are rendered
     assert client.post(f"/api/movie-projects/{p['id']}/storyboards/1/assemble", json={}).status_code == 409
+
+
+def test_subject_check_applies_to_full_body_action_of_a_person():
+    from app.realvideo import subjectqc
+
+    run = {"prompt": "A fictional young man runs fast along a rocky riverbank", "type": "wide", "style": "realistic"}
+    assert subjectqc.expects_person(run)
+    assert not subjectqc.expects_person(run | {"prompt": "A river flows past mossy rocks, leaves in the wind"})
+    assert not subjectqc.expects_person(run | {"type": "close-up"}) and not subjectqc.expects_person(run | {"style": "anime"})
+    planned = {"type": "medium", "style": "realistic", "prompt": "x", "subjects": [{"action": "walking"}]}
+    assert subjectqc.expects_person(planned)
+    assert not subjectqc.expects_person(planned | {"subjects": [{"action": "talking"}]})
+
+
+def test_person_detector_finds_nobody_in_a_scene_without_people(tmp_path):
+    from app.realvideo import subjectqc
+
+    out = subjectqc.presence(clip("generative", tmp_path / "noperson.mp4"))
+    assert out["frames"] >= 10 and out["with_person"] == 0
+
+
+def test_motion_without_the_requested_person_is_rejected_and_repaired(client, run_jobs, fake_video):
+    fake_video["script"]["sequence"] = ["generative"]
+    fake_video["script"]["people"] = [0, 4]  # try 1: water and splashes only (live Test 3), try 2: the runner is there
+    pr = _create(client, seconds=4, prompt="A fictional young man in a red jacket runs along a rocky riverbank")
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    a1, a2 = out["shots"][0]["attempts"]
+    assert a1["qc"]["verdict"] == "generative_motion" and a1["rejected_for"] == "subject_missing" and not a1["subject"]["ok"]
+    assert a2["subject"]["ok"] and out["shots"][0]["accepted"]["n"] == 2 and out["status"] == "cut_ready"
+    assert "clearly visible in full body" in fake_video["calls"][1].prompt and "clearly visible" not in fake_video["calls"][0].prompt
+
+
+def test_subject_check_can_be_turned_off(client, run_jobs, fake_video, monkeypatch):
+    monkeypatch.setenv("VIDEO_SUBJECT_CHECK", "false")
+    from app import config
+
+    config.get_settings.cache_clear()
+    fake_video["script"]["sequence"] = ["generative"]
+    fake_video["script"]["people"] = [0]
+    pr = _create(client, seconds=4, prompt="A fictional young man runs along a rocky riverbank")
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    a = client.get(f"/api/realvideo/productions/{pr['id']}").json()["shots"][0]["attempts"]
+    assert len(a) == 1 and "subject" not in a[0]

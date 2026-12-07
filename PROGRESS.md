@@ -551,7 +551,11 @@ Not verified / limitations:
 - Live Test 3 (running man, 2026-12-08): repair worked live (shot 2 try 1 `layered_motion` rejected → try 2
   accepted), but **failed on visual review**: no runner in the frames, only water/splashes/camera motion. The motion
   check cannot tell whether the subject is present; OpenCV HOG person detector separated the two cuts (8/21 vs 0/21
-  frames) but is weak — candidate "subject check", not built yet.
+  frames) but is weak.
+- Subject check added (`subjectqc.py`, `VIDEO_SUBJECT_CHECK`): full-body action shots of a person are rejected when
+  no person is found in any sampled frame; repair prompt asks for the person in full body. Offline on the live clips:
+  Test 1 passes, both accepted Test 3 clips rejected. tests/test_realvideo.py 20 passed; movie/assembly/hardware 20
+  passed; ruff clean; frontend built; Docker rebuilt (setting active in the worker). Test 3 not re-run live yet.
 - Not verified / blocked: lip sync (no model), two-character and Khmer realistic movies live (free quota),
   any local model (**no NVIDIA GPU, no ComfyUI**: the hardware blocker).
 

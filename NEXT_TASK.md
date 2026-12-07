@@ -2,9 +2,8 @@
 
 **R — Realistic AI video: remaining live acceptance tests, then Phase B benchmarks**
 
-0. Test 3 (running) failed on visual review: the motion check accepted water/splash motion without the runner.
-   Candidate fix: a subject check (OpenCV HOG person detector, no download) for full-body action shots, reported
-   per attempt and used to reject shots where a requested person is never found; keep close-ups exempt.
+0. Re-run Test 3 (running) live with the new subject check (added 2026-12-08 after Test 3 failed on visual
+   review) and look at the frames again.
 1. One production per day within the free Hugging Face quota (5 GPU-min / 24 h): Test 3 again after the subject
    check, Test 4 environment (rain on a temple), Test 2 two characters talking (expect no lip sync;
    check that both characters stay distinct). Record verdicts, repairs and frames viewed in

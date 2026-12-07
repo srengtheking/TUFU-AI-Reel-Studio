@@ -42,7 +42,13 @@ Nothing below is estimated; untested items are marked as such.
 - Finding: the motion check proves generated motion, not that the requested subject is present or acting. A built-in
   OpenCV person detector (HOG, no download) found a person in 8 of 21 sampled frames of the Test 1 cut and in 0 of 21
   of this cut, so it can flag a missing subject, but it is weak (it missed most frames of a real walking figure seen
-  from behind) and does not work on close-ups. Not added yet.
+  from behind) and does not work on close-ups.
+- **Fix added (2026-12-08): subject check** (`app/realvideo/subjectqc.py`, `VIDEO_SUBJECT_CHECK=true`). For full-body
+  action shots of a person (walking, running, fighting, dancing; realistic or 3D style; not close-ups) a clip that
+  passes the motion check is still rejected when no person is found in any of ~20 sampled frames; the repair
+  prompt then asks for the person clearly visible in full body. Re-checked offline on the real clips: Test 1 shots
+  pass (person in 5/22 and 10/22 frames); both Test 3 clips the motion check had accepted are now rejected (0/22).
+  Test 3 has **not** been re-run live with the check yet.
 
 ## Automated tests (`tests/test_realvideo.py`, 16 tests)
 

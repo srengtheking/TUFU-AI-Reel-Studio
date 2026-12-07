@@ -128,6 +128,7 @@ class Settings:
     allow_static_image_fallback: bool = False
     allow_slideshow_fallback: bool = False
     video_repair_attempts: int = 3  # bounded regenerations per shot when quality control fails
+    video_subject_check: bool = True  # reject full-body action shots in which no person is ever detected
     video_generation_enabled: bool = True
     video_provider: str = "auto"  # auto | comfyui
     daily_ai_budget_usd: float = 0.0
@@ -303,6 +304,7 @@ def get_settings() -> Settings:
         allow_static_image_fallback=_bool("ALLOW_STATIC_IMAGE_FALLBACK", False),
         allow_slideshow_fallback=_bool("ALLOW_SLIDESHOW_FALLBACK", False),
         video_repair_attempts=max(0, min(10, _int("VIDEO_REPAIR_ATTEMPTS", 3))),
+        video_subject_check=_bool("VIDEO_SUBJECT_CHECK", True),
         video_generation_enabled=_bool("VIDEO_GENERATION_ENABLED", True),
         video_provider=os.getenv("VIDEO_PROVIDER", "auto").strip().lower() or "auto",
         daily_ai_budget_usd=_float("DAILY_AI_BUDGET_USD", 0.0),

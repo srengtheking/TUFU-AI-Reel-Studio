@@ -26,6 +26,10 @@ two rigid layers = generated motion.
 | **Test 3 shot 2 try 1 (LTX, i2v)** | layered_motion (rejected, repaired) | 0.099 | 0.015 | |
 | **Test 3 shot 2 try 2** | generative_motion — water/splashes only | 0.664 | 0.458 | |
 
+Subject check (OpenCV HOG person detector, ~0.9 s per 5-second clip, 22 sampled frames), run offline on the
+live clips: Test 1 shot 1 person in 5/22 → pass, shot 2 10/22 → pass; Test 3 shot 1 0/22 → **rejected**, shot 2
+try 1 3/22 (already rejected by the motion check), try 2 0/22 → **rejected**. A synthetic scene without people: 0.
+
 Synthetic unit-test clips (`tests/test_realvideo.py`): still → static, pan → camera_only, zoom → camera_only,
 30 independently moving patches → generative_motion.
 
