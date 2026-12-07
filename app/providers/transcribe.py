@@ -146,6 +146,11 @@ def _transcribe(
         model = _load(settings, settings.whisper_model)
         segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=False, **hint)  # type: ignore[attr-defined]
         detected = getattr(info, "language", lang)
+    from .. import languages
+
+    if languages.is_disabled(detected) or languages.is_disabled(lang):
+        raise ProviderError("Thai speech detected: Thai transcription and translation are not supported by TUFU AI Studio "
+                            "(application language policy). Use a video in Khmer, English or another supported language.")
     used_model = settings.whisper_model
     if detected == "km" and km_ref:
         # A Khmer fine-tuned Whisper (CTranslate2 format) writes Khmer script; the general model romanises.

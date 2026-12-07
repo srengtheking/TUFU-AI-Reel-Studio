@@ -4,13 +4,15 @@ chat). Read-only by default; endpoints that create something make a NEW job/file
 from __future__ import annotations
 
 import time
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from .api import job_out
 from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, rights, trends
+from . import languages
 from .config import get_settings
 from .db import session
 from .providers import ProviderError
@@ -19,7 +21,12 @@ from .repository import JobRepo
 router = APIRouter()
 JOB = r"^[0-9a-f]{32}$"
 FILE = r"^[\w.-]{1,120}\.mp4$"
-LANG = r"^(km|en|th|vi|zh|ja|ko|fr|es|id)$"
+def _lang(v: str) -> str:
+    """Central language rules (app.languages): Thai and unknown codes are refused with a clear message."""
+    return languages.check(v, "this request", allowed=set(common.LANGS))
+
+
+LangCode = Annotated[str, AfterValidator(_lang)]
 
 
 def _err(e: Exception) -> HTTPException:
@@ -116,7 +123,7 @@ def rights_revoke(job_id: str = Query(pattern=JOB), file: str = Query(pattern=FI
 
 
 class TitlesIn(VideoIn):
-    lang: str | None = Field(default=None, pattern=LANG)
+    lang: LangCode | None = None
     styles: list[str] = Field(default_factory=list, max_length=9)
     per_style: int = Field(default=1, ge=1, le=3)
 
@@ -130,7 +137,7 @@ def do_titles(b: TitlesIn) -> dict:
 
 
 class DescIn(VideoIn):
-    lang: str | None = Field(default=None, pattern=LANG)
+    lang: LangCode | None = None
     platforms: list[str] = Field(default_factory=list, max_length=3)
     title: str = Field(default="", max_length=200)
     hashtag_count: int = Field(default=8, ge=3, le=15)
@@ -145,7 +152,7 @@ def do_descriptions(b: DescIn) -> dict:
 
 
 class TagsIn(VideoIn):
-    lang: str | None = Field(default=None, pattern=LANG)
+    lang: LangCode | None = None
     count: int = Field(default=8, ge=3, le=15)
 
 
@@ -159,7 +166,7 @@ def do_hashtags(b: TagsIn) -> dict:
 
 class TranslateTextIn(BaseModel):
     text: str = Field(min_length=1, max_length=6000)
-    lang: str = Field(pattern=LANG)
+    lang: LangCode
 
 
 @router.post("/api/assistant/translate-text")
@@ -312,7 +319,7 @@ def preview(job_id: str = Query(pattern=JOB), file: str = Query(pattern=FILE), p
 
 # ------------------------------------------------------------------ translator
 class TranslateIn(VideoIn):
-    target_lang: str = Field(pattern=LANG)
+    target_lang: LangCode
     audio: str = Field(default="dub", pattern=r"^(dub|replace|subtitles)$")
     voice_gender: str = Field(default="female", pattern=r"^(female|male)$")
     voice: str = Field(default="", max_length=80)

@@ -116,3 +116,14 @@ One Master Agent video (Khmer) driven through script, fact check, render, review
 automatically to -14.3 LUFS / -2.2 dBTP (original kept), then held for the owner because the fact check found no
 evidence and the Khmer text was not checked by a person; no approval card was sent. Bugs found live and fixed:
 captions.srt not recognised by QC/review, stale review cache on QC refresh (`test_story_captions_file_counts_as_subtitles`).
+
+## Thai removal (Claude, 2026-12-07)
+
+| Command | Result |
+|---|---|
+| `python -m pytest -q tests/test_languages.py` | 20 passed |
+| `python -m pytest -q` (full, nothing deselected) | **453 passed** in 518 s |
+| `ruff check app tests` / `npm.cmd run build` | clean / ok |
+| live `GET /api/languages`, `POST /api/assistant/translate` with `th-TH` | no Thai listed / 422 with the policy message |
+
+Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pinned to 11:00 local).

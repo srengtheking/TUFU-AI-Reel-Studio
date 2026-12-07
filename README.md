@@ -287,3 +287,9 @@ Routes: `/api/telegram*`, `/api/approvals*`.
 - **Seven-day production trial**: counted daily scoreboard ([SEVEN_DAY_PRODUCTION_GUIDE.md](SEVEN_DAY_PRODUCTION_GUIDE.md)).
 - Guides: [PRODUCTION_AUTOPILOT_GUIDE.md](PRODUCTION_AUTOPILOT_GUIDE.md), [LIVE_INTEGRATION_STATUS.md](LIVE_INTEGRATION_STATUS.md).
   Routes: `/api/qc/{job_id}`, `/api/supervisor`, `/api/supervisor/check`, `/api/trial`, `/api/trial/start|stop`.
+
+## Languages
+
+Content: Khmer (default) and English. AI Video Translator: also Vietnamese, Chinese, Japanese, Korean, French,
+Spanish, Indonesian. **Thai is not supported** (refused by the API, assistant, Master Agent, planner, Telegram and
+Whisper). Rules: `app/languages.py`, `GET /api/languages`, [LANGUAGE_SUPPORT_GUIDE.md](LANGUAGE_SUPPORT_GUIDE.md).

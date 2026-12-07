@@ -64,7 +64,7 @@ def _check(cid: str, label: str, status: str, detail: str, value: object = None)
 
 
 def _cps_limit(lang: str) -> float:
-    return 12.0 if lang in ("zh", "ja", "ko") else 17.0 if lang in ("km", "th") else 21.0
+    return 12.0 if lang in ("zh", "ja", "ko") else 17.0 if lang == "km" else 21.0
 
 
 def technical(settings: Settings, ctx: dict, video_info: dict, m: dict) -> list[dict]:

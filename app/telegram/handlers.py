@@ -621,9 +621,16 @@ def parse_when(settings: Settings, text: str) -> float | None:
     return dt.timestamp()
 
 
+THAI_RX = r"\bthai\b|\bth-th\b|ภาษาไทย|ไทย|ថៃ"
+UNSUPPORTED_LANG = ("Thai is not supported by TUFU AI Studio, so videos, titles and dubbing cannot be made in Thai. "
+                    "Choose Khmer or English.")
+
+
 def parse_intent(settings: Settings, text: str) -> dict | None:
     s = text.strip()
     lo = s.lower()
+    if re.search(THAI_RX, lo) and re.search(r"translat|title|language|dub|voice|បកប្រែ|ចំណងជើង|ភាសា", lo):
+        return {"intent": "unsupported_language"}
     m = re.match(r"(?:change|set)?\s*(?:the\s+)?title\s*(?:to|:)\s*(.+)", s, re.I)
     if m:
         v = m[1].strip()
@@ -678,7 +685,15 @@ def _llm_intent(settings: Settings, text: str) -> dict | None:
     if it == "set_title" and d.get("value"):
         out["value"] = str(d["value"])[:100]
     if it in ("translate", "translate_title"):
-        out["lang"] = "km" if str(d.get("lang", "")).lower().startswith(("km", "kh")) else "en"
+        from .. import languages
+
+        raw = str(d.get("lang", ""))
+        if languages.is_disabled(raw):
+            return {"intent": "unsupported_language"}
+        code = languages.normalize(raw)
+        if code not in ("km", "en"):
+            return None  # never guess a language
+        out["lang"] = code
     if it == "change_voice":
         out["gender"] = "male" if str(d.get("gender", "")).lower().startswith("m") else "female"
     if it == "only_platform":
@@ -712,6 +727,9 @@ def _conversation(ctx: Ctx, text: str, reply_to: int | None) -> str:
         ctx.say(t(ctx.s, "no_pending") + " /help")
         return "no_target"
     d = parse_intent(ctx.s, text) or _llm_intent(ctx.s, text)
+    if d and d["intent"] == "unsupported_language":
+        ctx.say(UNSUPPORTED_LANG)
+        return "unsupported_language"
     if not d:
         ctx.say("I can change the title, description, hashtags, hook, voice, language, schedule or accounts of a video, or reject it. "
                 "Reply to a video's message, or use its buttons. /help")

@@ -14,6 +14,7 @@ import re
 import time
 from datetime import datetime, timedelta
 
+from .. import languages
 from ..config import Settings
 from ..db import session
 from ..providers import ProviderError
@@ -118,6 +119,11 @@ def respond(settings: Settings, message: str, job_id: str | None = None, file: s
             return _log(settings, message, out)
     out = _base(intent, video)
     out["platform"], out["target_lang"] = plat, lang
+    if lang and languages.is_disabled(lang):  # policy: never generate, translate or dub Thai
+        out["target_lang"] = None
+        out["reply"] = ("Thai is not supported by TUFU AI Studio, so I cannot create, translate or dub content in Thai. "
+                        "Choose Khmer, English or another supported language.")
+        return _log(settings, message, out)
     jid, f = (video or {}).get("job_id"), (video or {}).get("file")
     try:
         if intent in ("review", "ready"):

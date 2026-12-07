@@ -28,7 +28,7 @@ def analyze(settings: Settings, job_id: str, file: str, use_ai: bool = True) -> 
     lead_sil = next((e for s, e in m.get("silence", []) if s <= 0.05), 0.0)
     black0 = next((e for s, e in m.get("black", []) if s <= 0.05), 0.0)
     opening = " ".join(c["text"] for c in cues if c["start"] < 3.5)
-    words3 = len(opening.split()) if ctx["lang"] not in ("km", "th", "zh", "ja") else len(opening.replace(" ", "")) // 4
+    words3 = len(opening.split()) if ctx["lang"] not in ("km", "zh", "ja") else len(opening.replace(" ", "")) // 4
     speech_start = first_cue if first_cue is not None else (lead_sil if ctx["has_audio"] else None)
     # Trim only dead air: up to just before the first subtitle / end of leading silence/black, never into speech.
     trim = 0.0

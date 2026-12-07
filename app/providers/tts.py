@@ -36,7 +36,6 @@ VOICES: dict[str, list[dict[str, str]]] = {
         {"id": "km-KH-PisethNeural", "label": "ពិសិដ្ឋ Piseth (male)"},
     ],
     # Used by the AI Video Translator (dubbing). Same unofficial online Edge TTS service.
-    "th": [{"id": "th-TH-PremwadeeNeural", "label": "Premwadee (female)"}, {"id": "th-TH-NiwatNeural", "label": "Niwat (male)"}],
     "vi": [{"id": "vi-VN-HoaiMyNeural", "label": "HoaiMy (female)"}, {"id": "vi-VN-NamMinhNeural", "label": "NamMinh (male)"}],
     "zh": [{"id": "zh-CN-XiaoxiaoNeural", "label": "Xiaoxiao (female)"}, {"id": "zh-CN-YunxiNeural", "label": "Yunxi (male)"}],
     "ja": [{"id": "ja-JP-NanamiNeural", "label": "Nanami (female)"}, {"id": "ja-JP-KeitaNeural", "label": "Keita (male)"}],

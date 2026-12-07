@@ -446,7 +446,8 @@ def test_status_reports_free_only_flags(client):
 def test_more_dub_voices():
     from app.providers import tts
 
-    for code in ("th", "vi", "zh", "ja", "ko", "fr", "es", "id"):
+    assert "th" not in tts.VOICES  # Thai is not supported (app.languages)
+    for code in ("vi", "zh", "ja", "ko", "fr", "es", "id"):
         assert tts.valid_voice(tts.VOICES[code][1]["id"], code) == tts.VOICES[code][1]["id"]
     assert ff  # fixture helper import kept for parity
 

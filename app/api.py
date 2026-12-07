@@ -109,6 +109,14 @@ def job_out(job: dict) -> dict:
 
 
 # ------------------------------------------------------------------ health & capabilities
+@router.get("/api/languages")
+def supported_languages() -> dict:
+    """Central supported-language rules (app.languages). Thai is not supported."""
+    from . import languages
+
+    return languages.public()
+
+
 @router.get("/api/health")
 def health() -> dict:
     s = S()

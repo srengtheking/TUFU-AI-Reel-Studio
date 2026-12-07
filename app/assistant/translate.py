@@ -14,7 +14,7 @@ import re
 import shutil
 from pathlib import Path
 
-from .. import lexicon
+from .. import languages, lexicon
 from ..context import JobContext
 from ..providers import ProviderError
 from . import common
@@ -86,8 +86,10 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
 
     p = ctx.params
     target = p["target_lang"]
-    if target not in common.LANGS:
-        raise ProviderError("Unsupported target language")
+    try:
+        target = languages.check(target, "translation and dubbing", allowed=set(common.LANGS))
+    except languages.LanguageError as e:
+        raise ProviderError(str(e)) from e
     vctx = common.video_context(ctx.settings, p["job_id"], p["file"])
     src_job, src_path = vctx["job"], vctx["path"]
     source_lang = vctx["lang"]

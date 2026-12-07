@@ -458,7 +458,19 @@ Not verified / limitations:
   stale review cache; the "Telegram bot offline" alert now says how long there was no contact.
 - Seen live, not fixed: the Ollama qwen2.5:3b topic planner produced a garbled Khmer topic (twice today).
 
+## Phase — AI Movie Studio brief, step 1-2: audit + Thai removed (2026-12-07)
+- Audit: FINAL_PRODUCTION_STATUS.md (existing features classified; Movie Studio scope mostly missing; phase order).
+- Added `app/languages.py` (central registry, DISABLED_LANGUAGES, Thai always disabled, aliases th/th-TH/tha/Thai/ภาษาไทย),
+  `GET /api/languages`. Thai removed from translator targets, Edge dub voices, assistant API/chat, metadata tags,
+  review/hook rules; Master Agent and planner reject Thai; Telegram refuses Thai (an AI reading of Thai no longer
+  falls back to English); Whisper stops on detected Thai speech. Historical data untouched.
+- Evidence: `tests/test_languages.py` 20 passed; full suite **453 passed** (518 s, nothing deselected); ruff clean;
+  frontend build ok; Docker rebuilt; live `GET /api/languages` lists no Thai; live translate to `th-TH` -> 422
+  "Thai (th-TH) is not supported by TUFU AI Studio".
+- Docs: LANGUAGE_SUPPORT_GUIDE.md, LANGUAGE_REMOVAL_TEST_REPORT.md, README, .env.example.
+
 ## Next action
+M. AI Movie Studio phase 3: movie project DB, screenplay + story memory (see FINAL_PRODUCTION_STATUS.md order).
 H. Let the agent make one video: confirm QC/auto-repair live and the Quality report button on the phone; check that
    loudness normalisation brings narration near -14 LUFS (published reel measured -21.2).
 - AI Assistant (v0.6.0): YouTube live-tested (private). Next: Facebook/TikTok draft posts when the user has developer

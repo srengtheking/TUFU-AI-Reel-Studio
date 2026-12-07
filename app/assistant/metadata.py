@@ -37,9 +37,9 @@ LIMITS = {
 }
 CLICKBAIT = re.compile(r"you won'?t believe|gone wrong|shocking|100% (?:real|guaranteed)|must watch|"
                        r"\bviral\b|doctors hate|insane|ពិតជាមិនគួរឱ្យជឿ", re.I)
-LOCATION_TAGS = {"km": ["Cambodia", "កម្ពុជា"], "th": ["Thailand"], "vi": ["VietNam"], "ja": ["Japan"],
+LOCATION_TAGS = {"km": ["Cambodia", "កម្ពុជា"], "vi": ["VietNam"], "ja": ["Japan"],
                  "ko": ["Korea"], "zh": ["China"], "fr": ["France"], "es": ["Espana"], "id": ["Indonesia"]}
-LANG_TAGS = {"km": ["Khmer", "ខ្មែរ"], "th": ["ภาษาไทย"], "vi": ["TiengViet"], "zh": ["中文"], "ja": ["日本語"],
+LANG_TAGS = {"km": ["Khmer", "ខ្មែរ"], "vi": ["TiengViet"], "zh": ["中文"], "ja": ["日本語"],
              "ko": ["한국어"], "fr": ["Francais"], "es": ["Espanol"], "id": ["BahasaIndonesia"], "en": ["English"]}
 AI_DISCLOSURE = {
     "en": "Made with AI tools (TUFU AI Reel Studio).",

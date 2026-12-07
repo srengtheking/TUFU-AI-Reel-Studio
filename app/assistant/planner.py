@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, Field
 
+from .. import languages
 from ..config import Settings
 from ..db import session
 from ..providers import ProviderError
@@ -73,7 +74,9 @@ def create(settings: Settings, b: PlanIn) -> dict:
     except ValueError as e:
         raise PlannerError("start must be YYYY-MM-DD") from e
     cats = [c for c in b.categories if c in topics.CATEGORIES] or ["cambodian_history"]
-    langs = [x for x in b.langs if x in ("en", "km")] or ["km"]
+    if bad := [x for x in b.langs if languages.is_disabled(x)]:
+        raise PlannerError(f"{bad[0]}: Thai is not supported by TUFU AI Studio; choose Khmer and/or English")
+    langs = [languages.normalize(x) for x in b.langs if languages.normalize(x) in ("en", "km")] or ["km"]
     plats = [p for p in b.platforms if p in PLATFORMS] or ["youtube"]
     t = growth.posting_times(settings)
     times = (t["times"] + [x for x in growth.DEFAULT_TIMES if x not in t["times"]] + ["09:00", "15:00", "21:00"])[:b.per_day]

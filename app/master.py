@@ -79,7 +79,12 @@ class MasterConfig(BaseModel):
     @field_validator("langs")
     @classmethod
     def _langs(cls, v: list[str]) -> list[str]:
-        out = [x for x in v if x in ("km", "en")]
+        from . import languages
+
+        for x in v:
+            if languages.is_disabled(x):
+                raise ValueError(f"{x}: Thai is not supported by TUFU AI Studio; choose Khmer and/or English")
+        out = [languages.normalize(x) for x in v if languages.normalize(x) in ("km", "en")]
         if not out:
             raise ValueError("Choose Khmer and/or English")
         return out

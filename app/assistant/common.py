@@ -8,23 +8,13 @@ import re
 import time
 from pathlib import Path
 
+from .. import languages
 from ..config import Settings
 from ..providers import ProviderError
 from ..repository import AssetRepo, JobRepo
 
-# code -> (English name, native name, Edge female voice, Edge male voice)
-LANGS: dict[str, tuple[str, str, str, str]] = {
-    "km": ("Khmer", "ភាសាខ្មែរ", "km-KH-SreymomNeural", "km-KH-PisethNeural"),
-    "en": ("English", "English", "en-US-AriaNeural", "en-US-GuyNeural"),
-    "th": ("Thai", "ไทย", "th-TH-PremwadeeNeural", "th-TH-NiwatNeural"),
-    "vi": ("Vietnamese", "Tiếng Việt", "vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural"),
-    "zh": ("Chinese (Simplified)", "中文", "zh-CN-XiaoxiaoNeural", "zh-CN-YunxiNeural"),
-    "ja": ("Japanese", "日本語", "ja-JP-NanamiNeural", "ja-JP-KeitaNeural"),
-    "ko": ("Korean", "한국어", "ko-KR-SunHiNeural", "ko-KR-InJoonNeural"),
-    "fr": ("French", "Français", "fr-FR-DeniseNeural", "fr-FR-HenriNeural"),
-    "es": ("Spanish", "Español", "es-ES-ElviraNeural", "es-ES-AlvaroNeural"),
-    "id": ("Indonesian", "Bahasa Indonesia", "id-ID-GadisNeural", "id-ID-ArdiNeural"),
-}
+# code -> (English name, native name, Edge female voice, Edge male voice); from the central registry (no Thai)
+LANGS: dict[str, tuple[str, str, str, str]] = {k: (v.name, v.native, v.voice_female, v.voice_male) for k, v in languages.enabled().items()}
 PLATFORMS = ("facebook", "tiktok", "youtube")
 AI_KINDS = ("auto", "aivideo", "story", "movie")  # visuals/narration made with AI tools in this app
 
