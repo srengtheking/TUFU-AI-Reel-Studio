@@ -4,8 +4,8 @@ The bot sends every finished video to your phone and lets you approve, reject, e
 and pause or stop the AI agent. It uses the official Telegram Bot API with **long polling**: no public address, no
 open port, no VPS, no paid Telegram feature. Nothing is published without an approval.
 
-**Status (2026-12-07):** built and covered by automated tests with a simulated Telegram. It has **not** been tested
-against the real Telegram yet (no bot token was available). See TELEGRAM_BOT_TEST_REPORT.md.
+**Status (2026-12-07):** connection, pairing, notifications, the video + approval card and commands tested live with
+the real Telegram; the card buttons are covered by automated tests only so far. See TELEGRAM_BOT_TEST_REPORT.md.
 
 ## 1. Create the bot (in Telegram)
 
@@ -28,8 +28,9 @@ In the studio (http://localhost:8090) open **System → Telegram Bot**:
    and the last 3 characters). Or set `TELEGRAM_BOT_TOKEN=` in `.env` and restart.
 2. **Test connection** → shows `@your_bot: OK`.
 3. Switch on **Telegram integration on**.
-4. **Create pairing code** → the page shows `/start ABCD2345`. Send exactly that to your bot in Telegram (valid
-   10 minutes, one use). The bot answers *Paired*. Your private chat now receives approvals and reports.
+4. **Create pairing code** → open the link the page shows and press **Start** in Telegram (or type the 8-character
+   code in your private chat with the bot; valid 10 minutes, one use). Tapping a plain `/start` does **not** pair.
+   The bot answers *Paired*. Your private chat now receives approvals and reports.
 5. **Send test notification** → arrives within a few seconds.
 
 Alternative to pairing: put your numeric Telegram user ID in `TELEGRAM_ADMIN_USER_IDS` (comma-separated) and send

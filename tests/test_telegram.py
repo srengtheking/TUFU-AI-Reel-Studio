@@ -179,6 +179,20 @@ def test_pairing_and_unauthorized_users(client, settings):
     assert _handle(settings, fake, press("t:whatever", user=STRANGER, chat=CHAT)) == "unauthorized"
 
 
+def test_pairing_with_bare_code_and_hint(client, settings):
+    from app import vault
+    from app.telegram import config as tgconfig
+
+    vault.set_value(settings, "TELEGRAM_BOT_TOKEN", TOKEN, secret=True)
+    fake = FakeClient()
+    code = client.post("/api/telegram/pairing").json()["code"]
+    assert _handle(settings, fake, msg("hello")) == "pair_hint"  # private chat answered while a code waits
+    assert "Not paired yet" in fake.texts()[-1]
+    assert _handle(settings, fake, msg(code.lower())) == "paired"  # the code alone works
+    assert tgconfig.authorized(settings, ADMIN, CHAT)
+    assert _handle(settings, fake, msg("ABCD2345", user=STRANGER, chat=STRANGER)) == "unauthorized"  # no code pending
+
+
 # ------------------------------------------------------------------ approval flow
 def test_preview_and_approve_from_telegram(settings, bot, video_job):
     from app import approvals

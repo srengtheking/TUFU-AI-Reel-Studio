@@ -1037,12 +1037,15 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Evidence: ruff clean; frontend build ok; `tests/test_telegram.py` 18 passed (simulated Telegram); full suite
   413 passed, 2 deselected (452 s); browser check of the page on the dev server; Docker rebuilt, studio/worker/telegram
   healthy, telegram state `disabled` (no token), `/api/approvals` ok, 112 existing jobs kept, DB user_version 18.
-- Not verified: real Telegram (no bot token), real publishing after approval, live restart with an open request.
+- Live (real Telegram, 2026-12-07): connection, refusal of a stranger/group, pairing, test notification, Khmer video +
+  approval card (no accounts attached), /help /dashboard /agent. Fixed: bare code / deep link pairing + hint
+  (19 Telegram tests pass, image rebuilt, bot connected).
+- Not verified: card buttons live, real publishing after approval, live restart with an open request.
   Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
 
 ## Next action
-F. Telegram: create a @BotFather token and save it on System -> Telegram Bot; then live-test pairing, a card with
-   buttons, Khmer rendering on the phone, the 22:00 report and a restart with an open request.
+F. Telegram: live-test the card buttons on request eaa96729 (Details, Title edit + old button refused, Reject with
+   reason), Khmer rendering on the phone, the 22:00 report and a restart with an open request.
 E. AI Master Agent: Khmer guide section; translate payout texts; Image to Reel in the nav.
 Creator Business Platform spec — remaining, in order:
 A. Done 2026-12-07 (posting kit, language accounts). Still open: live-test Facebook/TikTok once their apps exist.

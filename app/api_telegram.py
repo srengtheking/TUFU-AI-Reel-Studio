@@ -134,7 +134,10 @@ def tg_pairing() -> dict:
         raise HTTPException(400, "Save the bot token first")
     p = tgconfig.new_pairing_code(s)
     st = runner.get_status(s)
-    return p | {"bot_username": st.get("bot_username", ""), "instructions": f"In Telegram, open your bot and send: /start {p['code']} "
+    user = st.get("bot_username", "")
+    # deep link: pressing Start in Telegram sends "/start CODE" by itself (typing a bare /start does not)
+    link = f"https://t.me/{user}?start={p['code']}" if user else ""
+    return p | {"bot_username": user, "link": link, "instructions": f"In Telegram, open your bot and send: {p['code']} "
                 "(valid 10 minutes, one use)."}
 
 

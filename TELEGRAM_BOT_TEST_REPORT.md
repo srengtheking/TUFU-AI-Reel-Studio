@@ -6,13 +6,14 @@ Date: 2026-12-07. Machine: Windows 11, Docker Desktop, CPU only.
 
 | Area | Result |
 |---|---|
-| Automated tests with a simulated Telegram (`tests/test_telegram.py`, 18 tests) | **Pass** |
+| Automated tests with a simulated Telegram (`tests/test_telegram.py`, 19 tests) | **Pass** |
 | Existing tests touched by the change (`test_master.py`, `test_publish.py`) | **Pass** |
 | Full suite (2 network-dependent stock tests deselected, as in earlier sessions) | **413 passed**, 2 deselected (452 s) |
 | `ruff check app tests` | **Pass** |
 | Frontend build (`npm.cmd run build`) | **Pass** |
 | Settings → Telegram Bot page in the browser (native dev server, port 8091, scratch data) | **Pass** (manual check) |
-| Real Telegram Bot API (send, buttons, pairing, 409 conflict, rate limits) | **Not tested — no bot token** |
+| Real Telegram: connection, pairing, test notification, video + approval card, commands | **Pass** (live, 2026-12-07) |
+| Real Telegram: approval-card buttons (Details, Title edit, Reject), 409 conflict, rate limits | **Not yet tested live** |
 | Real platform publishing after a Telegram approval | **Not tested** (no authorized publishing during tests) |
 | Docker `telegram` service | **Healthy**, state `disabled` (no token) |
 
@@ -62,10 +63,29 @@ The `telegram` service (`python -m app.telegram`, no ports, health check on `/da
 started with `docker compose up -d studio worker telegram`: studio, worker and telegram report healthy, `/api/health` ok, `/api/telegram` state `disabled`, `/api/approvals` ok, UI 200 on port 8090, existing 112 jobs kept. With no token
 it stays in the `disabled` state and makes no network calls to Telegram.
 
+## Live test with the real Telegram (2026-12-07)
+
+Bot `@tufu_ai_reel_studio_bot`, token saved on the page (masked `9096400784:••••••••BZg`), studio in Docker on 8090.
+
+| Step | Evidence |
+|---|---|
+| Test connection | `POST /api/telegram/test` → `ok: true`, bot username returned; status `connected` |
+| Token never logged | `docker compose logs telegram studio` contain no token pattern (0 matches) |
+| Stranger / group refused | update from a group chat recorded `unauthorized`, log line "refused user … in chat -…" |
+| Pairing | `tg_updates` result `paired`; `tg_users` has the owner's private chat; bot replied "✅ Paired" |
+| Test notification | `tg_outbox` `sent`, Telegram message id returned |
+| Video + approval card | Khmer story reel `096f722c…/reel.mp4` sent as video, then the card (request `eaa96729…`, no accounts attached so nothing could publish); outbox `sent`, owner confirmed it arrived |
+| Commands | `/help`, `/dashboard`, `/agent` answered (`command:*` results); the `/agent` button switched the content agent to `running` (owner's choice, logged as `Telegram telegram:<id>`) |
+
+Problem found and fixed during the live test: tapping `/start` in Telegram sends only `/start` without the code, and
+the "private bot" reply is rate-limited to once per hour, so the bot looked silent. Now the code alone (`NU5JTNLC`) or
+`/start@bot CODE` pairs, unpaired private chats get a hint while a code is pending (every 15 s at most), and the page
+shows a `https://t.me/<bot>?start=CODE` link that pairs with one tap. Test `test_pairing_with_bare_code_and_hint`.
+
 ## Not verified (needs you)
 
-1. **Real Telegram.** Create a bot with @BotFather, save the token on the page (not in chat), pair, then check: a
-   video arrives with buttons, Approve/Reject/Edit work, Khmer text renders on your phone, the daily report arrives.
+1. **Approval-card buttons live**: Details, Title edit (old buttons must then be refused), Reject with a reason,
+   a plain-language edit with Yes/No, Khmer rendering on the phone, the 22:00 daily report.
 2. **Real publishing** after an approval (YouTube private / Facebook draft / TikTok inbox) on your own accounts.
 3. **Restart recovery in a live run** (stop the `telegram` container while a request is open, start it again).
 

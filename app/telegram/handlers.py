@@ -98,6 +98,19 @@ def _unauthorized(settings: Settings, client, chat_id: str, user_id: str) -> str
     return "unauthorized"
 
 
+PAIR_CODE = re.compile(r"(?:/start(?:@\w+)?\s+)?([A-Za-z0-9]{8})")
+_hinted: dict[str, float] = {}
+
+
+def _pair_hint(settings: Settings, client, chat_id: str, user_id: str) -> str:  # type: ignore[no-untyped-def]
+    """While a pairing code is waiting, answer private messages with how to pair (at most every 15 s per user)."""
+    if time.time() - _hinted.get(user_id, 0) >= 15:
+        _hinted[user_id] = time.time()
+        client.send_message(chat_id, t(settings, "pair_hint"))
+    log.info("telegram: unpaired user %s wrote while a pairing code is waiting", user_id)
+    return "pair_hint"
+
+
 def _message(settings: Settings, client, m: dict) -> str:  # type: ignore[no-untyped-def]
     chat = str((m.get("chat") or {}).get("id", ""))
     user = str((m.get("from") or {}).get("id", ""))
@@ -105,6 +118,9 @@ def _message(settings: Settings, client, m: dict) -> str:  # type: ignore[no-unt
     text = (m.get("text") or "").strip()
     if not chat or not user or (m.get("from") or {}).get("is_bot"):
         return "ignored"
+    bare = PAIR_CODE.fullmatch(text)  # the code alone (or "/start@bot CODE") also pairs while a code is pending
+    if bare and not text.startswith("/start") and tgconfig.pairing_pending(settings) and not tgconfig.authorized(settings, user, chat):
+        text = "/start " + bare.group(1)
     if text.startswith("/start"):
         code = text.split(maxsplit=1)[1].strip() if " " in text else ""
         if code and tgconfig.use_pairing_code(settings, code):
@@ -121,8 +137,12 @@ def _message(settings: Settings, client, m: dict) -> str:  # type: ignore[no-unt
             if code:
                 client.send_message(chat, t(settings, "bad_code"))
                 return "bad_code"
+            if tgconfig.pairing_pending(settings) and (m.get("chat") or {}).get("type") == "private":
+                return _pair_hint(settings, client, chat, user)
             return _unauthorized(settings, client, chat, user)
     if not tgconfig.authorized(settings, user, chat):
+        if tgconfig.pairing_pending(settings) and (m.get("chat") or {}).get("type") == "private":
+            return _pair_hint(settings, client, chat, user)
         return _unauthorized(settings, client, chat, user)
     ctx = Ctx(settings, client, chat, user, name, m.get("message_id"))
     if text.startswith("/"):

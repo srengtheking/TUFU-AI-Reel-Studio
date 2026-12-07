@@ -71,7 +71,7 @@ export default function TelegramBot() {
       <section className="card">
         <h2>{t("tg_pairing")}</h2>
         <button disabled={busy || !d.token.configured} onClick={() => act(async () => { const r = await api("/api/telegram/pairing", { method: "POST" }); setPair(r); return r; })}><FiLink aria-hidden="true" /> {t("tg_pair_make")}</button>
-        {pair && <p>{t("tg_pair_hint")} <code>/start {pair.code}</code>{pair.bot_username ? ` → @${pair.bot_username}` : ""}</p>}
+        {pair && <p>{pair.link && <><a href={pair.link} target="_blank" rel="noreferrer">{t("tg_pair_link")}</a><br /></>}{t("tg_pair_hint")} <code>{pair.code}</code>{pair.bot_username ? ` → @${pair.bot_username}` : ""}</p>}
         <h3>{t("tg_users")}</h3>
         {!d.users.length ? <Empty>{t("tg_none")}</Empty> : (
           <ul className="notes">{d.users.map((u) => (

@@ -266,6 +266,7 @@ Every post is now bound to an approval record (`app/approvals.py`): video revisi
 account + settings + who approved. The publishing worker re-checks it right before each upload; any change, expiry,
 rejection or regeneration blocks the upload and asks again. `TELEGRAM_REQUIRE_APPROVAL=true` (default) means a person
 approves every post (web or Telegram); automatic approval is blocked. Pairing uses a one-time code; the token is
-encrypted, masked and redacted from logs. Not yet tested against the real Telegram (no token available): see
+encrypted, masked and redacted from logs. Live-tested with the real Telegram (pairing, notification, video card,
+commands); card buttons so far by automated tests only: see
 [TELEGRAM_BOT_SETUP.md](TELEGRAM_BOT_SETUP.md) and [TELEGRAM_BOT_TEST_REPORT.md](TELEGRAM_BOT_TEST_REPORT.md).
 Routes: `/api/telegram*`, `/api/approvals*`.
