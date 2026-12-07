@@ -14,7 +14,8 @@ Date: 2026-12-07. Machine: Windows 11, Docker Desktop, CPU only.
 | Settings → Telegram Bot page in the browser (native dev server, port 8091, scratch data) | **Pass** (manual check) |
 | Real Telegram: connection, pairing, test notification, video + approval card, commands | **Pass** (live, 2026-12-07) |
 | Real Telegram: card buttons Details, Improve, Accounts, Reject + reason + note, Regenerate (male voice) | **Pass** (live) after 2 fixes |
-| Real Telegram: Title edit + old button refused, Approve → real upload, 409 conflict, rate limits | **Not yet tested live** |
+| Real Telegram: Approve → real private YouTube upload → result notification | **Pass** (live, owner-authorized) |
+| Real Telegram: Title edit + old button refused, 409 conflict, rate limits | **Not yet tested live** |
 | Real platform publishing after a Telegram approval | **Not tested** (no authorized publishing during tests) |
 | Docker `telegram` service | **Healthy**, state `disabled` (no token) |
 
@@ -101,10 +102,18 @@ Bugs found and fixed:
 2. After a successful regeneration the old request stayed `REGENERATING` forever; it is now closed as `REJECTED`
    (with `superseded_by`). The live record was corrected the same way.
 
+### Approve and publish (live, owner-authorized)
+
+The owner pressed **Approve** on request `aa1eadb9…` in Telegram. Decision `approve` by `telegram:<owner id>`,
+metadata revision 1, fingerprint recorded; the worker re-verified it and uploaded to the connected YouTube channel as
+**private** (`remote_id tVQuAKIutpU`, post status `published`, message "YouTube: private"); request status
+`PUBLISHED`; the "published" notification was delivered (outbox `pub:…` sent). Afterwards `/settings` and `/agent`
+answered and the agent buttons switched the content agent (now `paused`, by the owner).
+
 ## Not verified (needs you)
 
-1. **Title edit live** (the old card's buttons must then be refused), a plain-language edit with Yes/No, **Approve**
-   (this uploads a private video to the connected YouTube channel), Khmer rendering on the phone, the 22:00 report.
+1. **Title edit live** (the old card's buttons must then be refused), a plain-language edit with Yes/No, Khmer
+   rendering on the phone, the 22:00 report, a restart with an open request.
 2. **Real publishing** after an approval (YouTube private / Facebook draft / TikTok inbox) on your own accounts.
 3. **Restart recovery in a live run** (stop the `telegram` container while a request is open, start it again).
 

@@ -1044,12 +1044,13 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
   added later now get the video's title/text, untitled YouTube posts cannot be approved; a replaced request is closed
   as REJECTED. Original Angkor reel confirmed to have no audio stream (user's "no sound" rejection); regenerated
   version has audio and waits as request aa1eadb9 (YouTube private, not approved).
-- Not verified: Title edit live, Approve -> real upload, live restart with an open request.
+- Live approve: owner approved aa1eadb9 in Telegram -> private YouTube upload (tVQuAKIutpU), request PUBLISHED, notice sent.
+- Not verified: Title edit live, 22:00 report, live restart with an open request.
   Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
 
 ## Next action
-F. Telegram: on request aa1eadb9 live-test Title edit (old button refused) and, only if the owner wants a private
-   YouTube upload, Approve; then the 22:00 report and a restart with an open request.
+F. Telegram: live-test Title edit on a new card (old button refused), the 22:00 report and a restart with an open
+   request.
 G. Approval card: warn when a video has no audio stream (job 096f722c was made with voice "none" and no music, so
    it was silent by its settings, not a render bug).
 E. AI Master Agent: Khmer guide section; translate payout texts; Image to Reel in the nav.
