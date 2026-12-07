@@ -144,3 +144,18 @@ Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pin
 | check-gpu.ps1 | on this PC | fails at step 1 (no NVIDIA driver) — expected |
 | Migration export/import | sample data | wrong passphrase rejected, checksums ok, old folder kept |
 | Not tested | — | any NVIDIA path; migration of the real data; autostart at a real logon |
+
+## Movie Studio A11 — storyboard + scene render with cache (Claude, 2026-12-07)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Unit + integration tests | `.venv\Scripts\python.exe -m pytest -q` | 497 passed (643 s); `tests/test_storyboard.py` 7 passed |
+| Lint / frontend | `.venv\Scripts\ruff.exe check app tests` / `npm.cmd run build` | clean / ok |
+| Storyboard frames (live, CPU AI images) | project cd31354d…, v4 | 9 frames in 523 s; frame 4 unsuitable → redrawn (60 s); unsuitable images deleted |
+| Approval gate | render before approval | refused (409 API, worker check) — also in tests |
+| Preview render (live, Edge TTS) | 3 runs | 2 temporary Edge TTS failures, resumed from 1 then 5 saved scenes; last run 53 s with 5 from cache |
+| Rough cut | ffprobe | 720×1280 H.264 yuv420p 30 fps + AAC 48 kHz, 272.7 s |
+| Single-scene redo | scene 3 move changed, `seqs:[3]` | 22 s, only scene 3 re-rendered, rough cut re-joined |
+| Khmer captions | frame grabs viewed | shaped correctly (Noto Sans Khmer, libass) |
+| UI | in-app browser | Storyboard panel with rough cut and 9 clips; media 206, traversal 404 |
+| Not tested | — | final 1080p render, voices by ear, NVIDIA |

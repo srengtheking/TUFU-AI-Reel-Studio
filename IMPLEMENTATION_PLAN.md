@@ -19,8 +19,8 @@ Exact next step: NEXT_TASK.md.
 | A8 | Windows start/stop/autostart scripts | done |
 | A9 | Encrypted migration export/import | done (sample test); real-data dry run before the move |
 | A10 | Character library + reference sheets + per-character voices (Edge TTS, VoxCPM optional) | done 2026-12-07 (VoxCPM voices, uploaded voice clips: not yet) |
-| A11 | Storyboard versions; scene-level render jobs with cache, pause/resume, single-scene regeneration | next |
-| A12 | Movie audio: dialogue + narration + music + SFX mix, ducking; Khmer subtitles; titles and credits | |
+| A11 | Storyboard versions; scene-level render jobs with cache, pause/resume, single-scene regeneration | done 2026-12-07 |
+| A12 | Movie audio: dialogue + narration + music + SFX mix, ducking; Khmer subtitles; titles and credits | next |
 | A13 | Movie assembly + movie QC + automatic scene repair | |
 | A14 | Poster, 30-second trailer, 3 promotional reels; Telegram approval per movie/trailer/reel | |
 | A15 | Series / episodes (shared universe memory already in the DB) | |

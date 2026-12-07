@@ -366,6 +366,7 @@ function Project({ id }) {
           <Continuity issues={d.continuity || []} />
           <Memory mem={mem} />
           <Cast pid={id} />
+          <StoryboardPanel pid={id} />
           <section className="card">
             <h2>
               {t("ms_scenes")} ({sp.scenes.length})
@@ -560,6 +561,220 @@ function Cast({ pid }) {
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+const MOVES = ["ken_burns", "dolly", "zoom_in", "zoom_out", "pan_left", "pan_right", "pan_up", "pan_down", "parallax", "none"];
+
+/** Storyboard (one frame per scene) and cached scene rendering with a rough cut. */
+function StoryboardPanel({ pid }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [sb, setSb] = useState(undefined);
+  const [job, setJob] = useState(null);
+  const [aspect, setAspect] = useState("9:16");
+  const [quality, setQuality] = useState("preview");
+  const [stamp, setStamp] = useState(0);
+  const load = useCallback(async () => {
+    try {
+      const d = await api(`/api/movie-projects/${pid}/storyboards`);
+      setSb(d.latest);
+      if (d.latest?.job_id) {
+        const j = await api(`/api/jobs/${d.latest.job_id}`);
+        setJob(["queued", "running"].includes(j.status) ? j : null);
+      }
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }, [pid, toast]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  useEffect(() => {
+    if (!job) return undefined;
+    const x = setInterval(async () => {
+      const j = await api(`/api/jobs/${job.id}`);
+      setJob(j);
+      if (!["queued", "running"].includes(j.status)) {
+        setJob(null);
+        if (j.status === "failed") toast(j.error || "failed");
+        setStamp(Date.now());
+        load();
+      } else if (Date.now() - stamp > 15000) {
+        setStamp(Date.now());
+        const d = await api(`/api/movie-projects/${pid}/storyboards`);
+        setSb(d.latest); // show frames and clips as they are finished
+      }
+    }, 4000);
+    return () => clearInterval(x);
+  }, [job, load, pid, stamp, toast]);
+  if (sb === undefined) return null;
+
+  async function post(path, json) {
+    try {
+      const r = await api(`/api/movie-projects/${pid}/${path}`, { method: "POST", json });
+      setJob(r.job || (r.id ? r : null));
+      load();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  async function setMove(f, move) {
+    try {
+      await api(`/api/movie-projects/${pid}/storyboards/${sb.version}/frames/${f.seq}`, { method: "PUT", json: { move } });
+      load();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  const v = sb?.version;
+  const cut = sb?.rough_cut?.[quality];
+  const waiting = (sb?.frames || []).filter((f) => f.image && !f.approved).length;
+  async function approve(seqs, approved = true) {
+    try {
+      await api(`/api/movie-projects/${pid}/storyboards/${v}/approve`, { method: "POST", json: { seqs, approved } });
+      load();
+    } catch (e) {
+      toast(String(e.message || e));
+    }
+  }
+  return (
+    <section className="card">
+      <h2>{t("ms_storyboard")}</h2>
+      <p className="muted">{t("ms_sb_note")}</p>
+      {job ? (
+        <Progress value={job.progress} label={job.message || t("ms_working")} />
+      ) : (
+        <div className="row">
+          <Select
+            aria-label={t("ms_aspect")}
+            value={aspect}
+            onChange={setAspect}
+            options={["9:16", "16:9", "1:1"]}
+          />
+          <button className="btn" onClick={() => post("storyboards", { aspect })}>
+            {sb ? t("ms_sb_new") : t("ms_sb_make")}
+          </button>
+          {sb && (
+            <>
+              <Select
+                aria-label={t("ms_quality")}
+                value={quality}
+                onChange={setQuality}
+                options={[
+                  { value: "preview", label: t("ms_q_preview") },
+                  { value: "final", label: t("ms_q_final") },
+                ]}
+              />
+              {waiting > 0 && (
+                <button className="btn" onClick={() => approve(null)}>
+                  {fill(t("ms_approve_all"), { n: waiting })}
+                </button>
+              )}
+              <button
+                className="btn primary"
+                disabled={waiting > 0}
+                onClick={() => post(`storyboards/${v}/render`, { quality })}
+              >
+                <FiFilm aria-hidden="true" /> {t("ms_render")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {waiting > 0 && <p className="muted">{t("ms_approve_note")}</p>}
+      {sb && (
+        <p className="muted">
+          {t("ms_version")} {v} · {sb.settings?.aspect} · {t("ms_from_screenplay")} v{sb.screenplay_version}
+        </p>
+      )}
+      {cut && (
+        <div>
+          <h3>{t("ms_rough_cut")}</h3>
+          <video
+            controls
+            preload="metadata"
+            src={`/api/movie-projects/${pid}/rough-cuts/${cut.file}?t=${cut.at}`}
+            style={{ maxWidth: "100%", maxHeight: 480 }}
+          />
+          <p className="muted">
+            {cut.label} · {Math.round(cut.duration)} s · {cut.size?.join("×")}
+          </p>
+        </div>
+      )}
+      {sb?.notes?.length > 0 && (
+        <ul className="muted">
+          {sb.notes.map((n, i) => (
+            <li key={i}>{n}</li>
+          ))}
+        </ul>
+      )}
+      {sb && (
+        <div className="grid-3">
+          {sb.frames.map((f) => {
+            const clip = f.render?.[quality];
+            return (
+              <div key={f.seq} className="card">
+                <h3>
+                  {fill(t("ms_scene"), { n: f.seq })} {f.title && `· ${f.title}`}
+                </h3>
+                {clip ? (
+                  <video
+                    controls
+                    preload="none"
+                    poster={f.image ? `/api/movie-projects/${pid}/frames/${f.image}` : undefined}
+                    src={`/api/movie-projects/${pid}/scene-clips/${clip.file}`}
+                    style={{ width: "100%", borderRadius: 8 }}
+                  />
+                ) : (
+                  f.image && (
+                    <img
+                      src={`/api/movie-projects/${pid}/frames/${f.image}`}
+                      alt={f.title || `scene ${f.seq}`}
+                      style={{ width: "100%", borderRadius: 8 }}
+                    />
+                  )
+                )}
+                <p className="muted">
+                  {f.image_source || t("ms_no_image")}
+                  {clip && ` · ${clip.duration} s${clip.cached ? ` · ${t("ms_cached")}` : ""}`}
+                </p>
+                <p className="muted" lang="en">
+                  {f.shot} · {f.characters?.join(", ")}
+                </p>
+                <Field label={t("ms_move")}>
+                  <Select value={f.move} onChange={(m) => setMove(f, m)} options={MOVES} disabled={!!job} />
+                </Field>
+                {f.image && (
+                  <p>
+                    <span className="badge">{f.approved ? t("ms_approved") : t("ms_not_approved")}</span>
+                  </p>
+                )}
+                {!job && (
+                  <div className="row">
+                    {f.image && (
+                      <button className="btn" onClick={() => approve([f.seq], !f.approved)}>
+                        {f.approved ? t("ms_unapprove") : t("ms_approve")}
+                      </button>
+                    )}
+                    <button className="btn" onClick={() => post(`storyboards/${v}/draw`, { seqs: [f.seq], new_seed: !!f.image })}>
+                      {t("ms_new_frame")}
+                    </button>
+                    <button
+                      className="btn"
+                      disabled={!f.approved}
+                      onClick={() => post(`storyboards/${v}/render`, { quality, seqs: [f.seq] })}
+                    >
+                      {t("ms_render_one")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

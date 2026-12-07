@@ -498,8 +498,25 @@ Not verified / limitations:
   "N lines still in English" note is recounted after each edit.
 - Evidence: test_moviestudio 20 passed; full suite 490 passed (421 s); ruff clean; Docker rebuilt; page shows the Khmer lines.
 
+## Phase — Movie Studio A11: storyboard + scene render with cache (2026-12-07)
+- Added: migration v21 `movie_storyboards` (versions per screenplay version), `app/moviestudio/storyboard.py` (one frame
+  per scene: shot, camera move, transition, cast, short safe prompt with fixed seed, AI image or labelled fallback,
+  edit/approve/redraw), `app/moviestudio/scenerender.py` (job `scene_render`: animated still + narration and each
+  character's voice + Khmer/English captions + fades; cache key = hash of picture, move, text, voices, size; checkpoint
+  after each scene; rough cut joined without re-encoding), worker kinds `storyboard` / `scene_render`, API under
+  `/api/movie-projects/{pid}/storyboards…` and safe media routes, Storyboard panel in MovieStudio.jsx (en/km).
+- Safety: storyboard v1 produced unsuitable (sexualised) pictures because CLIP cut off the long prompt; deleted. Now
+  safety words first, 55-word cap, and an **owner approval gate**: no scene renders until its picture is approved.
+  In v4 one more unsuitable frame (4) was caught by review, deleted and redrawn.
+- Evidence: tests/test_storyboard.py 7 passed (fakes); live v4: 9 frames 523 s, preview render resumed twice after
+  temporary Edge TTS failures (1 then 5 scenes kept), final run 53 s (5 from cache), rough cut 720x1280 H.264/AAC
+  272.7 s; Khmer captions viewed; single-scene redo 22 s; UI checked in the in-app browser.
+  Details: MOVIE_GENERATION_TEST_REPORT.md.
+- Not verified: final 1080p render, voices by ear, owner review of the approved pictures, pause/resume via the
+  agent pause button during a render (cancel + restart tested).
+
 ## Next action
-M. Movie Studio A11: storyboard + scene render with cache (see NEXT_TASK.md). Before moving PCs: run
+M. Movie Studio A12: movie audio mix (music, SFX, ducking), subtitles, titles/credits (see NEXT_TASK.md). Before moving PCs: run
    `scripts\export-migration.ps1` on the real data with the owner present.
 H. Let the agent make one video: confirm QC/auto-repair live and the Quality report button on the phone; check that
    loudness normalisation brings narration near -14 LUFS (published reel measured -21.2).

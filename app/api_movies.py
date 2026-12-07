@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from .api import job_out
 from .config import get_settings
-from .moviestudio import characters, memory, projects, screenplay
+from .moviestudio import characters, memory, projects, scenerender, screenplay, storyboard
 from .repository import JobRepo
 
 router = APIRouter()
@@ -367,3 +367,156 @@ def continuity(pid: str = PID) -> dict:
             lang=p["lang"],
         ),
     }
+
+
+# ------------------------------------------------------------------ storyboards and scene rendering (A11)
+SB_FILE = Path(pattern=r"^[A-Za-z0-9_.-]{1,120}$")
+
+
+def _storyboard(pid: str, version: int) -> dict:
+    sb = storyboard.get(get_settings(), pid, version)
+    if not sb:
+        raise HTTPException(404, "Storyboard version not found")
+    return sb
+
+
+def _movie_busy(pid: str) -> str:
+    """The id of a storyboard/render job of this project that is still queued or running, else ''."""
+    s = get_settings()
+    repo = JobRepo(s)
+    for v in storyboard.versions(s, pid):
+        j = repo.get(v["job_id"]) if v["job_id"] else None
+        if j and j["status"] in ("queued", "running"):
+            return j["id"]
+    return ""
+
+
+def _start(pid: str, version: int, kind: str, params: dict, title: str) -> dict:
+    if busy := _movie_busy(pid):
+        raise HTTPException(409, f"Another storyboard or render job is still running ({busy})")
+    s = get_settings()
+    job = JobRepo(s).create(kind, {"project_id": pid, "version": version} | params, title=title)
+    storyboard.save(s, pid, version, job_id=job["id"])
+    return job_out(job) | {"version": version}
+
+
+class StoryboardIn(BaseModel):
+    aspect: str = Field(default="9:16", pattern=r"^(9:16|16:9|1:1)$")
+    draw: bool = True  # start drawing the frame images right away
+
+
+@router.get("/api/movie-projects/{pid}/storyboards")
+def list_storyboards(pid: str = PID) -> dict:
+    _project(pid)
+    s = get_settings()
+    return {"versions": storyboard.versions(s, pid), "latest": storyboard.get(s, pid)}
+
+
+@router.post("/api/movie-projects/{pid}/storyboards", status_code=201)
+def create_storyboard(b: StoryboardIn, pid: str = PID) -> dict:
+    """A new storyboard version from the latest finished screenplay (earlier versions are kept)."""
+    p = _project(pid)
+    if busy := _movie_busy(pid):
+        raise HTTPException(409, f"Another storyboard or render job is still running ({busy})")
+    try:
+        sb = storyboard.create(get_settings(), pid, b.aspect)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    job = _start(pid, sb["version"], "storyboard", {}, f"Storyboard v{sb['version']}: {p['title'] or p['idea'][:60]}") if b.draw else None
+    return {"storyboard": storyboard.get(get_settings(), pid, sb["version"]), "job": job}
+
+
+@router.get("/api/movie-projects/{pid}/storyboards/{version}")
+def get_storyboard(pid: str = PID, version: int = Path(ge=1)) -> dict:
+    _project(pid)
+    return _storyboard(pid, version)
+
+
+class FrameEdit(BaseModel):
+    prompt: str | None = Field(default=None, min_length=5, max_length=1000)
+    move: str | None = Field(default=None, pattern=r"^(zoom_in|zoom_out|pan_left|pan_right|pan_up|pan_down|ken_burns|dolly|parallax|none)$")
+    transition: str | None = Field(default=None, pattern=r"^(cut|fade)$")
+    approved: bool | None = None  # the owner looked at the picture
+
+
+@router.put("/api/movie-projects/{pid}/storyboards/{version}/frames/{seq}")
+def edit_frame(b: FrameEdit, pid: str = PID, version: int = Path(ge=1), seq: int = Path(ge=1)) -> dict:
+    _project(pid)
+    if _movie_busy(pid):
+        raise HTTPException(409, "Wait until the running storyboard or render job has finished")
+    try:
+        return storyboard.update_frame(get_settings(), pid, version, seq, b.model_dump(exclude_none=True))
+    except KeyError as e:
+        raise HTTPException(404, "Frame not found") from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+class ApproveIn(BaseModel):
+    seqs: list[int] | None = Field(default=None, max_length=200)  # default: every frame that has a picture
+    approved: bool = True
+
+
+@router.post("/api/movie-projects/{pid}/storyboards/{version}/approve")
+def approve_frames(b: ApproveIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
+    """The owner confirms they looked at these pictures; only approved pictures are rendered."""
+    _project(pid)
+    _storyboard(pid, version)
+    if _movie_busy(pid):
+        raise HTTPException(409, "Wait until the running storyboard or render job has finished")
+    return {"approved" if b.approved else "unapproved": storyboard.approve(get_settings(), pid, version, b.seqs, b.approved)}
+
+
+class DrawIn(BaseModel):
+    seqs: list[int] | None = Field(default=None, max_length=200)
+    new_seed: bool = False  # a different picture for the same prompt (the owner rejected the frame)
+
+
+@router.post("/api/movie-projects/{pid}/storyboards/{version}/draw", status_code=202)
+def draw_frames(b: DrawIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
+    """Frame images (local AI image service when it runs; otherwise character sheets or labelled placeholder cards)."""
+    p = _project(pid)
+    _storyboard(pid, version)
+    return _start(pid, version, "storyboard", {"seqs": b.seqs or [], "new_seed": b.new_seed},
+                  f"Storyboard frames v{version}: {p['title'] or p['idea'][:60]}")
+
+
+class RenderIn(BaseModel):
+    quality: str = Field(default="preview", pattern=r"^(preview|final)$")
+    seqs: list[int] | None = Field(default=None, max_length=200)
+
+
+@router.post("/api/movie-projects/{pid}/storyboards/{version}/render", status_code=202)
+def render_scenes(b: RenderIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
+    """Render scene clips (cached: unchanged scenes are reused) and join a rough cut when every scene has a clip."""
+    p = _project(pid)
+    sb = _storyboard(pid, version)
+    if bad := storyboard.unapproved(sb, b.seqs):
+        raise HTTPException(409, f"Look at and approve the pictures of scene(s) {', '.join(map(str, bad))} first")
+    return _start(pid, version, "scene_render", {"quality": b.quality, "seqs": b.seqs or []},
+                  f"Scenes ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")
+
+
+def _movie_file(base: FsPath, name: str, media: str) -> FileResponse:
+    path = base / FsPath(name).name
+    if not path.is_file() or path.suffix.lower() not in (".png", ".mp4"):
+        raise HTTPException(404, "File not found")
+    return FileResponse(path, media_type=media)
+
+
+@router.get("/api/movie-projects/{pid}/frames/{name}")
+def frame_image(pid: str = PID, name: str = SB_FILE) -> FileResponse:
+    _project(pid)
+    return _movie_file(storyboard.frames_dir(get_settings(), pid), name, "image/png")
+
+
+@router.get("/api/movie-projects/{pid}/scene-clips/{name}")
+def scene_clip(pid: str = PID, name: str = SB_FILE) -> FileResponse:
+    _project(pid)
+    return _movie_file(scenerender.cache_dir(get_settings(), pid), name, "video/mp4")
+
+
+@router.get("/api/movie-projects/{pid}/rough-cuts/{name}")
+def rough_cut_file(pid: str = PID, name: str = SB_FILE) -> FileResponse:
+    _project(pid)
+    return _movie_file(scenerender.movie_dir(get_settings(), pid), name, "video/mp4")

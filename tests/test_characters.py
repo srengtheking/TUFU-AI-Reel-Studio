@@ -97,8 +97,8 @@ def test_reference_sheet_uses_local_image_ai_when_available(client, run_jobs, wr
     assert sokha["reference"]["source"] == "ai_image (LCM_Dreamshaper_v7)" and seen["Sokha"][1] == sokha["reference"]["seed"]
     assert "red scarf" in seen["Sokha"][0] and set(seen) == {"Sokha", "Vann"}
     # a child is drawn as a child in modest clothes (live finding: "young girl" came out with an adult body)
-    assert "10 years old" in seen["Sokha"][0] and "modest" in seen["Sokha"][0] and "adult body" in seen["Sokha"][2]
-    assert "10 years old" not in seen["Vann"][0] and "cleavage" in seen["Vann"][2]
+    assert "10-year-old" in seen["Sokha"][0] and "modest" in seen["Sokha"][0] and "adult body" in seen["Sokha"][2]
+    assert "10-year-old" not in seen["Vann"][0] and "cleavage" in seen["Vann"][2]
 
 
 def test_voice_preview_uses_the_characters_own_line(client, run_jobs, writer, monkeypatch, settings):

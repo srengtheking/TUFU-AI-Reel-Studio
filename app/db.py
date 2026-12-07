@@ -754,6 +754,25 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_movie_characters ON movie_characters(universe)
     """,
+    # v21: AI Movie Studio — storyboard versions (one frame per scene; scene render state kept per frame)
+    """
+    CREATE TABLE IF NOT EXISTS movie_storyboards (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        screenplay_version INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft',
+        settings TEXT NOT NULL DEFAULT '{}',
+        frames TEXT NOT NULL DEFAULT '[]',
+        notes TEXT NOT NULL DEFAULT '[]',
+        job_id TEXT NOT NULL DEFAULT '',
+        rough_cut TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL,
+        UNIQUE (project_id, version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_movie_storyboards ON movie_storyboards(project_id)
+    """,
 ]
 
 

@@ -80,6 +80,14 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .moviestudio.screenplay import run as run_screenplay
 
         return run_screenplay(ctx)
+    if kind == "storyboard":
+        from .moviestudio.storyboard import run_frames
+
+        return run_frames(ctx)
+    if kind == "scene_render":
+        from .moviestudio.scenerender import run as run_scenes
+
+        return run_scenes(ctx)
     if kind == "movie":
         from .movie import run as run_movie
         from .schemas import MovieRequest

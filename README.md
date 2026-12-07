@@ -296,8 +296,10 @@ line by line with `gemma3:4b`; every translated line passes a quality gate (Khme
 sane length) and failing lines stay in English with a note. A failed version can be continued from its saved chapters.
 **Cast and voices**: a character library per story universe (look, fixed seed, reference sheet, Edge TTS voice with
 its own pitch/speed). Reference sheets use the local AI image service when it runs; otherwise they are labelled
-placeholder cards, never called AI images. Scene rendering, storyboard, assembly, trailers and series are not built
-yet — see [AI_MOVIE_STUDIO_GUIDE.md](AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
+placeholder cards, never called AI images. **Storyboard and scenes**: one frame per scene (AI image when the local
+service runs), scenes rendered as animated stills with each character's voice and Khmer/English captions, cached per
+scene, joined into a rough cut — not AI video. Final assembly with music, trailers and series are not built yet —
+see [AI_MOVIE_STUDIO_GUIDE.md](AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
 
 ## Hardware Manager, storage and moving to a new PC
 

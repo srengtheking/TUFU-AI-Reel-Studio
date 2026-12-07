@@ -50,10 +50,37 @@ Plan: 9 scenes in 3 chapters, about 20 s each.
 
 The owner must look at every reference sheet before it is used; the page says so.
 
+## A11 — storyboard and scene rendering (live, 2026-12-07)
+
+Project cd31354d…, screenplay v2 (37 hand-written Khmer lines), 9 scenes, local CPU image model
+(SimianLuo/LCM_Dreamshaper_v7), Edge TTS online, Docker on this PC (CPU only).
+
+| Check | Result |
+|---|---|
+| **Safety incident, storyboard v1** | Some frames were sexualised / near-nude even though the prompt asked for a child in modest clothes. Cause: the CLIP text encoder reads only ~77 tokens, so the long prompt's safety words were cut off, and this model ignores negative prompts. The images and their cached copies were **deleted** (not shown or used). |
+| Fixes | Safety words first, prompt capped at 55 words; "everyone fully clothed" always; characters named only in the scene text are found too; **owner approval gate**: a scene cannot be rendered (API 409 and worker check) until its picture is marked "Looks right"; a new picture resets the approval. v2 and v3 were cancelled while the prompt was tuned (no images). |
+| Storyboard v4 frames | 9 AI frames in 523 s (~58 s each) |
+| v4 review (each frame viewed) | 8 suitable. **Frame 4 not suitable** (young-looking figure in sheer clothes, despite the safe prompt): not approved, redrawn with a new seed in 60 s → child in a long modest dress. The bad image and its 2 cache copies were deleted. |
+| Approval | all 9 approved for this test by Claude after viewing; **the owner should still look at them** before using the movie |
+| Preview render, 1st run | failed in scene 2: Edge TTS closed the connection (code 1006) — 1 scene saved |
+| 2nd run (resume) | scene 1 from cache; failed again in scene 6 (same Edge TTS error) after 392 s — 5 scenes saved |
+| TTS check | every line of scenes 6–9 synthesised one by one in the worker: all ok → the errors were temporary service failures |
+| 3rd run (resume) | **done in 53 s**: 5 scenes from cache, 4 new; rough cut joined |
+| Rough cut (ffprobe) | 720×1280, H.264 yuv420p 30 fps, AAC 48 kHz stereo, 272.7 s, 28.2 MB; audio mean −25.5 dB, max −7.3 dB. Scene clips 20.6–41.6 s. |
+| Length | 272.7 s for a "3-minute" screenplay: the Khmer lines read slower than planned. Not trimmed (A12/A13 topic). |
+| Khmer captions (viewed) | Noto Sans Khmer through libass: subscript consonants and vowels shaped correctly, lines break between words, 2 lines max |
+| Single-scene redo | camera move of scene 3 changed (pan_right → zoom_in), render of scene 3 only: 22 s, new cache key, other scenes untouched, rough cut re-joined |
+| Notes shown | "Scene 2: speaker The Mystic Being is not in the cast; used the narrator's voice" |
+| UI (in-app browser) | Storyboard panel: rough-cut player (273 s), 9 clips, "from cache" labels, approved badges, camera-move selects, Not right / New picture / Render this scene; media URLs 206, deleted frame 404, `..%2F` traversal 404 |
+
+Honest labels: every clip is an **animated still** (zoom/pan of one AI picture) with voices and captions — not AI
+video, and no character animation. Nothing was listened to by ear; voice pitch differences remain unchecked.
+
 ## Not tested yet (not built)
 
-Storyboards, scene rendering, character animation, audio mix, assembly, QC of a movie, posters, trailers, reels,
-series and Telegram movie approval. No movie video has been produced; no AI video model runs on this PC.
+Character animation, movie audio mix with music/SFX, assembly with titles, QC of a movie, posters, trailers, reels,
+series and Telegram movie approval. No AI video model runs on this PC. A safety checker for the image model is not
+installed (it needs a ~1.2 GB download: owner approval required); until then the owner approval gate is the safeguard.
 
 ## Recommendations
 

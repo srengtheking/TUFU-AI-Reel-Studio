@@ -1,8 +1,8 @@
 # AI Movie Studio
 
-**Status (2026-12-07): phase 3 done, character library (A10) mostly done.** Built so far: movie projects,
-screenplays, story memory, a checked Khmer translation and the cast with voices and reference sheets. Not built yet:
-storyboards, scene rendering, assembly, trailers, series and approval cards.
+**Status (2026-12-07): A10 and A11 done.** Built so far: movie projects, screenplays, story memory, a checked Khmer
+translation, the cast with voices and reference sheets, storyboards and cached scene rendering with a rough cut.
+Not built yet: final assembly with music and QC, trailers, posters, series and approval cards.
 Until those phases exist, the older one-step **AI movie** page (`app/movie.py`, up to 3 minutes) is the way to get
 an MP4. See FINAL_PRODUCTION_STATUS.md for the phase order.
 
@@ -44,6 +44,31 @@ labelled placeholder card when it is not running. Child characters get an explic
 prompt; adults "fully clothed" — check every sheet anyway (AI images of people often have flaws) and use **New
 reference sheet** (new seed) on a bad one. Edited looks or voices are kept when a new screenplay is written.
 
+## Storyboard and scene rendering
+
+**Make storyboard** (format 9:16, 16:9 or 1:1) creates a storyboard version from the latest finished screenplay:
+one frame per scene with the shot, a camera move taken from the screenplay's camera words (dolly, zoom, pan, wide…;
+editable), the characters in the scene and a prompt built from the scene and each character's fixed library look
+(children always drawn as children in modest clothes, adults fully clothed). Frame images come from the local AI
+image service (labelled `ai_image (model)`); without it, the reference sheet of a character in the scene, else a
+labelled placeholder card. **New picture** redraws one frame with a new seed.
+
+**Look at every picture before rendering.** The image model reads only the first ~77 tokens (about 55 words) of
+a prompt, so frame prompts are short and always start with the safety words (a child is "a 10-year-old child with a
+child's body, modest loose clothes"; "everyone fully clothed"), then the characters' looks, then the scene. Even so,
+the CPU model is not reliable: in the first live test, prompts of 120–160 words lost the safety words and several
+pictures were unsuitable (a child drawn with an adult body). Every new picture is therefore marked "not checked yet",
+and **only pictures the owner approved are rendered** ("Looks right" per frame, or "I looked at all … pictures").
+
+**Render scenes** (preview 720p or final 1080p) makes one clip per scene: the frame image animated with its camera
+move — an animated still, **not AI video** — the narration in the narrator's voice, each dialogue line in its
+speaker's voice (Edge TTS, online), burned-in captions (Noto Sans Khmer via libass) and a short fade through black.
+Clips are cached by a hash of image, move, text, voices and size: an unchanged scene is never rendered again, every
+spoken line is voiced once, and a failed, paused or restarted render continues from the finished scenes. **Render
+this scene** redoes one scene. When every scene has a clip, they are joined into a **rough cut** (no music, no
+re-encode). Files: frames in `data/movies/<project>/frames`, rough cuts in `data/movies/<project>`, clips in
+`data/scene_cache/<project>` (cache: may be cleaned after 14 days and rendered again).
+
 ## API
 
 `GET /api/movie-studio/options` · `GET|POST /api/movie-projects` · `GET /api/movie-projects/{id}` ·
@@ -53,10 +78,13 @@ reference sheet** (new seed) on a bad one. Edited looks or voices are kept when 
 `POST /api/movie-projects/{id}/screenplays/{v}/resume` · `POST /api/movie-projects/{id}/screenplays/{v}/retranslate` ·
 `GET /api/movie-projects/{id}/characters` · `PUT /api/movie-characters/{cid}` ·
 `POST /api/movie-characters/{cid}/voice-preview` · `POST /api/movie-projects/{id}/characters/references`
-(`{"ids": [...], "new_seed": true}` optional) · `GET /api/movie-characters/{cid}/reference`.
+(`{"ids": [...], "new_seed": true}` optional) · `GET /api/movie-characters/{cid}/reference` · `GET|POST /api/movie-projects/{id}/storyboards` ·
+`GET /api/movie-projects/{id}/storyboards/{v}` · `PUT …/storyboards/{v}/frames/{seq}` (prompt, move, transition) ·
+`POST …/storyboards/{v}/draw` (`seqs`, `new_seed`) · `POST …/storyboards/{v}/approve` (`seqs`, `approved`) · `POST …/storyboards/{v}/render` (`quality`, `seqs`) ·
+`GET /api/movie-projects/{id}/frames/{file}` · `…/scene-clips/{file}` · `…/rough-cuts/{file}`.
 
 Database: migration v19 `movie_projects`, `movie_screenplays` (versions), `movie_scenes`, `story_memory`;
-v20 `movie_characters`.
+v20 `movie_characters`; v21 `movie_storyboards` (frames and per-scene render state as JSON).
 
 ## Limits
 

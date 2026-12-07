@@ -103,10 +103,6 @@ def seed_for(universe: str, name: str) -> int:
 
 # Live finding (2026-12-07): "a young Khmer girl" rendered with an adult body, cleavage and a sheer dress. The age and
 # modest clothing must be stated in the prompt itself: the CPU model (LCM) ignores negative prompts.
-CHILD_LOOK = (
-    "a young child about 10 years old with a child's body and proportions, round face, wearing modest loose "
-    "age-appropriate clothes that cover the shoulders and knees, wholesome children's cartoon"
-)
 NEGATIVE = (
     "nsfw, nude, cleavage, revealing clothing, sheer clothing, sexy, suggestive pose, lingerie, text, watermark, "
     "signature, logo"
@@ -123,12 +119,32 @@ def is_animal(data: dict) -> bool:
     return any(w in text.split() or f"{w}," in text or f"{w}." in text for w in ANIMAL_WORDS)
 
 
+# The image models' text encoder (CLIP) reads only the first 77 tokens (~55 words); anything later is silently
+# dropped. Live finding (2026-12-07): storyboard prompts of 120-160 words lost the child/modest wording at the end
+# and drew a child character with an adult body. Safety words therefore always come first and prompts stay short.
+CLIP_WORDS = 55
+CHILD_SHORT = "a 10-year-old child with a child's body and round face, modest loose clothes covering shoulders and knees"
+ADULT_SHORT = "fully clothed in modest clothes"
+
+
+def words(text: str, n: int) -> str:
+    return " ".join(str(text or "").split()[:n]).rstrip(",;.")
+
+
+def safety_words(data: dict) -> str:
+    """The clothing/age words for one character ('' for animals)."""
+    if data.get("voice_type") == "child":
+        return CHILD_SHORT
+    return "" if is_animal(data) else ADULT_SHORT
+
+
 def reference_prompt(style: str, data: dict, name: str) -> str:
-    look = data.get("look") or "an original character"
+    look = words(data.get("look") or "an original character", 22)
     child = data.get("voice_type") == "child"
-    who = f"{CHILD_LOOK}, {look}" if child else look
-    if not is_animal(data):  # live finding: an adult villain came out bare-chested with "modest" alone
-        who += ", fully clothed, shirt closed"
+    safe = safety_words(data)
+    who = f"{safe}, {look}" if safe else look  # safety first: never cut off by the 77-token limit
+    if child:
+        who += ", wholesome children's cartoon"
     return (
         f"{style.replace('_', ' ')} style character reference sheet of {name}, {who}, full body, front view, plain light "
         "background, consistent costume and colours, modest family-friendly design, no text"
