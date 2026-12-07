@@ -8,8 +8,8 @@
    labelled honestly), animated still (zoom/pan — not generative motion), narration + dialogue in each character's
    voice, captions. Cache key = hash of scene text, look, voice and settings: an unchanged scene is never re-rendered.
 3. Pause / resume (storage guard and heavy-AI lock already exist), single-scene regeneration, progress per scene.
-4. Tests with fakes; then a live 3-minute Khmer test on project `cd31354d45df415eb0db771b7d137508` (v2) — fix or
-   accept its 19 English lines first (Edit scene, or write them by hand).
+4. Tests with fakes; then a live 3-minute Khmer test on project `cd31354d45df415eb0db771b7d137508` (v2; all 37 lines
+   are now hand-written Khmer — ideally reviewed by a native speaker first).
 
 Still open from A10: VoxCPM voices per character (only when its service is reachable) and an uploaded voice clip per
 character. Child characters must stay age-appropriate in every generated image (rule in `characters.reference_prompt`;

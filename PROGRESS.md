@@ -490,6 +490,14 @@ Not verified / limitations:
   9.3 tok/s; 24 s reel in 23.0 s. Reports: MOVIE_GENERATION_TEST_REPORT.md, HARDWARE_BENCHMARK_REPORT.md.
 - Not verified: anything on NVIDIA (no GPU here), migration on real data, autostart at a real logon, voice pitch by ear.
 
+## Khmer screenplay lines fixed (2026-12-07)
+- Project cd31354d v2: all 37 narration/dialogue lines rewritten in Khmer by hand (Claude Code) through the scene
+  editor API; English originals kept; quality gate passes on all; notes say so honestly. Backup of the previous
+  version: `data/backups/movie-cd31354d-v2-before-khmer-rewrite.json`. Not reviewed by a native speaker yet.
+- Fixes: editing a scene no longer drops the English originals (`narration_en`, `line_en` kept or accepted); the
+  "N lines still in English" note is recounted after each edit.
+- Evidence: test_moviestudio 20 passed; full suite 490 passed (421 s); ruff clean; Docker rebuilt; page shows the Khmer lines.
+
 ## Next action
 M. Movie Studio A11: storyboard + scene render with cache (see NEXT_TASK.md). Before moving PCs: run
    `scripts\export-migration.ps1` on the real data with the owner present.

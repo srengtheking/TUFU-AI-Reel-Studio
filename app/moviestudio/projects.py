@@ -306,6 +306,7 @@ def edit_scene(
         "summary",
         "location",
         "narration",
+        "narration_en",
         "dialogue",
         "visual",
         "camera",
@@ -321,7 +322,13 @@ def edit_scene(
         ).fetchone()
         if not r:
             raise KeyError("scene not found")
-        d = json.loads(r["data"]) | {k: v for k, v in changes.items() if k in keys}
+        old = json.loads(r["data"])
+        if "dialogue" in changes:  # keep each line's English original (the editor only sends the Khmer text)
+            prev = old.get("dialogue") or []
+            for i, line in enumerate(changes["dialogue"]):
+                if not line.get("line_en") and i < len(prev) and prev[i].get("line_en") and prev[i].get("character") == line.get("character"):
+                    line["line_en"] = prev[i]["line_en"]
+        d = old | {k: v for k, v in changes.items() if k in keys}
         c.execute(
             "UPDATE movie_scenes SET data=?, edited=1, updated_at=? WHERE project_id=? AND version=? AND seq=?",
             (json.dumps(d, ensure_ascii=False), time.time(), pid, version, seq),

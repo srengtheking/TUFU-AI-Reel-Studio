@@ -19,7 +19,9 @@ Plan: 9 scenes in 3 chapters, about 20 s each.
 | Fix: quality gate rejects any character outside ASCII, Khmer and common punctuation; new "Check and re-translate" action | — | — |
 | Re-translate #1 (letters-only check) | 14 lines failed the stricter gate and were translated again; 20 of 37 lines Khmer, 17 English | 390 s |
 | Manual review | 2 lines still slipped (Telugu vowel signs `ౌ ా ం` are combining marks, Devanagari danda `।`); gate switched to a whitelist | — |
-| Re-translate #2 (whitelist gate) | 2 more lines rejected and retried; **final: 18 of 37 lines Khmer (all pass the gate), 19 kept in English** with a note | 355 s |
+| Re-translate #2 (whitelist gate) | 2 more lines rejected and retried; 18 of 37 lines Khmer (all pass the gate), 19 kept in English with a note | 355 s |
+| Manual review of the 18 accepted lines | most still wrong or unnatural: "this **is** your world" for "this is not your world", "វត្តអារក្ស" (demon temple) for "the temple", nonsense in 1·D0 and 4·D1, a stray English "Light" | — |
+| Khmer rewritten by hand (Claude Code, via the scene editor API) | **all 37 lines Khmer**, English original kept next to each, all pass the gate, all 9 scenes marked edited; a leftover v1 name ("Khima") in 7·D1 corrected to Srey; old version backed up in `data/backups/movie-cd31354d-v2-before-khmer-rewrite.json` | — |
 
 ## Findings
 
@@ -29,6 +31,8 @@ Plan: 9 scenes in 3 chapters, about 20 s each.
 - English story writing with qwen2.5:3b is coherent: 9 scenes, named characters (Srey, Lao, Thong), narration and
   dialogue in every scene after the "spoken text required" retry.
 - A failed translation no longer loses the story: chapters are checkpointed and a failed version can be continued.
+- Even Khmer that passes the gate can mean the wrong thing: the gate checks script and form, not meaning. For this
+  project every line was rewritten by hand; it has **not been reviewed by a native Khmer speaker** yet.
 - Even the accepted Khmer is a **draft**: some words are odd or invented. A Khmer speaker should review every line
   before voice-over (the English original is kept next to each translated line).
 - Scenes edited by hand are never re-translated.

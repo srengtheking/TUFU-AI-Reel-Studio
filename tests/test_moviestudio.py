@@ -380,3 +380,40 @@ def test_retranslate_refuses_english_and_unfinished(client, run_jobs, writer, se
     assert client.post(f"/api/movie-projects/{p['id']}/screenplays/1/retranslate").status_code == 409
     k = _project(client, lang="km")
     assert client.post(f"/api/movie-projects/{k['id']}/screenplays/1/retranslate").status_code == 404
+
+
+def test_editing_a_translated_scene_keeps_the_english_originals(client, run_jobs, writer, monkeypatch):
+    from app.providers import script
+
+    monkeypatch.setattr(script, "translate_lines", lambda s, lines, t: [f"{KM} {i}។" for i, _ in enumerate(lines)])
+    p = _project(client, lang="km")
+    client.post(f"/api/movie-projects/{p['id']}/screenplay")
+    run_jobs()
+    sc = client.get(f"/api/movie-projects/{p['id']}/screenplays/1").json()["scenes"][0]
+    d0 = sc["dialogue"][0]
+    # the page's editor sends only speaker + Khmer text: the English original must survive
+    r = client.put(f"/api/movie-projects/{p['id']}/screenplays/1/scenes/1",
+                   json={"dialogue": [{"character": d0["character"], "line": "ខ្ញុំកែប្រែ។"}], "narration": "និទានថ្មី។"}).json()
+    assert r["scene"]["dialogue"][0]["line_en"] == d0["line_en"] and r["scene"]["narration_en"] == sc["narration_en"]
+    # a line that was still English can be given its Khmer text and its English original together
+    r = client.put(f"/api/movie-projects/{p['id']}/screenplays/1/scenes/1",
+                   json={"narration": "និទាន។", "narration_en": "The jungle.",
+                         "dialogue": [{"character": "Sokha", "line": "សួស្តី។", "line_en": "Hello."}]}).json()
+    assert r["scene"]["narration_en"] == "The jungle." and r["scene"]["dialogue"][0]["line_en"] == "Hello."
+
+
+def test_manual_khmer_edit_updates_the_still_in_english_note(client, run_jobs, writer, monkeypatch):
+    from app.providers import script
+
+    monkeypatch.setattr(script, "translate_lines", lambda s, lines, t: ["ngược"] * len(lines))  # everything rejected
+    p = _project(client, lang="km")
+    client.post(f"/api/movie-projects/{p['id']}/screenplay")
+    run_jobs()
+    sp = client.get(f"/api/movie-projects/{p['id']}/screenplays/1").json()
+    assert any("still in English" in n for n in sp["notes"])
+    for sc in sp["scenes"]:
+        client.put(f"/api/movie-projects/{p['id']}/screenplays/1/scenes/{sc['seq']}",
+                   json={"narration": KM + "។", "narration_en": sc["narration"],
+                         "dialogue": [d | {"line": KM + "។", "line_en": d["line"]} for d in sc["dialogue"]]})
+    notes = client.get(f"/api/movie-projects/{p['id']}/screenplays/1").json()["notes"]
+    assert not any("still in English" in n for n in notes)

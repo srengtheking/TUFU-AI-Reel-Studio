@@ -170,6 +170,7 @@ class SceneEdit(BaseModel):
     summary: str | None = Field(default=None, max_length=400)
     location: str | None = Field(default=None, max_length=120)
     narration: str | None = Field(default=None, max_length=1500)
+    narration_en: str | None = Field(default=None, max_length=1500)  # English original of a translated narration
     dialogue: list[dict] | None = Field(default=None, max_length=12)
     visual: str | None = Field(default=None, max_length=500)
     camera: str | None = Field(default=None, max_length=80)
@@ -194,6 +195,7 @@ def edit_scene(
                 "line": str(d.get("line") or "")[:600],
                 "emotion": str(d.get("emotion") or "")[:40],
             }
+            | ({"line_en": str(d["line_en"])[:600]} if str(d.get("line_en") or "").strip() else {})
             for d in ch["dialogue"]
             if str(d.get("line") or "").strip()
         ]
@@ -216,9 +218,20 @@ def edit_scene(
         status=sp["status"],
         source=sp["source"],
         data=(sp.get("data") or {}) | {"continuity": issues},
-        notes=sp.get("notes") or [],
+        notes=_english_note(sp.get("notes") or [], sp.get("scenes") or [], p["lang"]),
     )
     return {"scene": scene, "continuity": issues}
+
+
+def _english_note(notes: list[str], scenes: list[dict], lang: str) -> list[str]:
+    """Keep the "still in English" note true after a manual edit (recounted, or dropped when none are left)."""
+    if lang == "en":
+        return notes
+    kept = [n for n in notes if "could not be translated" not in n]
+    left = screenplay._untranslated(scenes)
+    if left:
+        kept.append(f"{left} line(s) could not be translated and are still in English: edit them, or write a new version")
+    return kept
 
 
 CID = Path(pattern=r"^[0-9a-f]{32}$")
