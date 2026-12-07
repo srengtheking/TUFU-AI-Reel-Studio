@@ -88,6 +88,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .moviestudio.scenerender import run as run_scenes
 
         return run_scenes(ctx)
+    if kind == "movie_assemble":
+        from .moviestudio.assembly import run as run_assembly
+
+        return run_assembly(ctx)
     if kind == "movie":
         from .movie import run as run_movie
         from .schemas import MovieRequest

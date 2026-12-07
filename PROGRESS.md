@@ -515,8 +515,21 @@ Not verified / limitations:
 - Not verified: final 1080p render, voices by ear, owner review of the approved pictures, pause/resume via the
   agent pause button during a render (cancel + restart tested).
 
+## Phase — Movie Studio A12: finished movie with titles, music, ambience and subtitles (2026-12-07)
+- Added: `app/moviestudio/assembly.py` (job `movie_assemble`: title card + scenes + credits joined without re-encoding
+  the picture; music = built-in CC0 / user's library audio / none, side-chain ducking under speech; per-scene ambience
+  beds synthesised with FFmpeg; EBU R128 loudness normalisation to -16 LUFS / -1.5 dBTP, measured again; Khmer and
+  English SRT/VTT + mov_text tracks), migration v22 (`movie_storyboards.movie`), `POST …/storyboards/{v}/assemble`
+  (409 lists scenes not approved / not rendered / changed since render), `GET …/movie-files/{file}` (movie-* only),
+  `scenerender.scene_cues`/`spans` shared by burned-in captions and subtitle files, "Finish the movie" panel (en/km).
+- Evidence: tests/test_assembly.py 4 passed; live preview movie 288.9 s in ~60 s, -15.8 LUFS / -1.4 dBTP, 2 subtitle
+  tracks; final 1080p: scene render 216.6 s + assembly 67.6 s; title/credits/captions viewed; panel checked in the
+  in-app browser. Live fixes: ambience by location + whole words, 42-char English subtitle lines, short model name in
+  the credits. Details: MOVIE_GENERATION_TEST_REPORT.md.
+- Not verified: anything by ear (music level, ducking, ambience, voices); per-event SFX not built.
+
 ## Next action
-M. Movie Studio A12: movie audio mix (music, SFX, ducking), subtitles, titles/credits (see NEXT_TASK.md). Before moving PCs: run
+M. Movie Studio A13: movie QC + automatic scene repair (see NEXT_TASK.md). Before moving PCs: run
    `scripts\export-migration.ps1` on the real data with the owner present.
 H. Let the agent make one video: confirm QC/auto-repair live and the Quality report button on the phone; check that
    loudness normalisation brings narration near -14 LUFS (published reel measured -21.2).

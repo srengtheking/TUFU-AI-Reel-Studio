@@ -159,3 +159,16 @@ Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pin
 | Khmer captions | frame grabs viewed | shaped correctly (Noto Sans Khmer, libass) |
 | UI | in-app browser | Storyboard panel with rough cut and 9 clips; media 206, traversal 404 |
 | Not tested | — | final 1080p render, voices by ear, NVIDIA |
+
+## Movie Studio A12 — finished movie: titles, music, ambience, subtitles (Claude, 2026-12-07)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Full suite | `.venv\Scripts\python.exe -m pytest -q` | 500 passed, 1 failed (658 s): `test_assistant_chat_refuses_thai` depended on whether finished videos existed; fixed (policy check first), then `tests/test_languages.py` + `tests/test_assistant*.py` 68 passed |
+| New tests | `tests/test_assembly.py` | 4 passed (titles/credits/music/ambience/loudness/subtitle tracks, readiness checks, no-music variant, cards) |
+| Lint / frontend | `ruff check app tests` / `npm.cmd run build` | clean / ok |
+| Live preview movie | project cd31354d…, storyboard v4 | 288.9 s, 720×1280, picture copied, −15.8 LUFS / −1.4 dBTP, `khm` + `eng` subtitle tracks, ~60 s to assemble |
+| Live final movie | same, 1080p | scene render 216.6 s + assembly 67.6 s; 1080×1920, 57.0 MB, −15.8 LUFS |
+| Visual checks | frame grabs | title card, credits and captions: Khmer shaped correctly |
+| UI | in-app browser | Finish the movie panel, player with subtitle tracks, downloads (MP4/SRT/VTT) |
+| Not tested | — | listening (music level, ducking, ambience, voices); per-event SFX not built |

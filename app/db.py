@@ -773,6 +773,10 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_movie_storyboards ON movie_storyboards(project_id)
     """,
+    # v22: AI Movie Studio — finished movie per storyboard version (titles, music mix, subtitles), keyed by quality
+    """
+    ALTER TABLE movie_storyboards ADD COLUMN movie TEXT NOT NULL DEFAULT '{}';
+    """,
 ]
 
 

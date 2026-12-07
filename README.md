@@ -298,7 +298,9 @@ sane length) and failing lines stay in English with a note. A failed version can
 its own pitch/speed). Reference sheets use the local AI image service when it runs; otherwise they are labelled
 placeholder cards, never called AI images. **Storyboard and scenes**: one frame per scene (AI image when the local
 service runs), scenes rendered as animated stills with each character's voice and Khmer/English captions, cached per
-scene, joined into a rough cut — not AI video. Final assembly with music, trailers and series are not built yet —
+scene, joined into a rough cut — not AI video. **Finish the movie** adds a title card, credits, music (built-in CC0
+or your own licensed track, ducked under the voices), locally synthesised ambience, loudness normalisation and Khmer +
+English subtitle files. Movie QC, trailers and series are not built yet —
 see [AI_MOVIE_STUDIO_GUIDE.md](AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
 
 ## Hardware Manager, storage and moving to a new PC

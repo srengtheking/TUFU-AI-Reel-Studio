@@ -60,7 +60,8 @@ def spoken_parts(scene: dict, cast: dict[str, dict], lang: str) -> tuple[list[di
 
     parts = []
     if str(scene.get("narration") or "").strip():
-        parts.append({"who": "Narrator", "text": scene["narration"].strip(), **voice_of(narrator)})
+        parts.append({"who": "Narrator", "text": scene["narration"].strip(), "en": str(scene.get("narration_en") or "").strip(),
+                      **voice_of(narrator)})
     for d in scene.get("dialogue") or []:
         line = str(d.get("line") or "").strip()
         if not line:
@@ -69,7 +70,7 @@ def spoken_parts(scene: dict, cast: dict[str, dict], lang: str) -> tuple[list[di
         ch = cast.get(who.lower())
         if not ch:
             notes.append(f"Scene {scene['seq']}: speaker {who or '?'} is not in the cast; used the narrator's voice")
-        parts.append({"who": who or "?", "text": line, **voice_of(ch or narrator)})
+        parts.append({"who": who or "?", "text": line, "en": str(d.get("line_en") or "").strip(), **voice_of(ch or narrator)})
     return parts, notes
 
 
@@ -86,6 +87,40 @@ def _speech(settings: Settings, parts: list[dict], lang: str) -> list[tuple[Path
         path = tts.preview(settings, p["text"], lang, p["voice"], p["rate"], p["pitch"])  # cached per line
         out.append((path, float(media_info(path).duration or 0)))
     return out
+
+
+def spans(durations: list[float]) -> tuple[list[tuple[float, float]], float]:
+    """When each spoken part starts and ends inside its scene clip, and the clip length (speech scenes only)."""
+    out, t = [], LEAD
+    for d in durations:
+        out.append((round(t, 3), round(t + d, 3)))
+        t += d + GAP
+    return out, round(max(MIN_SCENE, t - GAP + TAIL), 3)
+
+
+def scene_cues(settings: Settings, scene: dict, cast: dict[str, dict], lang: str, width: int, font_size: int,
+               english: bool = False) -> list[cap.Cue]:
+    """Caption cues of one scene, relative to the scene start (same timing as the burned-in captions). With
+    ``english``, the English original of each line on the same timing (lines without one are skipped)."""
+    parts, _ = spoken_parts(scene, cast, lang)
+    speech = _speech(settings, parts, lang)  # cached per line: no new synthesis for rendered scenes
+    cues: list[cap.Cue] = []
+    for p, (a, b) in zip(parts, spans([d for _, d in speech])[0], strict=True):
+        text = p["en"] if english else p["text"]
+        if text:
+            if not english:
+                cues += cap.chunk_cues(text, a, b, cap.default_width(text, width, font_size))
+                continue
+            # English subtitle files: the usual ~42-character lines; a leftover word shorter than a second joins
+            # the cue before it (live finding: "floor." alone for 0.39 s)
+            part: list[cap.Cue] = []
+            for c in cap.chunk_cues(text, a, b, 42):
+                if part and c.end - c.start < 1.0:
+                    part[-1] = cap.Cue(part[-1].start, c.end, "\n".join(cap.wrap(f"{part[-1].text} {c.text}".replace("\n", " "), 42)))
+                else:
+                    part.append(c)
+            cues += part
+    return cues
 
 
 def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, dict], quality: str, aspect: str) -> dict:  # type: ignore[no-untyped-def]
@@ -109,11 +144,11 @@ def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, d
     speech = _speech(s, parts, lang)
     cues: list[cap.Cue] = []
     fs = round(min(W, H) * 0.055)
-    t = LEAD
-    for p, (_, dur) in zip(parts, speech, strict=True):
-        cues += cap.chunk_cues(p["text"], t, t + dur, cap.default_width(p["text"], W, fs))
-        t += dur + GAP
-    total = round(max(MIN_SCENE, t - GAP + TAIL) if parts else frame["silent_seconds"], 3)
+    windows, total = spans([d for _, d in speech])
+    for p, (a, b) in zip(parts, windows, strict=True):
+        cues += cap.chunk_cues(p["text"], a, b, cap.default_width(p["text"], W, fs))
+    if not parts:
+        total = round(frame["silent_seconds"], 3)
     audio = work / "audio.m4a"
     if speech:
         args: list[object] = []

@@ -110,6 +110,14 @@ def respond(settings: Settings, message: str, job_id: str | None = None, file: s
     lang = detect_lang(message)
     plat = detect_platform(message)
     video = None
+    # policy first: a Thai request is refused whether or not there are finished videos (the reply used to depend on
+    # the library — found when a new test changed which jobs existed)
+    if lang and languages.is_disabled(lang):  # policy: never generate, translate or dub Thai
+        out = _base(intent, None)
+        out["platform"], out["target_lang"] = plat, None
+        out["reply"] = ("Thai is not supported by TUFU AI Studio, so I cannot create, translate or dub content in Thai. "
+                        "Choose Khmer, English or another supported language.")
+        return _log(settings, message, out)
     needs_video = intent not in ("analytics", "best_time", "strategy", "help", "schedule", "promote", "publish", "delete")
     if needs_video:
         video = _pick_video(settings, job_id, file)
@@ -119,11 +127,6 @@ def respond(settings: Settings, message: str, job_id: str | None = None, file: s
             return _log(settings, message, out)
     out = _base(intent, video)
     out["platform"], out["target_lang"] = plat, lang
-    if lang and languages.is_disabled(lang):  # policy: never generate, translate or dub Thai
-        out["target_lang"] = None
-        out["reply"] = ("Thai is not supported by TUFU AI Studio, so I cannot create, translate or dub content in Thai. "
-                        "Choose Khmer, English or another supported language.")
-        return _log(settings, message, out)
     jid, f = (video or {}).get("job_id"), (video or {}).get("file")
     try:
         if intent in ("review", "ready"):

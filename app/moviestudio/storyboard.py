@@ -135,7 +135,7 @@ def build_frames(settings: Settings, project: dict, scenes: list[dict]) -> list[
 # ------------------------------------------------------------------ persistence
 def _row(r) -> dict:  # type: ignore[no-untyped-def]
     d = dict(r)
-    for k, default in (("settings", {}), ("frames", []), ("notes", []), ("rough_cut", {})):
+    for k, default in (("settings", {}), ("frames", []), ("notes", []), ("rough_cut", {}), ("movie", {})):
         d[k] = json.loads(d[k] or json.dumps(default))
     return d
 
@@ -183,7 +183,7 @@ def create(settings: Settings, pid: str, aspect: str = "9:16") -> dict:
 def save(settings: Settings, pid: str, version: int, **fields) -> None:  # type: ignore[no-untyped-def]
     sets, vals = [], []
     for k, v in fields.items():
-        if k not in ("status", "frames", "notes", "job_id", "rough_cut", "settings"):
+        if k not in ("status", "frames", "notes", "job_id", "rough_cut", "settings", "movie"):
             raise KeyError(k)
         sets.append(f"{k}=?")
         vals.append(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))

@@ -497,11 +497,56 @@ def render_scenes(b: RenderIn, pid: str = PID, version: int = Path(ge=1)) -> dic
                   f"Scenes ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")
 
 
-def _movie_file(base: FsPath, name: str, media: str) -> FileResponse:
+class AssembleIn(BaseModel):
+    quality: str = Field(default="preview", pattern=r"^(preview|final)$")
+    music: str = Field(default="auto", pattern=r"^(auto|none|[a-z0-9_]{2,40}|[0-9a-f]{32})$")  # built-in id or library audio asset
+    music_volume: float = Field(default=0.22, ge=0, le=1)
+    ducking: bool = True
+    ambience: bool = True
+    ambience_volume: float = Field(default=0.6, ge=0, le=1.5)
+    titles: bool = True
+    credits: bool = True
+
+
+@router.post("/api/movie-projects/{pid}/storyboards/{version}/assemble", status_code=202)
+def assemble_movie(b: AssembleIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
+    """Title card + scenes + credits, music and ambience under the voices (ducked), loudness-normalised, Khmer and
+    English subtitles. Every scene must be approved and rendered in this quality first."""
+    from . import music as builtin_music
+    from .moviestudio import assembly
+    from .repository import AssetRepo
+
+    p = _project(pid)
+    sb = _storyboard(pid, version)
+    s = get_settings()
+    if b.music not in ("auto", "none") and b.music not in builtin_music.TRACKS:
+        a = AssetRepo(s).get(b.music)
+        if not a or a["kind"] != "audio":
+            raise HTTPException(422, "Music: choose a built-in track or an audio file from your media library")
+    if problems := assembly.check_ready(s, p, sb, b.quality):
+        raise HTTPException(409, "; ".join(problems[:6]))
+    return _start(pid, version, "movie_assemble", b.model_dump(),
+                  f"Movie ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")
+
+
+MOVIE_TYPES = {".png": "image/png", ".mp4": "video/mp4", ".srt": "application/x-subrip; charset=utf-8",
+               ".vtt": "text/vtt; charset=utf-8"}
+
+
+def _movie_file(base: FsPath, name: str, media: str | None = None) -> FileResponse:
     path = base / FsPath(name).name
-    if not path.is_file() or path.suffix.lower() not in (".png", ".mp4"):
+    if not path.is_file() or path.suffix.lower() not in MOVIE_TYPES:
         raise HTTPException(404, "File not found")
-    return FileResponse(path, media_type=media)
+    return FileResponse(path, media_type=media or MOVIE_TYPES[path.suffix.lower()])
+
+
+@router.get("/api/movie-projects/{pid}/movie-files/{name}")
+def movie_file(pid: str = PID, name: str = SB_FILE) -> FileResponse:
+    """Finished movies and their subtitle files (only files named movie-*)."""
+    _project(pid)
+    if not FsPath(name).name.startswith("movie-"):
+        raise HTTPException(404, "File not found")
+    return _movie_file(scenerender.movie_dir(get_settings(), pid), name)
 
 
 @router.get("/api/movie-projects/{pid}/frames/{name}")

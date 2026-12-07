@@ -701,6 +701,13 @@ function StoryboardPanel({ pid }) {
           <p className="muted">
             {cut.label} · {Math.round(cut.duration)} s · {cut.size?.join("×")}
           </p>
+          <FinishMovie
+            pid={pid}
+            quality={quality}
+            movie={sb?.movie?.[quality]}
+            busy={!!job}
+            onStart={(json) => post(`storyboards/${v}/assemble`, json)}
+          />
         </div>
       )}
       {sb?.notes?.length > 0 && (
@@ -776,6 +783,120 @@ function StoryboardPanel({ pid }) {
         </div>
       )}
     </section>
+  );
+}
+
+function FinishMovie({ pid, quality, movie, busy, onStart }) {
+  const { t } = useI18n();
+  const [tracks, setTracks] = useState([]);
+  const [own, setOwn] = useState([]);
+  const [o, setO] = useState({
+    music: "auto",
+    music_volume: 0.22,
+    ducking: true,
+    ambience: true,
+    ambience_volume: 0.6,
+    titles: true,
+    credits: true,
+  });
+  useEffect(() => {
+    api("/api/music").then(setTracks).catch(() => setTracks([]));
+    api("/api/assets?kind=audio").then(setOwn).catch(() => setOwn([]));
+  }, []);
+  const set = (k) => (val) => setO((x) => ({ ...x, [k]: val }));
+  const base = `/api/movie-projects/${pid}/movie-files/`;
+  const musicOptions = [
+    { value: "auto", label: t("ms_music_auto") },
+    { value: "none", label: t("ms_music_none") },
+    ...tracks.map((m) => ({ value: m.id, label: `${m.name} (${m.license})` })),
+    ...own
+      .filter((a) => !String(a.origin || "").startsWith("builtin:"))
+      .map((a) => ({
+        value: a.id,
+        label: `${a.original_name} · ${fmtDate(a.created_at)} — ${a.license || t("ms_no_licence")}`,
+      })),
+  ];
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <h3>{t("ms_finish")}</h3>
+      <p className="muted">{t("ms_finish_note")}</p>
+      <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
+        <Field label={t("ms_music")}>
+          <Select value={o.music} onChange={set("music")} options={musicOptions} />
+        </Field>
+        <Field label={`${t("ms_music_volume")} ${Math.round(o.music_volume * 100)}%`}>
+          <input
+            type="range"
+            min="0"
+            max="0.6"
+            step="0.02"
+            value={o.music_volume}
+            disabled={o.music === "none"}
+            onChange={(e) => set("music_volume")(Number(e.target.value))}
+          />
+        </Field>
+        <Field label={`${t("ms_ambience_volume")} ${Math.round(o.ambience_volume * 100)}%`}>
+          <input
+            type="range"
+            min="0"
+            max="1.5"
+            step="0.05"
+            value={o.ambience_volume}
+            disabled={!o.ambience}
+            onChange={(e) => set("ambience_volume")(Number(e.target.value))}
+          />
+        </Field>
+      </div>
+      <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
+        <Toggle checked={o.ducking} onChange={set("ducking")} label={t("ms_ducking")} />
+        <Toggle checked={o.ambience} onChange={set("ambience")} label={t("ms_ambience")} />
+        <Toggle checked={o.titles} onChange={set("titles")} label={t("ms_titles")} />
+        <Toggle checked={o.credits} onChange={set("credits")} label={t("ms_credits")} />
+        <button className="btn primary" disabled={busy} onClick={() => onStart({ ...o, quality })}>
+          <FiFilm aria-hidden="true" /> {movie ? t("ms_finish_again") : t("ms_finish_make")}
+        </button>
+      </div>
+      {movie && (
+        <div style={{ marginTop: 12 }}>
+          <video
+            controls
+            preload="metadata"
+            src={`${base}${movie.file}?t=${movie.at}`}
+            style={{ maxWidth: "100%", maxHeight: 480 }}
+          >
+            {Object.entries(movie.subtitles || {}).map(([lang, f]) => (
+              <track
+                key={lang}
+                kind="subtitles"
+                srcLang={lang}
+                label={lang === "km" ? "ខ្មែរ" : "English"}
+                src={`${base}${f.replace(/\.srt$/, ".vtt")}`}
+              />
+            ))}
+          </video>
+          <p className="muted">
+            {movie.label} · {Math.round(movie.duration)} s · {movie.size?.join("×")}
+            {movie.lufs != null && ` · ${movie.lufs.toFixed(1)} LUFS`}
+            {movie.music && ` · ${t("ms_music")}: ${movie.music}`}
+          </p>
+          <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+            <a className="btn" href={`${base}${movie.file}`} download>
+              {t("ms_download_movie")}
+            </a>
+            {Object.entries(movie.subtitles || {}).map(([lang, f]) => (
+              <span key={lang} className="row" style={{ gap: 8 }}>
+                <a className="btn" href={`${base}${f}`} download>
+                  SRT ({lang})
+                </a>
+                <a className="btn" href={`${base}${f.replace(/\.srt$/, ".vtt")}`} download>
+                  VTT ({lang})
+                </a>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
