@@ -213,3 +213,24 @@ Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pin
 | Emotion/analysis on 8 TTS cases | voiceclean service | 2.2–4.4 s / 3.1–7.3 s per recording; overconfident labels on TTS audio (VOICE_EMOTION_STYLE_TEST_REPORT.md) |
 | UI | in-app browser, Voices → AI Voice Cleaner | Auto Clone panel, custom delivery fields, consent gating, Khmer labels; no console errors |
 | Not tested | — | live auto clone with the owner's recordings (tests 1–10 pending), emotion accuracy (English and Khmer), control-text effect on cloned voices, Cast saved-voice select in the browser, GPU |
+
+## AI Sound Director (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| New tests | `tests/test_sound_director.py` | 16 passed (voices mocked; real FFmpeg/ffprobe) |
+| Full suite | `.venv\Scripts\python.exe -m pytest -q` | 572 passed (1131 s) before the live fixes; after them and the tutorials: **574 passed (838 s)**; ruff clean; frontend build ok; studio/worker/telegram rebuilt, `/api/health` ok |
+| Frontend | `npm.cmd run build` | ok |
+| Images | `docker compose up -d --build studio worker telegram` (VoxCPM2 not rebuilt) | running; migration v27 applied; `/api/sound/models` reports procedural + no lip sync, GPU absent |
+| Live scene | `scripts/sound_acceptance.py` in the worker, Vannda clone + designed voice, Khmer | QC ok (1 repair); voices within 0.3 dB; voice/background +15…+18 dB; master −16.4 LUFS, −1.5 dBTP; 378 s CPU (CINEMATIC_AUDIO_TEST_REPORT.md) |
+| Live storyboard | job `sound_design`, 9 scenes, Edge voices | done in 93 s; 9/9 ok |
+| Not tested | — | listening by the owner; full-movie assembly with `sound=director` live; lip sync; Stable Audio Open / ACE-Step; GPU |
+
+## Khmer video tutorials (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Record | `node scripts/tutorials/recorder.mjs <ids>` against the live UI (Khmer) | 8/8 lessons recorded; real jobs: `auto` 2f9b010a (done), `reels` 9d833986 (done) |
+| Render | `render.py` in the studio container | 8 MP4s, 1920×1080 h264 yuv420p 30 fps + mono AAC; 32.2–82.8 s; km + en SRT each |
+| Visual check | frames from every lesson read by eye | Khmer shaping correct in subtitles and UI; Lesson 4 ends on the real clip |
+| Not checked | — | native-speaker review of the narration wording; playback on a phone |

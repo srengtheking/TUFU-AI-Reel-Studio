@@ -1,6 +1,6 @@
 # TUFU AI Reel Studio — Progress
 
-Last updated: 2026-12-08 (VoxCPM2 auto voice cloning, emotion and style). Resume from **Next action** at the bottom.
+Last updated: 2026-12-08 (AI Sound Director; Khmer video tutorials). Resume from **Next action** at the bottom.
 
 ## Environment (inspected 2026-12-04)
 - Windows 11 Pro, 16 logical CPUs, 15.5 GB RAM, **no NVIDIA GPU** (`nvidia-smi` absent). Free disk: C 249 GB, D 89 GB.
@@ -709,7 +709,46 @@ Not verified / limitations:
 - Open: live tests 1–10 in VOICE_EMOTION_STYLE_TEST_REPORT.md (owner's recordings), control-text effect on cloned
   voices, style thresholds on real fast/slow/whispered speech, GPU.
 
+## Phase — AI Sound Director: voice acting, effects, ambience, score, mixer, QC (2026-12-08)
+- Owner choices (2026-12-08): original local synthesis for music/SFX/ambience; Stable Audio Open + ACE-Step and lip
+  sync prepared only (no downloads, GPU tests deferred to the new PC); acceptance with Vannda + one designed voice;
+  do not rebuild the VoxCPM2 service.
+- `app/sound/`:
+  - `synth.py`: numpy only, 48 kHz; 21 effects, 13 stereo ambience beds, 11 music moods; seeded.
+  - `plan.py`: screenplay → dialogue/emotion/delivery/pan, ambience, music mood and timed events (English + Khmer
+    keywords); reactions only in pauses.
+  - `mixer.py`: 8 tracks, per-line levelling to −20 dB, sidechain ducking (music −10, ambience −6, effect tails −10,
+    foley −4), equal-power pan, look-ahead limiter −1.5 dBFS, EBU R128 measure.
+  - `qc.py`: 10 checks; ≤3 repairs, with the bed reduction sized from the measured shortfall.
+  - `director.py`: job `sound_design`; time-fitted new takes; ECAPA identity check.
+  - `models.py`: registry and refusing adapters for Stable Audio Open, ACE-Step, MuseTalk, LatentSync and Wav2Lip,
+    with licence notes.
+- Wiring and UI:
+  - Migration v27 `movie_sound`; `app/api_sound.py` (run, read, edit, regenerate, files, `/api/sound/models`).
+  - Assembly `sound=director` (scene mixes plus opening/ending themes).
+  - Movie Director status "sound" now real.
+  - Movie Studio audio timeline editor `components/SoundDirector.jsx` (en/km).
+  - Voice acting: per-line emotion from the line first (`line_emotion`), so pauses and delivery follow each line.
+- Live (CINEMATIC_AUDIO_TEST_REPORT.md), Khmer storm scene, Vannda clone + designed voice, real VoxCPM2:
+  - **QC ok** after 1 repair; emotions fear, fear, sadness, calm.
+  - Voices matched within 0.3 dB; voice over background +15…+18 dB.
+  - Master −16.4 LUFS / −1.5 dBTP.
+  - 378 s on CPU; worker 205 MB, VoxCPM2 3.6–3.8 GB.
+  - Run 1 exposed 4 defects (all fear, 10 dB voice mismatch, a gasp over a line, a wrong measurement), all fixed.
+- Whole storyboard ("Guardian", 9 scenes): job done in 93 s, all scenes ok.
+- Evidence:
+  - `tests/test_sound_director.py` 16 passed.
+  - Full suite 572 passed before the live fixes; re-run after them (TEST_REPORT.md).
+  - ruff clean; frontend build ok; studio/worker/telegram rebuilt (VoxCPM2 untouched).
+  - Commit fce9526 pushed to `feature/ai-movie-director-workflow`.
+- Open:
+  - Owner listening check of `data/sound-acceptance/20261208-083006/master-16lufs.wav`.
+  - Full-movie assembly with `sound=director` live.
+  - Lip sync and neural music on the GPU PC.
+
 ## Next action
+S. Owner: listen to the Sound Director acceptance master and stems; then Finish the movie with Sound → AI Sound
+   Director scene mixes and judge the result.
 V. Owner: record your own voice (Khmer + English, plus music/two-speaker/acted-emotion clips) and run the live auto
    clone tests 1–10 in VOICE_EMOTION_STYLE_TEST_REPORT.md (see NEXT_TASK.md).
 T. Owner: approve or reject the 3 pieces on Telegram, then check the panel shows the decision. Next build: A15 per
@@ -1337,7 +1376,20 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Not verified: Title edit live, 22:00 report, live restart with an open request.
   Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
 
+## Phase — Khmer video tutorials: real screen recordings (2026-12-08)
+- `scripts/tutorials/recorder.mjs` (headless Chrome over CDP, no npm packages), `tutorials.json` (8 lessons, Khmer
+  narration + English subtitle text), and `render.py` (runs in the studio container: burned Khmer ASS subtitles,
+  km/en SRT, H.264/AAC 1080p). Guide and results: KHMER_VIDEO_TUTORIALS.md.
+- Recorded and rendered all 8 lessons from the live Khmer UI (`data/tutorials/*.mp4`, 32–83 s each). Lesson 2 ran a
+  real one-click job (2f9b010a); Lesson 4 a real long-video reels job (9d833986) on Lesson 1's own MP4.
+- Recorder fixes along the way: full page load for the language, monotonic clock, re-measure after smooth scroll,
+  option-based select targeting, 15 s element waits, waiting for the uploaded video before continuing.
+- Limits: the Edge TTS narration is online and unofficial (it hit transient SSL errors; retries fixed them), the
+  wording still needs a native review, and GPU-only features are not demonstrated.
+
 ## Next action
+K. Owner: watch the 8 Khmer tutorials in `data/tutorials/` (KHMER_VIDEO_TUTORIALS.md) and correct the narration
+   wording in `scripts/tutorials/tutorials.json`; re-record with `node scripts/tutorials/recorder.mjs <ids>`.
 F. Telegram: live-test Title edit on a new card (old button refused), the 22:00 report and a restart with an open
    request.
 G. Approval card: warn when a video has no audio stream (job 096f722c was made with voice "none" and no music, so

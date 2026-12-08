@@ -1,0 +1,772 @@
+{
+ "note": "Khmer screen-recorded tutorials of the real TUFU UI. 'say' = Khmer narration (and burned subtitle), 'en' = English subtitle track. Actions run while the narration plays.",
+ "tutorials": [
+  {
+   "id": "01-overview",
+   "title_km": "មេរៀនទី ១៖ ស្គាល់ TUFU AI Reel Studio",
+   "title_en": "Lesson 1: Getting to know TUFU AI Reel Studio",
+   "start": "#/dashboard",
+   "steps": [
+    {
+     "say": "សួស្តី! សូមស្វាគមន៍មកកាន់ TUFU AI Reel Studio។ នេះជាស្ទូឌីយោបង្កើតវីដេអូដោយ AI ដែលដំណើរការនៅលើកុំព្យូទ័ររបស់អ្នកផ្ទាល់។",
+     "en": "Hello! Welcome to TUFU AI Reel Studio, an AI video studio that runs on your own computer.",
+     "actions": [
+      {
+       "point": {
+        "css": "main h1"
+       }
+      }
+     ]
+    },
+    {
+     "say": "នៅខាងឆ្វេង គឺជាម៉ឺនុយឧបករណ៍ទាំងអស់៖ បង្កើតវីដេអូ សំឡេង ខ្សែភាពយន្ត AI ការផ្សាយ និងការកំណត់ប្រព័ន្ធ។",
+     "en": "On the left is the menu of every tool: video creation, voices, AI movies, publishing and system settings.",
+     "actions": [
+      {
+       "point": {
+        "css": "aside nav a",
+        "nth": 3
+       }
+      },
+      {
+       "point": {
+        "css": "aside nav a",
+        "nth": 12
+       }
+      }
+     ]
+    },
+    {
+     "say": "នៅលើផ្ទាំងគ្រប់គ្រង អ្នកអាចចាប់ផ្តើមបានយ៉ាងលឿន ដោយជ្រើសរើសរបៀបបង្កើតវីដេអូមួយ ក្នុងចំណោមរបៀបទាំងបួននេះ។",
+     "en": "On the dashboard you can start quickly by choosing one of these four ways to make a video.",
+     "actions": [
+      {
+       "point": {
+        "css": "main a[href='#/create/auto']"
+       }
+      },
+      {
+       "point": {
+        "css": "main a[href='#/create/long']"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ប៊ូតុងនេះ ប្តូរភាសានៃកម្មវិធី រវាងភាសាខ្មែរ និងភាសាអង់គ្លេស។",
+     "en": "This button switches the app between Khmer and English.",
+     "actions": [
+      {
+       "point": {
+        "css": ".lang-toggle"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ទំព័រផ្នែករឹង បង្ហាញ CPU អង្គចងចាំ និងកាតក្រាហ្វិក ហើយជ្រើសរើសការកំណត់សមស្របដោយស្វ័យប្រវត្តិ។ កុំព្យូទ័រនេះមិនមាន NVIDIA GPU ទេ ដូច្នេះស្ទូឌីយោប្រើ CPU។",
+     "en": "The Hardware page shows the CPU, memory and graphics card and picks suitable settings. This PC has no NVIDIA GPU, so the studio uses the CPU.",
+     "actions": [
+      {
+       "goto": "#/hardware",
+       "wait": 2500
+      },
+      {
+       "until": {
+        "css": "main h1"
+       },
+       "timeout": 90
+      },
+      {
+       "scroll": 350
+      }
+     ]
+    },
+    {
+     "say": "ទំព័រប្រព័ន្ធ បង្ហាញស្ថានភាពសេវាកម្ម ការងារដែលកំពុងដំណើរការ និងទំហំផ្ទុក។",
+     "en": "The System page shows service status, running jobs and storage.",
+     "actions": [
+      {
+       "goto": "#/system",
+       "wait": 2500
+      },
+      {
+       "scroll": 300
+      }
+     ]
+    },
+    {
+     "say": "នៅក្នុងមេរៀនបន្ទាប់ យើងនឹងបង្កើតវីដេអូខ្លីដំបូងរបស់យើង ដោយចុចតែម្តង។",
+     "en": "In the next lesson we will make our first short video with one click.",
+     "actions": [
+      {
+       "goto": "#/dashboard",
+       "wait": 1500
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02-one-click-reel",
+   "title_km": "មេរៀនទី ២៖ បង្កើតវីដេអូខ្លីដោយចុចម្តង",
+   "title_en": "Lesson 2: A short video with one click",
+   "start": "#/create/auto",
+   "steps": [
+    {
+     "say": "ឧបករណ៍ បង្កើតវីដេអូដោយចុចម្តង បង្កើតវីដេអូ MP4 ពេញលេញពីប្រធានបទមួយ៖ ស្គ្រីប រូបភាព សំឡេង អក្សររត់ និងតន្ត្រី។",
+     "en": "The one-click tool makes a complete MP4 from a topic: script, visuals, voice, captions and music.",
+     "actions": [
+      {
+       "point": {
+        "css": "main h1"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ដំបូង សរសេរប្រធានបទ។ ឧទាហរណ៍ គន្លឹះបីយ៉ាង ដើម្បីគេងលក់ស្រួល។",
+     "en": "First, write a topic, for example three tips for better sleep.",
+     "actions": [
+      {
+       "type": {
+        "label": "ប្រធានបទ"
+       },
+       "text": "គន្លឹះបីយ៉ាង ដើម្បីគេងលក់ស្រួល"
+      }
+     ]
+    },
+    {
+     "say": "ជ្រើសរើសភាសាខ្មែរ និងរយៈពេលសាមសិបវិនាទី។",
+     "en": "Choose Khmer and a length of thirty seconds.",
+     "actions": [
+      {
+       "select": {
+        "has_option": "km"
+       },
+       "value": "km"
+      },
+      {
+       "select": {
+        "has_option": "90"
+       },
+       "value": "30"
+      }
+     ]
+    },
+    {
+     "say": "ក្នុងមេរៀននេះ ខ្ញុំជ្រើសរើសស្គ្រីបគំរូក្រៅបណ្តាញ និងរូបភាពគំរូដែលបានរចនា ដូច្នេះមិនត្រូវការម៉ូដែល AI ធំៗ ឬគណនីណាមួយទេ។",
+     "en": "In this lesson I pick the offline template script and designed visuals, so no large AI model or account is needed.",
+     "actions": [
+      {
+       "select": {
+        "has_option": "ollama"
+       },
+       "value": "template"
+      },
+      {
+       "select": {
+        "has_option": "openverse"
+       },
+       "value": "template"
+      }
+     ]
+    },
+    {
+     "say": "សំឡេងនិទាន ប្រើសំឡេងខ្មែរ Edge TTS។ ឥឡូវ ចុចប៊ូតុង បង្កើតវីដេអូ។",
+     "en": "The narration uses the Khmer Edge TTS voice. Now press Generate.",
+     "actions": [
+      {
+       "point": {
+        "text": "បង្កើតវីដេអូ",
+        "tag": "button"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ស្ទូឌីយោ កំពុងសរសេរស្គ្រីប បង្កើតរូបភាព ថតសំឡេង និងដាក់អក្សររត់។ យើងពន្លឿនការរង់ចាំនេះ។",
+     "en": "The studio is writing the script, making visuals, recording the voice and adding captions. We speed up this wait.",
+     "actions": [
+      {
+       "click": {
+        "text": "បង្កើតវីដេអូ",
+        "tag": "button"
+       },
+       "wait": 1500
+      },
+      {
+       "until_job": {},
+       "timeout": 900
+      }
+     ]
+    },
+    {
+     "say": "វីដេអូរួចរាល់ហើយ! អ្នកអាចមើល ទាញយក ឬបញ្ជូនទៅកាន់ការផ្សាយ ដើម្បីឲ្យអ្នកអនុម័តមុនពេលផ្សាយ។",
+     "en": "The video is ready! You can watch it, download it, or send it to publishing for your approval first.",
+     "actions": [
+      {
+       "point": {
+        "css": "main video"
+       }
+      },
+      {
+       "eval": "(() => { const v = document.querySelector('main video'); v.muted = true; v.scrollIntoView({block: 'center'}); v.play(); return true; })()"
+      }
+     ],
+     "pause": 4
+    }
+   ]
+  },
+  {
+   "id": "03-voices",
+   "title_km": "មេរៀនទី ៣៖ សំឡេង និងការក្លូនសំឡេងដោយមានការអនុញ្ញាត",
+   "title_en": "Lesson 3: Voices and consent-based voice cloning",
+   "start": "#/voices",
+   "steps": [
+    {
+     "say": "ទំព័រសំឡេង ប្រមូលផ្តុំឧបករណ៍សំឡេងទាំងអស់៖ កម្មវិធីសម្អាតសំឡេង AI សំឡេង Piper ក្រៅបណ្តាញ សំឡេង VoxCPM2 និងបណ្ណាល័យសំឡេងរបស់អ្នក។",
+     "en": "The Voices page gathers every voice tool: the AI Voice Cleaner, offline Piper voices, VoxCPM2 and your voice library.",
+     "actions": [
+      {
+       "point": {
+        "css": "main h1"
+       }
+      }
+     ]
+    },
+    {
+     "say": "កម្មវិធីសម្អាតសំឡេង AI ដកតន្ត្រី និងសំឡេងរំខានចេញពីការថតរបស់អ្នក មុនពេលក្លូនសំឡេង។ ដូច្នេះ សំឡេងយោងមានតែសំឡេងនិយាយស្អាតៗប៉ុណ្ណោះ។",
+     "en": "The AI Voice Cleaner removes music and noise from your recording before cloning, so the reference holds clean speech only.",
+     "actions": [
+      {
+       "point": {
+        "text": "កម្មវិធីសម្អាតសំឡេង AI",
+        "tag": "h2"
+       }
+      }
+     ]
+    },
+    {
+     "say": "VoxCPM2 ជាម៉ូដែលសំឡេង AI ដែលដំណើរការក្នុងកុំព្យូទ័រផ្ទាល់។ នៅលើ CPU វាយឺតបន្តិច ប៉ុន្តែមិនត្រូវការអ៊ីនធឺណិតទេ។",
+     "en": "VoxCPM2 is a local AI voice model. It is slower on a CPU but needs no internet.",
+     "actions": [
+      {
+       "point": {
+        "text": "VoxCPM2",
+        "tag": "h2"
+       }
+      }
+     ]
+    },
+    {
+     "say": "នៅក្នុងបណ្ណាល័យ មានសំឡេងពីរ៖ វណ្ណដា ជាសំឡេងរបស់ម្ចាស់ផ្ទាល់ ដែលបានក្លូនជាមួយសេចក្តីយល់ព្រមដែលបានកត់ត្រា និងស្រីពៅ ជាសំឡេងថ្មីដែលរចនាដោយ AI ពីការពិពណ៌នា ដោយគ្មានការថតរបស់នរណាម្នាក់។",
+     "en": "The library has two voices: Vannda, the owner's own voice cloned with a recorded consent statement, and Sreypov, a new voice designed by AI from a description, with nobody's recording.",
+     "actions": [
+      {
+       "point": {
+        "text": "សំឡេងដែលបានរក្សាទុក",
+        "tag": "h2"
+       }
+      },
+      {
+       "scroll": 250
+      }
+     ]
+    },
+    {
+     "say": "ដើម្បីបង្កើតសំឡេងថ្មី សូមសរសេរការពិពណ៌នាសំឡេង ជាភាសាអង់គ្លេស ព្រោះវាដំណើរការល្អបំផុត។ ការក្លូនសំឡេងមនុស្ស ត្រូវការសេចក្តីយល់ព្រមពីម្ចាស់សំឡេងជានិច្ច។",
+     "en": "To make a new voice, describe it in English, which works best. Cloning a person's voice always needs that person's consent.",
+     "actions": [
+      {
+       "point": {
+        "text": "សំឡេងថ្មី",
+        "tag": "h2"
+       }
+      },
+      {
+       "until": {
+        "label": "ការពិពណ៌នាសំឡេង"
+       },
+       "timeout": 20,
+       "compress": false
+      },
+      {
+       "type": {
+        "label": "ការពិពណ៌នាសំឡេង"
+       },
+       "text": "deep calm male narrator, clear and warm"
+      }
+     ]
+    },
+    {
+     "say": "ខ្ញុំមិនរក្សាទុកសំឡេងសាកល្បងនេះទេ។ មេរៀនបន្ទាប់ យើងនឹងកាត់វីដេអូវែង ឲ្យទៅជាវីដេអូខ្លី។",
+     "en": "I won't save this test voice. Next, we turn a long video into short clips.",
+     "actions": [
+      {
+       "eval": "location.reload(); true",
+       "wait": 2500
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "04-long-video",
+   "title_km": "មេរៀនទី ៤៖ កាត់វីដេអូវែងទៅជាវីដេអូខ្លី",
+   "title_en": "Lesson 4: Long video to short clips",
+   "start": "#/create/long",
+   "steps": [
+    {
+     "say": "ឧបករណ៍នេះ ស្វែងរកផ្នែកល្អៗក្នុងវីដេអូវែង ហើយកាត់ជាវីដេអូខ្លីបញ្ឈរ សម្រាប់ Reels Shorts និង TikTok។",
+     "en": "This tool finds the best moments of a long video and cuts vertical short clips for Reels, Shorts and TikTok.",
+     "actions": [
+      {
+       "point": {
+        "css": "main h1"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ចុច ផ្ទុកវីដេអូឡើង ហើយជ្រើសរើសវីដេអូរបស់អ្នក។ នៅទីនេះ ខ្ញុំប្រើវីដេអូមេរៀនទីមួយ ដែលយើងទើបតែបង្កើត ដូច្នេះវាជាវីដេអូរបស់យើងផ្ទាល់។",
+     "en": "Press Upload video and choose your video. Here I use lesson one, which we just made, so the video is our own.",
+     "actions": [
+      {
+       "click": {
+        "text": "ផ្ទុកវីដេអូឡើង",
+        "tag": "button"
+       }
+      },
+      {
+       "select": {
+        "has_option": "user-owned"
+       },
+       "value": "user-owned"
+      },
+      {
+       "upload": "main input[type=file]",
+       "file": "data/tutorials/01-overview.mp4",
+       "wait": 1000
+      },
+      {
+       "until": {
+        "css": "main video.source-player"
+       },
+       "timeout": 120,
+       "compress": false
+      }
+     ]
+    },
+    {
+     "say": "សូមបញ្ជាក់អាជ្ញាប័ណ្ណ៖ ខ្ញុំជាម្ចាស់វីដេអូនេះ។ បន្ទាប់មក ជ្រើសរើសចំនួនឃ្លីប ប្រវែង ភាសាខ្មែរ និងសមាមាត្របញ្ឈរ ៩ លើ ១៦។",
+     "en": "Confirm the licence: I own this video. Then choose the number of clips, their length, Khmer, and the 9:16 vertical format.",
+     "actions": [
+      {
+       "point": {
+        "has_option": "user-owned"
+       }
+      },
+      {
+       "point": {
+        "has_option": "15-30"
+       }
+      },
+      {
+       "point": {
+        "has_option": "auto"
+       }
+      },
+      {
+       "point": {
+        "has_option": "9:16"
+       }
+      },
+      {
+       "eval": "(() => { const b = [...document.querySelectorAll('main button')].find(x => x.innerText.includes('បង្កើតវីដេអូខ្លី')); return b ? 'disabled=' + b.disabled : 'no button'; })()"
+      }
+     ]
+    },
+    {
+     "say": "ចុច បង្កើតវីដេអូខ្លី។ ស្ទូឌីយោនឹងស្តាប់សំឡេង ស្វែងរកផ្នែកសំខាន់ កាត់ និងដាក់អក្សររត់ខ្មែរ។ យើងពន្លឿនការរង់ចាំនេះ។",
+     "en": "Press Make shorts. The studio listens to the audio, finds the key moments, cuts them and adds Khmer captions. We speed up the wait.",
+     "actions": [
+      {
+       "click": {
+        "text": "បង្កើតវីដេអូខ្លី",
+        "tag": "button"
+       },
+       "wait": 2000
+      },
+      {
+       "until_job": {},
+       "timeout": 1200
+      }
+     ]
+    },
+    {
+     "say": "វីដេអូខ្លីរួចរាល់ហើយ។ ពិនិត្យឃ្លីបនីមួយៗ ហើយទាញយក ឬបញ្ជូនទៅការផ្សាយ។",
+     "en": "The shorts are ready. Check each clip, then download it or send it to publishing.",
+     "actions": [
+      {
+       "point": {
+        "css": "main video",
+        "nth": -1
+       }
+      },
+      {
+       "eval": "(() => { const vs = document.querySelectorAll('main video'); const v = vs[vs.length - 1]; v.muted = true; v.scrollIntoView({block: 'center'}); v.play(); return true; })()"
+      }
+     ],
+     "pause": 4
+    }
+   ]
+  },
+  {
+   "id": "05-ai-movie-sound",
+   "title_km": "មេរៀនទី ៥៖ ខ្សែភាពយន្ត AI និងអ្នកដឹកនាំសំឡេង AI",
+   "title_en": "Lesson 5: AI movie studio and the AI Sound Director",
+   "start": "#/movies/cd31354d45df415eb0db771b7d137508",
+   "steps": [
+    {
+     "say": "ស្ទូឌីយោខ្សែភាពយន្ត AI ផ្លាស់ប្តូរគំនិតរឿង ឲ្យទៅជាស្គ្រីប តួអង្គ ស្តូរីបត ឈុត និងខ្សែភាពយន្តពេញលេញ។ នេះជារឿង អ្នកការពារប្រាសាទដែលត្រូវបានបំភ្លេច។",
+     "en": "The AI movie studio turns a story idea into a screenplay, characters, a storyboard, scenes and a finished movie. This is The Guardian of the Forgotten Temple.",
+     "actions": [
+      {
+       "until": {
+        "css": "main h1"
+       },
+       "timeout": 60
+      },
+      {
+       "point": {
+        "css": "main h1"
+       }
+      }
+     ]
+    },
+    {
+     "say": "តួអង្គនីមួយៗ មានសំឡេងរៀងៗខ្លួន ហើយរក្សាសំឡេងដដែលគ្រប់ឈុត។",
+     "en": "Each character has its own voice and keeps it in every scene.",
+     "actions": [
+      {
+       "point": {
+        "text": "តួអង្គ និងសំឡេង",
+        "tag": "h2"
+       }
+      },
+      {
+       "scroll": 300
+      }
+     ]
+    },
+    {
+     "say": "ស្តូរីបត បង្ហាញឈុតទាំងអស់ដែលបានបង្កើតរួច។ ឥឡូវ មកមើលអ្នកដឹកនាំសំឡេង AI។",
+     "en": "The storyboard shows every rendered scene. Now let's look at the AI Sound Director.",
+     "actions": [
+      {
+       "point": {
+        "text": "ស្តូរីបត និងឈុត",
+        "tag": "h2"
+       }
+      },
+      {
+       "point": {
+        "text": "អ្នកដឹកនាំសំឡេង AI",
+        "tag": "h3"
+       }
+      }
+     ]
+    },
+    {
+     "say": "អ្នកដឹកនាំសំឡេង AI បង្កើតសំឡេងសម្រាប់ឈុតនីមួយៗ៖ ការសម្តែងសំឡេង បែបផែនសំឡេង ដូចជាជំហានជើង ភ្លៀង ខ្យល់ និងផ្គរ សំឡេងបរិយាកាស និងតន្ត្រីដើម។ សំឡេងទាំងអស់ត្រូវបានបង្កើតនៅលើកុំព្យូទ័រនេះ។",
+     "en": "The AI Sound Director makes each scene's sound: voice acting, effects such as footsteps, rain, wind and thunder, ambience and an original score. Every sound is made on this computer.",
+     "actions": [
+      {
+       "point": {
+        "css": "main table"
+       }
+      }
+     ]
+    },
+    {
+     "say": "តារាងនេះ បង្ហាញលទ្ធផលពិនិត្យគុណភាព ប្រភេទតន្ត្រី សំឡេងបរិយាកាស និងចំនួនបែបផែន។ ចុច កែបន្ទាត់ពេលវេលា ដើម្បីបើកឈុតមួយ។",
+     "en": "This table shows the quality check, music mood, ambience and number of effects. Press Edit timeline to open a scene.",
+     "actions": [
+      {
+       "click": {
+        "text": "កែបន្ទាត់ពេលវេលា",
+        "tag": "button"
+       },
+       "wait": 2000
+      }
+     ]
+    },
+    {
+     "say": "បទនីមួយៗ មានរលកសំឡេង កម្រិតសំឡេង បិទសំឡេង និងស្តាប់តែមួយ៖ សន្ទនា អ្នកនិទាន តន្ត្រី បរិយាកាស បែបផែន និងជំហានជើង។ តន្ត្រីត្រូវបានបន្ថយដោយស្វ័យប្រវត្តិ ពេលតួអង្គនិយាយ។",
+     "en": "Every track has a waveform, volume, mute and solo: dialogue, narration, music, ambience, effects and foley. Music is lowered automatically while someone speaks.",
+     "actions": [
+      {
+       "point": {
+        "text": "រលកសំឡេង",
+        "tag": "th"
+       }
+      },
+      {
+       "scroll": 250
+      },
+      {
+       "point": {
+        "css": "main input[type=range]",
+        "nth": 2
+       }
+      }
+     ]
+    },
+    {
+     "say": "ខាងក្រោម គឺជាការសន្ទនាជាមួយអារម្មណ៍ និងល្បឿននៃបន្ទាត់នីមួយៗ និងបញ្ជីបែបផែនសំឡេង។ អ្នកអាចប្តូរប្រភេទ ផ្លាស់ទីពេលវេលា ឬស្នើបែបថ្មី។",
+     "en": "Below are the dialogue lines with their emotion and speed, and the list of effects. You can replace an effect, move it, or ask for a new variation.",
+     "actions": [
+      {
+       "scroll": 450
+      },
+      {
+       "point": {
+        "text": "បែបផែនសំឡេង",
+        "tag": "h4"
+       }
+      },
+      {
+       "scroll": 350
+      }
+     ]
+    },
+    {
+     "say": "ចុងក្រោយ នៅក្នុង បញ្ចប់ខ្សែភាពយន្ត ជ្រើសរើស សំឡេងលាយពីអ្នកដឹកនាំសំឡេង AI ដើម្បីប្រើសំឡេងដែលបានពិនិត្យរួច។ ការធ្វើឲ្យមាត់ស៊ីគ្នា មិនទាន់មាននៅលើកុំព្យូទ័រនេះទេ ព្រោះត្រូវការ NVIDIA GPU។",
+     "en": "Finally, under Finish the movie, choose the AI Sound Director scene mixes. Lip sync is not available on this computer yet; it needs an NVIDIA GPU.",
+     "actions": [
+      {
+       "select": {
+        "label": "សំឡេង",
+        "near": "បញ្ចប់ខ្សែភាពយន្ត"
+       },
+       "value": "director"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "06-publish-approval",
+   "title_km": "មេរៀនទី ៦៖ ការផ្សាយ និងការអនុម័តតាម Telegram",
+   "title_en": "Lesson 6: Publishing and Telegram approval",
+   "start": "#/publisher",
+   "steps": [
+    {
+     "say": "ការផ្សាយស្វ័យប្រវត្តិ រៀបចំវីដេអូដែលរួចរាល់ ក្នុងជួរផ្សាយ។ គ្មានអ្វីត្រូវបានផ្សាយ ដោយគ្មានការអនុម័តពីអ្នកទេ។",
+     "en": "Auto Publisher puts finished videos in a queue. Nothing is published without your approval.",
+     "actions": [
+      {
+       "point": {
+        "css": "main h1"
+       }
+      },
+      {
+       "point": {
+        "text": "ជួរផ្សាយ",
+        "tag": "h2"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ប្រតិទិនមាតិកា បង្ហាញកាលវិភាគផ្សាយ តាមថ្ងៃ សប្តាហ៍ ឬខែ។",
+     "en": "The content calendar shows the schedule by day, week or month.",
+     "actions": [
+      {
+       "goto": "#/calendar",
+       "wait": 2500
+      },
+      {
+       "click": {
+        "text": "សប្តាហ៍",
+        "tag": "button"
+       }
+      }
+     ]
+    },
+    {
+     "say": "បូត Telegram ផ្ញើវីដេអូមកអ្នក ដើម្បីអនុម័ត ឬបដិសេធពីទូរស័ព្ទ ហើយផ្ញើរបាយការណ៍ប្រចាំថ្ងៃ។ Token បូតត្រូវបានលាក់ ហើយមិនដែលបង្ហាញទេ។",
+     "en": "The Telegram bot sends you each video to approve or reject from your phone, plus daily reports. The bot token stays hidden.",
+     "actions": [
+      {
+       "goto": "#/telegram",
+       "wait": 2500
+      },
+      {
+       "point": {
+        "text": "អ្នកណាអាចអនុម័តការផ្សាយ",
+        "tag": "h2"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ខាងក្រោមនេះ គឺជាបញ្ជីការអនុម័តការផ្សាយ។ មានតែអ្នកដែលបានភ្ជាប់ប៉ុណ្ណោះ ទើបអាចអនុម័តបាន។",
+     "en": "Below is the list of publishing approvals. Only linked users can approve.",
+     "actions": [
+      {
+       "point": {
+        "text": "ការអនុម័តការផ្សាយ",
+        "tag": "h2"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "07-ai-generators",
+   "title_km": "មេរៀនទី ៧៖ បង្កើតរូបភាព និងវីដេអូដោយ AI",
+   "title_en": "Lesson 7: AI image and video generators",
+   "start": "#/aiimage",
+   "steps": [
+    {
+     "say": "ឧបករណ៍បង្កើតរូបភាព AI បង្កើតរូបភាពពីការពិពណ៌នា។ ជ្រើសរើសសមាមាត្រ និងអ្នកផ្តល់សេវា។",
+     "en": "The AI image generator makes a picture from a description. Choose the aspect ratio and the provider.",
+     "actions": [
+      {
+       "point": {
+        "css": "main h1"
+       }
+      },
+      {
+       "type": {
+        "label": "ការពិពណ៌នា"
+       },
+       "text": "ប្រាសាទអង្គរវត្ត ពេលព្រលឹម អ័ព្ទស្រាលៗ"
+      },
+      {
+       "point": {
+        "label": "អ្នកផ្តល់"
+       }
+      }
+     ]
+    },
+    {
+     "say": "នៅលើកុំព្យូទ័រនេះ ដែលគ្មាន GPU ការបង្កើតរូបភាពក្នុងម៉ាស៊ីនយឺតណាស់ ដូច្នេះយើងមិនចុចបង្កើតក្នុងមេរៀននេះទេ។",
+     "en": "On this computer without a GPU, local image generation is very slow, so we don't press Generate in this lesson.",
+     "actions": [
+      {
+       "point": {
+        "text": "បង្កើត",
+        "tag": "button"
+       }
+      }
+     ]
+    },
+    {
+     "say": "អត្ថបទទៅវីដេអូ បង្កើតឃ្លីបវីដេអូ AI ពិតៗ ដោយប្រើអ្នកផ្តល់ឥតគិតថ្លៃ ឬ GPU របស់អ្នក។ អ្នកអាចកំណត់រចនាប័ទ្ម កាមេរ៉ា និងចលនា។",
+     "en": "Text to Video makes real AI video clips with free providers or your own GPU. You can set the style, camera and motion.",
+     "actions": [
+      {
+       "goto": "#/t2v",
+       "wait": 2500
+      },
+      {
+       "point": {
+        "label": "រចនាប័ទ្ម"
+       }
+      },
+      {
+       "point": {
+        "label": "កាមេរ៉ា"
+       }
+      }
+     ]
+    },
+    {
+     "say": "បញ្ជីខាងក្រោម បង្ហាញការបង្កើតវីដេអូ AI ថ្មីៗ ជាមួយប្រភពពិតនៃឃ្លីបនីមួយៗ។",
+     "en": "The list below shows recent AI video generations with the real source of each clip.",
+     "actions": [
+      {
+       "point": {
+        "text": "ការបង្កើតវីដេអូ AI ថ្មីៗ",
+        "tag": "h2"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "08-master-agent",
+   "title_km": "មេរៀនទី ៨៖ ភ្នាក់ងារ AI មេ",
+   "title_en": "Lesson 8: The AI Master Agent",
+   "start": "#/master",
+   "steps": [
+    {
+     "say": "ភ្នាក់ងារ AI មេ រៀបចំផែនការមាតិកាប្រចាំថ្ងៃ គ្រប់គ្រងភ្នាក់ងារជំនាញ និងពិនិត្យសុខភាពប្រព័ន្ធ។",
+     "en": "The AI Master Agent plans daily content, runs the specialist agents and checks system health.",
+     "actions": [
+      {
+       "point": {
+        "css": "main h1"
+       }
+      },
+      {
+       "point": {
+        "text": "ស្ថានភាពភ្នាក់ងារ",
+        "tag": "h2"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ផែនការមាតិកាថ្ងៃនេះ បង្ហាញវីដេអូដែលភ្នាក់ងារស្នើឲ្យបង្កើត។ អ្នកអាចរំលងធាតុណាមួយ។",
+     "en": "Today's content plan shows the videos the agent proposes. You can skip any item.",
+     "actions": [
+      {
+       "point": {
+        "text": "ផែនការមាតិកាថ្ងៃនេះ",
+        "tag": "h2"
+       }
+      }
+     ]
+    },
+    {
+     "say": "ប៊ូតុង បញ្ឈប់បន្ទាន់ បញ្ឈប់ភ្នាក់ងារភ្លាមៗ។ ការសម្រេចចិត្តទាំងអស់ត្រូវបានកត់ត្រា ក្នុងប្រវត្តិការសម្រេចចិត្ត។",
+     "en": "The emergency stop halts the agent at once. Every decision is logged in the decision history.",
+     "actions": [
+      {
+       "point": {
+        "text": "បញ្ឈប់បន្ទាន់",
+        "tag": "button"
+       }
+      },
+      {
+       "click": {
+        "text": "ប្រវត្តិការសម្រេចចិត្ត",
+        "tag": "button"
+       },
+       "wait": 2000
+      }
+     ]
+    },
+    {
+     "say": "សូមអរគុណដែលបានមើលមេរៀនទាំងនេះ។ ឧបករណ៍ទាំងអស់ ដំណើរការនៅលើកុំព្យូទ័ររបស់អ្នក ហើយអ្នកជាអ្នកសម្រេចចិត្តចុងក្រោយជានិច្ច។",
+     "en": "Thank you for watching. Every tool runs on your computer, and you always have the final say.",
+     "actions": [
+      {
+       "click": {
+        "text": "មជ្ឈមណ្ឌលបញ្ជា",
+        "tag": "button"
+       },
+       "wait": 1500
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

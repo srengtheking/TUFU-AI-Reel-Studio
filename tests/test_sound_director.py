@@ -297,3 +297,24 @@ def test_worker_dispatches_sound_design():
     assert "sound_design" in storage.HEAVY_KINDS
     assert '"sound_design"' in inspect.getsource(worker)
     assert time.time() > 0
+
+
+def test_dialogue_levelling_matches_voices():
+    quiet, loud = speechlike(2.0, 1) * 0.25, speechlike(2.0, 2) * 0.9  # about 11 dB apart, like the live clone vs design
+    a, b = mixer.speech_rms_db(mixer.level(quiet)), mixer.speech_rms_db(mixer.level(loud))
+    assert abs(a - b) < 1.0 and abs(a - mixer.SPEECH_TARGET_DB) < 1.0
+    assert not mixer.level(np.zeros(SR, np.float32)).any()
+
+
+def test_line_emotion_prefers_the_line_and_reactions_stay_in_pauses():
+    from app.realvideo.moviedirector import line_emotion
+
+    assert line_emotion("បងគិតថាបាត់អូនហើយ។ សោកស្តាយណាស់។", "suspense") == "sadness"
+    assert line_emotion("កុំបារម្ភអី យើងមានសុវត្ថិភាពហើយ", "suspense") == "calm"
+    assert line_emotion("ចូលមកលឿនៗ", "suspense") == "fear"  # neutral line: the scene mood decides
+    parts = [{"who": "A", "text": "I am so sad", "emotion": "sadness"}, {"who": "B", "text": "I'm scared", "emotion": "fear"}]
+    p = planner.build(scene(), parts, [(0.5, 2.0), (2.25, 3.5)], 5.0)  # 0.25 s gap: no room for a sigh or a gasp
+    assert not [e for e in p["events"] if e["kind"] in ("sigh", "gasp")]
+    p = planner.build(scene(), parts, [(0.5, 2.0), (3.5, 4.5)], 6.0)
+    kinds = {e["kind"]: e["start"] for e in p["events"]}
+    assert 2.0 <= kinds["sigh"] < 3.5 and 2.0 <= kinds["gasp"] < 3.5

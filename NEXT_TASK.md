@@ -1,5 +1,18 @@
 # Next task
 
+**Khmer video tutorials — owner review** (recorded 2026-12-08)
+
+Watch the 8 lessons in `data/tutorials/` (01-overview … 08-master-agent). Note any Khmer wording to change in
+`scripts/tutorials/tutorials.json` (`say` = narration and subtitle, `en` = English subtitle), then re-record only those:
+`node scripts/tutorials/recorder.mjs 02-one-click-reel` and render them (KHMER_VIDEO_TUTORIALS.md). Once the GPU PC
+is here, add lessons for voice cloning a new voice, local text-to-video and lip sync.
+
+**AI Sound Director — listening check** (built 2026-12-08, live-tested)
+
+Listen to `data/sound-acceptance/20261208-083006/master-16lufs.wav` and its stems. Then Movie Studio → the project →
+Finish the movie → Sound = AI Sound Director scene mixes, and judge the result (CINEMATIC_AUDIO_TEST_REPORT.md).
+Stable Audio Open / ACE-Step music and lip sync are prepared but wait for the NVIDIA PC and your download approval.
+
 **VoxCPM2 auto clone — live acceptance with your own recordings** (built 2026-12-08, unit-tested; live tests pending)
 
 You need: 2–3 recordings of your own voice (20–60 s each), one in Khmer and one in English. Also useful: one with

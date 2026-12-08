@@ -89,11 +89,12 @@ DISTANCE = {"establishing": "extreme wide", "wide": "wide", "medium": "medium", 
             "action": "medium wide"}
 LENS_FOR = {"establishing": "18mm ultra wide", "wide": "24mm wide", "close-up": "85mm portrait", "over-the-shoulder": "50mm",
             "point-of-view": "28mm"}
-EMOTIONS = (("fear", ("fear", "afraid", "scared", "terrified", "ominous", "danger", "tense", "suspense", "ខ្លាច")),
-            ("anger", ("angry", "anger", "rage", "furious", "greed", "ខឹង")), ("sadness", ("sad", "grief", "loss", "tears", "cry", "សោក")),
-            ("joy", ("joy", "happy", "smile", "laugh", "celebrat", "victory", "សប្បាយ")),
-            ("determination", ("determin", "resolve", "brave", "courage", "protect")),
-            ("wonder", ("wonder", "amaz", "magic", "mystic", "enchant", "awe")), ("calm", ("calm", "serene", "peace", "wise", "gentle")))
+EMOTIONS = (("fear", ("fear", "afraid", "scared", "terrified", "ominous", "danger", "tense", "suspense", "ខ្លាច", "ភ័យ", "គ្រោះថ្នាក់")),
+            ("anger", ("angry", "anger", "rage", "furious", "greed", "ខឹង")), ("sadness", ("sad", "grief", "loss", "tears", "cry", "sorry", "សោក", "ស្តាយ", "យំ", "បាត់បង់")),
+            ("joy", ("joy", "happy", "smile", "laugh", "celebrat", "victory", "សប្បាយ", "រីករាយ")),
+            ("determination", ("determin", "resolve", "brave", "courage", "protect", "ក្លាហាន", "ការពារ")),
+            ("wonder", ("wonder", "amaz", "magic", "mystic", "enchant", "awe", "អស្ចារ្យ")),
+            ("calm", ("calm", "serene", "peace", "wise", "gentle", "relief", "ស្ងប់", "កុំបារម្ភ", "សុវត្ថិភាព")))
 DELIVERY = {  # what the voices can actually change: speed (%) and pitch (Hz); whisper/shout are only approximated
     "fear": {"delivery": "tense, quick, slightly higher", "rate": 8, "pitch": 6, "pause_s": 0.25},
     "anger": {"delivery": "forceful, raised voice (shouting approximated by speed and pitch)", "rate": 10, "pitch": 4, "pause_s": 0.15},
@@ -139,6 +140,12 @@ def detect_genre(project: dict, sp: dict) -> str:
         if any((w in text) if not w.isascii() else re.search("(?<![a-z])" + re.escape(w), text) for w in words):
             return g
     return "realistic"
+
+
+def line_emotion(line: str, mood: str = "") -> str:
+    """The emotion of one spoken line: its own words first, the scene mood only when the line itself is neutral."""
+    e = emotion_of(line)
+    return e if e != "neutral" else emotion_of(mood)
 
 
 def emotion_of(text: str) -> str:

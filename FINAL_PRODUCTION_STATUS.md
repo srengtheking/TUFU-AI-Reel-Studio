@@ -115,6 +115,19 @@ order in IMPLEMENTATION_PLAN.md. NVIDIA work is prepared but **not tested** (the
 | UI (Auto Clone panel, Cast saved voice; en/km) | Implemented | toggles: Auto Clean / Emotion / Style / Language / Reference; Preserve identity (always); Preserve / Detected / Custom delivery; Preview Voice; Save Voice |
 | GPU | **Not tested** | no NVIDIA GPU on this PC; the cleaner and VoxCPM2 run on CPU, one model at a time |
 
+## AI Sound Director (2026-12-08)
+
+| Area | Status | Notes |
+|---|---|---|
+| Voice acting (VoxCPM2 saved voices) | Implemented, live-tested | per-line emotion → style text, pause, speed/energy direction; one voice per character; new takes time-fitted ±15 % |
+| Sound effects (21 kinds) and ambience (13 beds) | Implemented, live-tested | original numpy synthesis (commercially ours); timed from the screenplay and dialogue timing, **not** from picture motion; animals/vehicles approximate |
+| Music (11 moods, opening/ending themes) | Implemented, live-tested | rule-based original score; new seed = new variation; no copyrighted material |
+| Mixer (8 tracks) | Implemented, live-tested | levelling, ducking, pan, fades, limiter, −16 LUFS master; noise reduction only for voice references (AI Voice Cleaner) |
+| Audio QC + repair (≤3) | Implemented, live-tested | missing/loud-background/distorted/identity/timing/clipping/silence/SFX placement/A-V sync |
+| Timeline editor | Implemented, browser-recorded (tutorial 05) | waveforms, volume, mute/solo, effects replace/move/trim, regenerate line/music/effect, automatic mix |
+| Stable Audio Open, ACE-Step | Prepared, **not downloaded** | licence notes in AI_SOUND_DIRECTOR_GUIDE.md; GPU PC |
+| Lip sync (MuseTalk, LatentSync, Wav2Lip) | Prepared, **not available** | needs an NVIDIA GPU and a real video test; Wav2Lip non-commercial |
+
 ## Next phases (dependency order)
 
 1. Movie project database + screenplay generator + story memory (scene-by-scene, Ollama, offline template fallback).

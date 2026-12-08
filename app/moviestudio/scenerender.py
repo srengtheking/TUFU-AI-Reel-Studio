@@ -53,7 +53,7 @@ def spoken_parts(scene: dict, cast: dict[str, dict], lang: str, genre: str = "")
     A character with a saved VoxCPM2 voice (``voice.preset_id``) keeps that one voice in every scene; each line gets a
     delivery from the Director's emotion of the line and scene mood plus the project genre (``expressive.director_delivery``).
     A neutral line keeps the voice's saved delivery."""
-    from ..realvideo.moviedirector import DELIVERY, emotion_of
+    from ..realvideo.moviedirector import DELIVERY, line_emotion
     from ..voiceclean.expressive import director_delivery
 
     notes: list[str] = []
@@ -63,7 +63,7 @@ def spoken_parts(scene: dict, cast: dict[str, dict], lang: str, genre: str = "")
     def voice_of(ch: dict | None, text: str) -> dict:
         v = (ch or {}).get("voice") or {}
         if v.get("preset_id"):  # AI voice acting: emotion → delivery text (VoxCPM2 control) and the pause after the line
-            emo = emotion_of(f"{text} {mood}")
+            emo = line_emotion(text, mood)
             return {"voice": "", "rate": 0, "pitch": 0, "preset": str(v["preset_id"]), "emotion": emo,
                     "delivery": director_delivery(emo, genre), "pause": float(DELIVERY[emo]["pause_s"])}
         if v.get("voice_id") and v.get("lang") == lang:

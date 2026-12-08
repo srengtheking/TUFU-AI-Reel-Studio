@@ -352,6 +352,25 @@ chains generate → finished movie → QC → trailer, posters, reels → your T
 approved pieces can then be requested for publishing, and each post waits for its own publishing approval. Direction reaches the video model
 as prompt text only; no lip sync. Guide: AI_MOVIE_DIRECTOR_GUIDE.md; status: DIRECTOR_ACCEPTANCE_REPORT.md.
 
+## AI Sound Director
+
+Movie Studio → a project → **AI Sound Director** (អ្នកដឹកនាំសំឡេង AI):
+- It gives every rendered scene voice acting (VoxCPM2 saved voices get a per-line emotion, style and pause),
+  synthesised sound effects, ambience and an original score.
+- It mixes them on separate tracks with dialogue levelling and ducking, then checks and repairs the mix up to 3 times.
+- You can edit each scene's timeline: volumes, mute/solo, move/replace/trim effects, and ask for a new take, a new
+  music variation or a new effect variation.
+- **Finish the movie → Sound → AI Sound Director scene mixes** uses these mixes.
+
+Every sound is made on this PC, with no downloads. Effects are timed from the screenplay, not from the picture, and
+there is no lip sync without an NVIDIA GPU. Guide: AI_SOUND_DIRECTOR_GUIDE.md; tests: CINEMATIC_AUDIO_TEST_REPORT.md.
+
+## Khmer video tutorials
+
+Eight screen-recorded lessons of the real studio, with Khmer narration and subtitles (soft English subtitles too).
+They are made by `scripts/tutorials/` and written to `data/tutorials/`. See KHMER_VIDEO_TUTORIALS.md for the lesson
+list, how to re-record, and the limitations.
+
 ## Hardware Manager, storage and moving to a new PC
 
 - **Hardware page** (`#/hardware`, `GET /api/hardware?deep=1`): CPU, RAM, disk, NVIDIA GPU (via `nvidia-smi`), a

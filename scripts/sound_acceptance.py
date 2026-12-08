@@ -50,6 +50,17 @@ def docker_mem() -> dict:
     return {"worker_python_peak_mb": round(me, 1), "child_process_peak_mb": round(kids, 1)}
 
 
+def _stereo(path: Path):
+    import numpy as np
+
+    if not path.is_file():
+        return None
+    import subprocess as sp
+
+    raw = sp.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "2", "-ar", str(mixer.SR), "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).copy()
+
+
 def spectrogram(src: Path, out: Path) -> None:
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-lavfi", "showspectrumpic=s=900x300:legend=1", str(out)],
                    check=True, timeout=120)
@@ -88,13 +99,20 @@ def main() -> None:
     for name in ("dialogue", "music", "ambience", "sfx", "foley", "mix"):
         spectrogram(out / f"{name}.wav", out / f"{name}-spectrum.png")
     mix = mixer.load(out / "mix.wav")
-    stems = {k: mixer.load(out / f"{k}.wav") for k in ("dialogue", "music", "ambience", "sfx", "foley")}
-    bed = stems["music"] + stems["ambience"] + stems["sfx"] + stems["foley"]
+    # what the listener hears: the voices alone and everything else alone, both after gains, ducking and the limiter
+    voice_only = json.loads(json.dumps(plan))
+    voice_only["tracks"] = {k: v | {"solo": k in ("dialogue", "narration")} for k, v in plan["tracks"].items()}
+    bed_only = json.loads(json.dumps(plan))
+    bed_only["tracks"] = {k: v | {"mute": v.get("mute") or k in ("dialogue", "narration")} for k, v in plan["tracks"].items()}
+    st = {k: _stereo(out / f"{k}.wav") for k in ("dialogue", "narration", "music", "ambience", "sfx", "foley")}
+    voice, _ = mixer.mix(st, voice_only)
+    bed, _ = mixer.mix(st, bed_only)
     lines = []
     for d in plan["dialogue"]:
         a, b = d["start"], d["end"]
+        v, g = mixer.rms_db(voice, a, b), mixer.rms_db(bed, a, b)
         lines.append({"line": d["i"] + 1, "who": d["who"], "emotion": d["emotion"], "delivery": d["delivery"], "start": a, "end": b,
-                      "voice_db": mixer.rms_db(stems["dialogue"], a, b), "stems_bed_db_after_mix": mixer.rms_db(bed, a, b)})
+                      "voice_db": v, "background_db": g, "voice_over_background_db": round(v - g, 1)})
     report = {"scene": SCENE, "elapsed_s": elapsed, "qc_rounds": stamps, "plan": plan, "result": res, "lines": lines,
               "master": {"file": master.name, **loud}, "mix_measure": mixer.measure(mix), "memory": docker_mem(),
               "load_avg_max": max(load) if load else None, "load_avg_mean": round(sum(load) / len(load), 2) if load else None}

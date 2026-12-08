@@ -58,12 +58,35 @@ def _add(buf: np.ndarray, x: np.ndarray, at: float) -> None:
     buf[i: i + len(seg)] += seg
 
 
+SPEECH_TARGET_DB = -20.0  # RMS of the spoken part of each line, so different voices (clones, designs, Edge) match
+SPEECH_MAX_BOOST_DB = 15.0
+
+
+def speech_rms_db(x: np.ndarray) -> float:
+    """RMS of the louder (spoken) 10 ms frames only, so pauses inside a line do not lower the measure."""
+    hop = SR // 100
+    k = len(x) // hop
+    if k < 5:
+        return db(float(np.sqrt(np.mean(x**2))) if x.size else 0.0)
+    fr = np.sqrt(np.mean(x[: k * hop].reshape(k, hop) ** 2, axis=1))
+    loud = fr[fr >= np.percentile(fr, 50)]
+    return db(float(np.sqrt(np.mean(loud**2))))
+
+
+def level(x: np.ndarray, target_db: float = SPEECH_TARGET_DB) -> np.ndarray:
+    """Dialogue levelling: bring a line to the target speech level (boost capped; peaks are handled by the limiter)."""
+    if not x.size or float(np.abs(x).max()) < 1e-6:
+        return x
+    g = min(SPEECH_MAX_BOOST_DB, target_db - speech_rms_db(x))
+    return (x * gain(g)).astype(np.float32)
+
+
 def render_stems(plan: dict, speech: list[Path], seconds: float, cache: dict | None = None) -> dict[str, np.ndarray]:
     """One stereo array per track, all ``seconds`` long. ``speech``: the audio file of each dialogue entry, in order."""
     n = int(round(seconds * SR))
     stems = {t: np.zeros((n, 2), np.float32) for t in TRACKS}
     for d, f in zip(plan["dialogue"], speech, strict=True):
-        x = synth.band(load(f), 80)  # light clean-up: rumble below 80 Hz
+        x = level(synth.band(load(f), 80))  # light clean-up (rumble below 80 Hz) and one speech level for every voice
         _add(stems[d["track"]], pan(x, d.get("pan", 0.0)), d["start"])
     m = plan.get("music") or {}
     if m.get("mood") and m.get("mood") != "none":

@@ -118,7 +118,7 @@ def _gaps(windows: list[tuple[float, float]], total: float) -> list[tuple[float,
 def build(scene: dict, parts: list[dict], windows: list[tuple[float, float]], total: float, genre: str = "",
           seed_base: str = "") -> dict:
     """A complete automatic plan. ``parts``/``windows``: the scene's spoken parts and their timing (scenerender.timing)."""
-    from ..realvideo.moviedirector import DELIVERY, emotion_of
+    from ..realvideo.moviedirector import DELIVERY, line_emotion
 
     mood_text = str(scene.get("mood") or "")
     speakers: list[str] = []
@@ -128,7 +128,7 @@ def build(scene: dict, parts: list[dict], windows: list[tuple[float, float]], to
     pans = {w: (-0.3 if i % 2 == 0 else 0.3) * (1 if len(speakers) > 1 else 0) for i, w in enumerate(speakers)}
     dialogue, emotions = [], []
     for i, (p, (a, b)) in enumerate(zip(parts, windows, strict=True)):
-        e = p.get("emotion") or emotion_of(f"{p['text']} {mood_text}")
+        e = p.get("emotion") or line_emotion(p["text"], mood_text)
         emotions.append(e)
         dialogue.append({"i": i, "who": p["who"], "track": "narration" if p["who"] == "Narrator" else "dialogue",
                          "text": p["text"], "start": a, "end": b, "pan": pans.get(p["who"], 0.0), "emotion": e,
@@ -163,11 +163,13 @@ def build(scene: dict, parts: list[dict], windows: list[tuple[float, float]], to
             events.append(_event(kind, track, a + 0.1, None, 0.0, "scene description (in a pause)"))
         used.add(kind)
     # character reactions (synthesised breath, not the character's own voice)
-    for d in dialogue:
+    for k, d in enumerate(dialogue):
         if d["track"] == "dialogue" and d["emotion"] in REACTION:
             kind, where = REACTION[d["emotion"]]
             at = d["start"] - 0.45 if where == "before" else d["end"] + 0.05
-            if at >= 0:
+            prev_end = dialogue[k - 1]["end"] if k else 0.0
+            next_start = dialogue[k + 1]["start"] if k + 1 < len(dialogue) else total
+            if at >= prev_end + 0.05 and (where == "before" or next_start - at >= 0.7):  # only in a real pause
                 events.append(_event(kind, "foley", at, None, d["pan"], f"reaction of {d['who']} ({d['emotion']})"))
     if "running" in used:
         run_end = max((e["start"] + (e["duration"] or 0) for e in events if e["kind"] == "running"), default=0.0)
