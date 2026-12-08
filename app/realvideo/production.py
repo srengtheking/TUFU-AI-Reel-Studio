@@ -91,10 +91,10 @@ def list_all(settings: Settings, limit: int = 50) -> list[dict]:
     return [_row(r) for r in rows]
 
 
-def save(settings: Settings, prod_id: str, **fields) -> None:  # type: ignore[no-untyped-def]
+def save(settings: Settings, prod_id: str, /, **fields) -> None:  # type: ignore[no-untyped-def]
     sets, vals = [], []
     for k, v in fields.items():
-        if k not in ("status", "shots", "notes", "job_id", "result", "settings", "title"):
+        if k not in ("status", "shots", "notes", "job_id", "result", "settings", "title", "storyboard_version"):
             raise ValueError(k)
         sets.append(f"{k}=?")
         vals.append(json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v)
@@ -190,6 +190,41 @@ def create(settings: Settings, *, source: str, mode: str = "", title: str = "", 
     return get(settings, pid)  # type: ignore[return-value]
 
 
+def create_pending(settings: Settings, *, project_id: str, title: str, mode: str = "", aspect: str = "9:16", clip_seconds: float = 5.0,
+                   provider: str = "auto", style: str = "realistic", max_shots: int = 120) -> dict:
+    """A movie production whose storyboard does not exist yet (status ``preparing``, no shots). The movie workflow
+    writes the screenplay, character sheets and storyboard, then :func:`plan_from_storyboard` fills in the shots."""
+    mode = mode or settings.default_movie_mode
+    if mode not in GENERATIVE:
+        raise ValueError("Only generative video modes can be prepared automatically")
+    now = time.time()
+    pid = uuid.uuid4().hex
+    st = {"aspect": aspect, "clip_seconds": clip_seconds, "provider": provider, "style": style, "seconds": 0, "prompt": "", "plan": {},
+          "strict": strict(settings, mode), "repair_attempts": settings.video_repair_attempts, "max_shots": max_shots}
+    with session(settings) as c:
+        c.execute("INSERT INTO real_productions (id, title, source, project_id, storyboard_version, mode, status, settings, shots, "
+                  "notes, created_at, updated_at) VALUES (?,?, 'movie', ?, 0, ?, 'preparing', ?, '[]', '[]', ?, ?)",
+                  (pid, title[:200], project_id, mode, json.dumps(st, ensure_ascii=False), now, now))
+    return get(settings, pid)  # type: ignore[return-value]
+
+
+def plan_from_storyboard(settings: Settings, prod_id: str, version: int) -> dict:
+    """Shot list of a ``preparing`` production from its now finished storyboard (the same plan as :func:`create`)."""
+    pr = get(settings, prod_id)
+    if not pr:
+        raise ValueError("Production not found")
+    summary, shots = movie_plan(settings, pr["project_id"], version, pr["settings"]["clip_seconds"])
+    limit = int(pr["settings"].get("max_shots") or 120)
+    if len(shots) > limit:
+        raise ValueError(f"The plan has {len(shots)} shots; the limit per production is {limit}")
+    if pr["mode"] == "ANIMATED_VIDEO":
+        for sh in shots:
+            sh["prompt"] = sh["prompt"].replace(director.STYLE_WORDS.get("realistic", "@@"), "animated film")
+    save(settings, prod_id, storyboard_version=version, shots=[_shot_state(sh) for sh in shots],
+         settings=pr["settings"] | {"plan": summary}, status="planned")
+    return get(settings, prod_id)  # type: ignore[return-value]
+
+
 def owner_decision(settings: Settings, prod_id: str, shot_id: str, action: str, attempt: int = 0, note: str = "") -> dict:
     """Owner review of a shot: accept one attempt anyway, retry (new attempts), or skip it."""
     pr = get(settings, prod_id)
@@ -238,7 +273,7 @@ def _request(shot: dict, attempt: int, seed: int, aspect: str, image: Path | Non
     sha = hashlib.sha256(image.read_bytes()).hexdigest() if image else ""
     return VideoRequest(mode="image" if image else "text", prompt=prompt[:1800], duration=int(min(5, max(2, round(shot["seconds"])))),
                         aspect=aspect, style="custom", motion="high" if attempt > 1 else "medium", seed=seed,
-                        image_path=image, image_sha=sha)
+                        image_path=image, image_sha=sha, negative_prompt=str(shot.get("negative") or ""))
 
 
 def last_frame(ctx, clip: Path, out: Path) -> Path:  # type: ignore[no-untyped-def]
@@ -313,6 +348,7 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
         req = _request(shot, n, seed, st["aspect"], image, need_subject)
         att: dict = {"n": len(shot["attempts"]) + 1, "round": rnd, "try": n, "seed": seed, "mode": req.mode, "at": time.time(),
                      "repair": REPAIR_WORDS[min(n - 1, len(REPAIR_WORDS) - 1)]}
+        t0 = time.time()
         try:
             asset, info = videogen.generate(s, req, ctx.work, provider_name=st.get("provider") or "auto",
                                             job_id=f"{ctx.job['id']}:{shot['id']}:{n}",
@@ -329,6 +365,7 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
         _, clip = ctx.asset_path(asset["id"], expect="video")
         qc = motionqc.analyze(clip)
         att |= {"asset_id": asset["id"], "provider": info["provider"], "model": info["model"], "cached": bool(info.get("cached")),
+                "took_s": None if info.get("cached") else round(time.time() - t0, 1),
                 "width": qc.get("width"), "height": qc.get("height"), "duration": qc.get("duration"),
                 "qc": {k: qc.get(k) for k in ("verdict", "reason", "outside_one_layer", "outside_two_layers", "camera_shift_px",
                                               "frozen_ratio", "flicker", "fps", "frames")}}
@@ -383,6 +420,7 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
             status = "cut_ready"
         else:
             result["scenes"] = cut_movie_scenes(ctx, pr, shots, ctx.params.get("quality") or "preview", notes)
+            result["scenes_at"] = time.time()  # the movie workflow re-finishes a movie older than this
             status = "cut_ready"
     save(s, prod_id, shots=shots, notes=notes[-200:], status=status, result=result)
     review = [sh["id"] for sh in shots if sh["status"] == "needs_owner_review"]

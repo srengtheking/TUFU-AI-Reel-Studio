@@ -315,6 +315,16 @@ provider the job is held with the reason. On this PC (no NVIDIA GPU) real video 
 ZeroGPU Spaces (a few 5-second clips per day); no lip sync. Guide: REALISTIC_VIDEO_ENGINE_GUIDE.md; models:
 VIDEO_MODEL_COMPATIBILITY.md; results: REALISTIC_MOVIE_TEST_REPORT.md.
 
+## AI Movie Director
+
+AI Movie Studio → **AI Movie Director** (អ្នកដឹកនាំរឿង AI): directs a movie storyboard shot by shot — style (15),
+camera, acting, dialogue delivery, lighting, sound and continuity — then generates it with the Realistic AI Video
+engine (same checks, up to 3 repairs, held without a provider, never a slideshow). Edit, improve or regenerate one shot
+or scene; also from Telegram (/director, /directmovie, …) with a confirmation button. The **automatic workflow**
+chains generate → finished movie → QC → trailer, posters, reels → your Telegram review, stopping on any failure;
+approved pieces can then be requested for publishing, and each post waits for its own publishing approval. Direction reaches the video model
+as prompt text only; no lip sync. Guide: AI_MOVIE_DIRECTOR_GUIDE.md; status: DIRECTOR_ACCEPTANCE_REPORT.md.
+
 ## Hardware Manager, storage and moving to a new PC
 
 - **Hardware page** (`#/hardware`, `GET /api/hardware?deep=1`): CPU, RAM, disk, NVIDIA GPU (via `nvidia-smi`), a

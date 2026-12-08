@@ -1,5 +1,15 @@
 # Next task
 
+**AI Movie Director acceptance** (built 2026-12-08, plan tested live; generation blocked)
+
+After the free quota resets (~2026-12-09 00:07) and the Test 3 re-run has finished: open AI Movie Director, pick the
+directed production of storyboard v4 (59 shots), Start it for one scene first (short clip), look at the clips and the
+review, then a 30–60 s Khmer cut via Finish the movie. A 3-minute directed movie needs the NVIDIA PC or many days of
+quota. Record time/RAM/VRAM in DIRECTOR_ACCEPTANCE_REPORT.md.
+Easiest path: switch on **Automatic workflow** on that production (AI Movie Director → Movie workflow): it runs
+generate → finished movie → QC → trailer/posters/reels → Telegram review by itself and stops with the reason on any
+problem. Publishing stays a separate request + approval.
+
 **Owner check — A14 review on Telegram** (built 2026-12-08)
 
 The trailer, reel 1 and the 9:16 poster of "អ្នកការពារប្រាសាទ…" (storyboard v4, preview) are waiting on Telegram with

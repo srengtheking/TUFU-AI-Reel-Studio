@@ -172,3 +172,17 @@ Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pin
 | Visual checks | frame grabs | title card, credits and captions: Khmer shaped correctly |
 | UI | in-app browser | Finish the movie panel, player with subtitle tracks, downloads (MP4/SRT/VTT) |
 | Not tested | — | listening (music level, ducking, ambience, voices); per-event SFX not built |
+
+## AI Movie Director + movie workflow chain (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Full suite (director, before the chain) | `.venv\Scripts\python.exe -m pytest -q` | 537 passed (893 s); ruff clean |
+| Full suite (with the chain) | same | FULLCHAIN |
+| Director tests | `tests/test_moviedirector.py` | 5 passed (genre incl. negation, full per-shot direction, single-shot edit/improve/regenerate with revisions, no provider → held and no slideshow, Telegram commands confirm first) |
+| Chain tests | `tests/test_movie_chain.py` | 3 passed (incl. a bare project prepared: screenplay → sheets → storyboard → directed plan, assisted stops for review) (generate → movie → QC → promo → review with real FFmpeg jobs + fake video; Master Agent decisions; publishing request waits for publishing approval, poster refused, duplicate refused, copy hash = approved hash; failed step stops, on again clears) |
+| Frontend | `npm.cmd run build` | ok |
+| Docker | `docker compose up -d --build studio worker telegram` | rebuilt; `/api/health` ok |
+| Live plan | storyboard v4 of cd31354d… | 59 shots directed, restyled to fantasy, revision recorded; workflow off (owner decides) |
+| UI | in-app browser `#/director` | engine card, workflow diagram with live box states, controls; no console errors |
+| Not tested | — | any generation (no NVIDIA GPU; free quota used until ~2026-12-09 00:07), a live chain run, a live publish, lip sync |

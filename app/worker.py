@@ -336,6 +336,14 @@ class Worker:
         except Exception:  # noqa: BLE001
             log.exception("supervisor check failed")
         try:
+            from .realvideo import chain
+
+            if time.time() - getattr(self, "_movie_chain", 0) >= 30:  # the movie workflow: one step per production
+                self._movie_chain = time.time()
+                chain.tick(self.s)
+        except Exception:  # noqa: BLE001
+            log.exception("movie workflow tick failed")
+        try:
             from . import master
 
             master.tick(self.s)  # Master Agent daily workflow (off unless you started it)

@@ -130,7 +130,7 @@ function NewProduction({ onCreated }) {
     api(`/api/movie-projects/${f.project_id}/storyboards`)
       .then((d) => {
         setVersions(d.versions || []);
-        if (d.latest) setF((x) => ({ ...x, version: d.latest.version }));
+        setF((x) => ({ ...x, version: d.latest ? d.latest.version : 0 }));
       })
       .catch(setError);
   }, [f.source, f.project_id]);
@@ -148,6 +148,20 @@ function NewProduction({ onCreated }) {
     })
       .then(setPlan)
       .catch(setError);
+  const noBoard = f.source === "movie" && f.project_id && !versions.length;
+  const prepare = (mode) => {
+    setBusy(true);
+    api("/api/director/productions", {
+      method: "POST",
+      json: { project_id: f.project_id, version: 0, mode, aspect: f.aspect, clip_seconds: Number(f.clip_seconds) },
+    })
+      .then(() => {
+        toast(t("rv_prepare_started"));
+        window.location.hash = "#/director";
+      })
+      .catch(setError)
+      .finally(() => setBusy(false));
+  };
   const create = (start) => {
     setBusy(true);
     api("/api/realvideo/productions", { method: "POST", json: { ...body(), start } })
@@ -192,13 +206,27 @@ function NewProduction({ onCreated }) {
               options={[["", "—"], ...projects.map((p) => [p.id, p.title || p.idea?.slice(0, 60) || p.id])]}
             />
           </Field>
-          <Field label={t("rv_version")}>
-            <Pick
-              value={String(f.version)}
-              onChange={set("version")}
-              options={versions.map((v) => [String(v.version), `v${v.version} · ${fmtDate(v.created_at)}`])}
-            />
-          </Field>
+          {noBoard ? (
+            <div className="warn">
+              <p>{t("rv_no_board")}</p>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn primary" disabled={busy} onClick={() => prepare("auto")}>
+                  <FiFilm aria-hidden="true" /> {t("rv_prepare_auto")}
+                </button>
+                <button className="btn" disabled={busy} onClick={() => prepare("assisted")}>
+                  {t("rv_prepare_assisted")}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <Field label={t("rv_version")}>
+              <Pick
+                value={String(f.version)}
+                onChange={set("version")}
+                options={versions.map((v) => [String(v.version), `v${v.version} · ${fmtDate(v.created_at)}`])}
+              />
+            </Field>
+          )}
         </>
       )}
       <div className="grid-3">
@@ -218,14 +246,14 @@ function NewProduction({ onCreated }) {
       </div>
       <div className="row">
         {f.source === "movie" && (
-          <button className="btn" disabled={!f.project_id} onClick={showPlan}>
+          <button className="btn" disabled={!f.project_id || noBoard} onClick={showPlan}>
             {t("rv_plan")}
           </button>
         )}
-        <button className="btn" disabled={busy} onClick={() => create(false)}>
+        <button className="btn" disabled={busy || noBoard} onClick={() => create(false)}>
           {t("rv_create")}
         </button>
-        <button className="btn primary" disabled={busy} onClick={() => create(true)}>
+        <button className="btn primary" disabled={busy || noBoard} onClick={() => create(true)}>
           {busy ? <Spinner /> : <FiPlay aria-hidden="true" />} {t("rv_create_start")}
         </button>
       </div>

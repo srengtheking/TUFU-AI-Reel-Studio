@@ -621,6 +621,50 @@ Not verified / limitations:
 - Not verified: the owner pressing Approve/Reject on the phone (waiting for the owner); a web approval attempt was
   not made live (covered by the tests).
 
+## Phase — AI Movie Director (2026-12-08)
+- Added: `app/realvideo/moviedirector.py` on top of the realistic production engine (not a rebuild): modes auto /
+  assisted / manual; 15 styles; story reading → vision (palette, lighting, lens, depth of field, moves, pacing,
+  music), characters + relationships, emotional arc; per-shot direction (camera distance/angle/movement/lens/DOF/focus/
+  composition — prompt only, no camera-control API exists; per-character positions, movement, expression, emotion,
+  interactions; dialogue delivery → TTS rate/pitch/pauses; lighting key per location@time; sound plan; continuity
+  notes; reference images); direction prompt + negative prompt (no slideshow). Revision history, edit / improve /
+  regenerate one shot or scene, change style, objective review (motion/subject checks, continuity plan, colour jumps
+  at cuts) kept apart from a "not assessed" list, ETA from measured shot times only, 20-step pipeline from stored
+  evidence. `production.save` positional-only; negative prompt passed to providers; shot `took_s` recorded.
+  API `app/api_director.py`; page AI Movie Director (en/km); Telegram /director, /directmovie, /scenes, /shots,
+  /reviewscene, /regeneratescene, /movieprogress + plain-language requests, each confirmed by a button.
+  Guide: AI_MOVIE_DIRECTOR_GUIDE.md.
+- Evidence: full suite 537 passed in 893 s (ruff clean, frontend build ok); tests/test_moviedirector.py 5 passed. Live, Docker: storyboard v4 directed (production
+  9c9de9f1…, 59 shots, 6 characters with references), style changed to fantasy with revision recorded; page checked
+  in the in-app browser (no console errors).
+- Not done: acceptance generation (Khmer short → 30–60 s → 3 min) — blocked: CPU_ONLY and the free video quota is
+  used up until ~2026-12-09 00:07 (DIRECTOR_ACCEPTANCE_REPORT.md). No lip sync; per-event SFX planned only.
+
+## Phase — Movie workflow chain: Master Agent → Director → crew → editor/QC → pieces → Telegram → platforms (2026-12-08)
+- Owner asked for the full workflow diagram. Added `app/realvideo/chain.py` (worker background loop, every 30 s): for a
+  directed production with the automatic workflow on (automatic mode by default; assisted/manual by the owner) it
+  starts one existing job at a time — generate shots → finish the movie from the accepted AI video → movie QC with
+  safe repairs → trailer/posters/reels → send every piece for the owner's Telegram review — from stored evidence only
+  (restart-safe, no step twice; a movie older than the latest shot cut is finished again). A failed job, failed QC,
+  held shot or missing input stops it with the reason (notification); switching on again continues. Each step is
+  logged in the Master Agent's decisions (agent `movie_director`). `production.run` stamps `result.scenes_at`.
+  Publishing: `app/moviestudio/publishing.py` + `POST /api/movie-reviews/{id}/publish` — only an approved movie/
+  trailer/reel whose file is unchanged; a byte-identical copy becomes a finished `movie_export` job so the normal
+  publisher runs unchanged and every post waits for the separate publishing approval (YouTube private, Facebook draft
+  by default; duplicates refused). Pipeline steps "master_agent" and "publish" now show the real state. Page: the
+  workflow diagram with live state per box, the on/off switch, quality, next step/reason, and "Publish approved pieces".
+- Evidence: FULLCHAIN; tests/test_movie_chain.py 2 passed (whole chain with real FFmpeg/QC/promo jobs and the fake
+  video provider to the Telegram review; decisions logged; approval on the web; poster refused for publishing; trailer
+  post created waiting for approval, copy hash = approved hash, second request a duplicate; a failing assembly
+  stops the chain, switching on again clears the stop).
+- Not verified live: a real chain run (needs generated shots: no GPU, free quota used up); no live publish was made.
+- Then (owner: "for other no storyboard" / "Realistic AI Video"): projects without a storyboard can be directed.
+  `production.create_pending` / `plan_from_storyboard` (status `preparing`), `moviedirector.start(version=0)` and
+  `direct()`, chain prepare steps screenplay → character sheets → storyboard (drawn) → plan + direction; assisted/manual
+  stop when the plan is ready (notification). Director form accepts a project with no storyboard; Realistic AI Video
+  shows "no storyboard yet" with *Prepare and make it automatically* / *Prepare the plan only* (en/km) instead of a
+  broken version picker. Test: `test_a_project_without_storyboard_is_prepared_then_directed` (fake writer/images).
+
 ## Next action
 T. Owner: approve or reject the 3 pieces on Telegram, then check the panel shows the decision. Next build: A15 per
    IMPLEMENTATION_PLAN.md (publishing approved movie pieces would use `review.is_approved`).

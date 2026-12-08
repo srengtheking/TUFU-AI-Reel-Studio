@@ -33,6 +33,10 @@ export const REALVIDEO = {
     rv_new: "New production",
     rv_source: "Source",
     rv_src_prompt: "One prompt",
+    rv_no_board: "This project has no storyboard yet. The AI Movie Director can prepare it: write the screenplay, draw the character sheets and the storyboard, direct every shot — then (automatic) generate the real video, finish the movie, check it and send it to you for review. Nothing is published.",
+    rv_prepare_auto: "Prepare and make it automatically",
+    rv_prepare_assisted: "Prepare the plan only (I review it first)",
+    rv_prepare_started: "The AI Movie Director is preparing the movie",
     rv_src_movie: "Movie storyboard",
     rv_prompt: "What happens (English works best)",
     rv_prompt_ph:
@@ -122,6 +126,10 @@ export const REALVIDEO = {
     rv_new: "ការផលិតថ្មី",
     rv_source: "ប្រភព",
     rv_src_prompt: "ប្រយោគតែមួយ",
+    rv_no_board: "គម្រោងនេះមិនទាន់មានស្ថូរីបតទេ។ អ្នកដឹកនាំរឿង AI អាចរៀបចំវា៖ សរសេរស្គ្រីប គូរតួអង្គ និងស្ថូរីបត ដឹកនាំការថតនីមួយៗ — បន្ទាប់មក (ស្វ័យប្រវត្តិ) បង្កើតវីដេអូពិត បញ្ចប់ភាពយន្ត ពិនិត្យ ហើយផ្ញើឱ្យអ្នកពិនិត្យ។ គ្មានការផ្សាយទេ។",
+    rv_prepare_auto: "រៀបចំ និងធ្វើដោយស្វ័យប្រវត្តិ",
+    rv_prepare_assisted: "រៀបចំតែផែនការ (ខ្ញុំពិនិត្យមុន)",
+    rv_prepare_started: "អ្នកដឹកនាំរឿង AI កំពុងរៀបចំភាពយន្ត",
     rv_src_movie: "ស្តូរីបតភាពយន្ត",
     rv_prompt: "អ្វីដែលកើតឡើង (ភាសាអង់គ្លេសល្អបំផុត)",
     rv_prompt_ph:
