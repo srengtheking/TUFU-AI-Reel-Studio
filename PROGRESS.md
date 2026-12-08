@@ -653,7 +653,7 @@ Not verified / limitations:
   publisher runs unchanged and every post waits for the separate publishing approval (YouTube private, Facebook draft
   by default; duplicates refused). Pipeline steps "master_agent" and "publish" now show the real state. Page: the
   workflow diagram with live state per box, the on/off switch, quality, next step/reason, and "Publish approved pieces".
-- Evidence: FULLCHAIN; tests/test_movie_chain.py 2 passed (whole chain with real FFmpeg/QC/promo jobs and the fake
+- Evidence: full suite 540 passed in 895 s (ruff clean, frontend build ok); tests/test_movie_chain.py 2 passed (whole chain with real FFmpeg/QC/promo jobs and the fake
   video provider to the Telegram review; decisions logged; approval on the web; poster refused for publishing; trailer
   post created waiting for approval, copy hash = approved hash, second request a duplicate; a failing assembly
   stops the chain, switching on again clears the stop).

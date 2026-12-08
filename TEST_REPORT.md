@@ -178,7 +178,7 @@ Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pin
 | Check | Command / method | Result |
 |---|---|---|
 | Full suite (director, before the chain) | `.venv\Scripts\python.exe -m pytest -q` | 537 passed (893 s); ruff clean |
-| Full suite (with the chain) | same | FULLCHAIN |
+| Full suite (with the chain) | same | 540 passed (895 s), including the prepare step; ruff clean |
 | Director tests | `tests/test_moviedirector.py` | 5 passed (genre incl. negation, full per-shot direction, single-shot edit/improve/regenerate with revisions, no provider → held and no slideshow, Telegram commands confirm first) |
 | Chain tests | `tests/test_movie_chain.py` | 3 passed (incl. a bare project prepared: screenplay → sheets → storyboard → directed plan, assisted stops for review) (generate → movie → QC → promo → review with real FFmpeg jobs + fake video; Master Agent decisions; publishing request waits for publishing approval, poster refused, duplicate refused, copy hash = approved hash; failed step stops, on again clears) |
 | Frontend | `npm.cmd run build` | ok |
