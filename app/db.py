@@ -840,6 +840,19 @@ MIGRATIONS: list[str] = [
     ALTER TABLE voice_presets ADD COLUMN delivery TEXT NOT NULL DEFAULT 'preserve';
     ALTER TABLE voice_cleanings ADD COLUMN preset_id TEXT NOT NULL DEFAULT ''
     """,
+    # v27: AI Sound Director — per-scene sound plan (tracks, events, edits) and the last mix/QC result
+    """
+    CREATE TABLE IF NOT EXISTS movie_sound (
+        project_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        seq INTEGER NOT NULL,
+        plan TEXT NOT NULL DEFAULT '{}',
+        result TEXT NOT NULL DEFAULT '{}',
+        edited INTEGER NOT NULL DEFAULT 0,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (project_id, version, seq)
+    )
+    """,
 ]
 
 

@@ -68,7 +68,7 @@ def line_windows(settings, scene: dict, cast: dict, lang: str, genre: str = "") 
     if not parts:
         return []
     speech = scenerender._speech(settings, parts, lang)  # cached voice lines: no new synthesis
-    wins, _ = scenerender.spans([d for _, d in speech])
+    wins, _ = scenerender.timing(parts, [d for _, d in speech])
     return [(a, b, p["who"]) for (a, b), p in zip(wins, parts, strict=True)]
 
 

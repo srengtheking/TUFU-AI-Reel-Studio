@@ -47,7 +47,7 @@ def test_director_writes_vision_and_full_direction_into_every_shot(client, run_j
     for k in ("distance", "angle", "movement", "lens", "depth_of_field", "focus", "composition"):
         assert d["camera"][k], k
     assert d["camera"]["control"] == "prompt only"
-    assert d["lighting"]["key"] and d["sound"]["music"] and "planned only" in d["sound"]["status"]
+    assert d["lighting"]["key"] and d["sound"]["music"] and "AI Sound Director" in d["sound"]["status"]
     perf_shots = [s for s in out["shots"] if s["direction"]["performances"]]
     assert perf_shots, "characters get performances"
     pf = perf_shots[0]["direction"]["performances"][0]

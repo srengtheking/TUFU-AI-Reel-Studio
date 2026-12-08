@@ -37,6 +37,7 @@ HEAVY_KINDS = {
     "aivideo",
     "revision",
     "scene_render",
+    "sound_design",
     "movie_render",
     "character_refs",
     "storyboard",

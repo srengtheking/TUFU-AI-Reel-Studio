@@ -105,6 +105,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .moviestudio.promo import run as run_movie_promo
 
         return run_movie_promo(ctx)
+    if kind == "sound_design":
+        from .sound import director as sound_director
+
+        return sound_director.run(ctx)
     if kind == "movie_assemble":
         from .moviestudio.assembly import run as run_assembly
 

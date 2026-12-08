@@ -307,7 +307,7 @@ def direct_shot(shot: dict, scene: dict, look: dict, cast: dict[str, dict], vis:
             "sound": {"dialogue": [f"{d['character']}: {d['delivery']}" for d in dlg], "music": vis["music"] if not spoken else f"{vis['music']} (ducked under the voices)",
                       "ambience": shot.get("environment_motion") or [], "sfx": sfx, "silence": emotion == "fear" and not spoken,
                       "transition": "music swells into the cut" if shot.get("transition") == "fade" else "straight cut",
-                      "status": "ambience beds and music are mixed by the editor; per-event sound effects are planned only (no effects library yet)"},
+                      "status": "planned here; the AI Sound Director makes the effects, ambience, score and mix per scene (Sound tab)"},
             "continuity": continuity, "reference_images": refs, "lip_sync": "not available" if spoken else "none needed",
         },
     }
@@ -762,7 +762,7 @@ def pipeline(settings: Settings, pr: dict) -> list[dict]:
         "video": ("done" if all(s["status"] in production.DONE_SHOTS + ("skipped",) for s in shots) else "in progress" if gen else "todo",
                   f"{sum(s['status'] in production.DONE_SHOTS for s in shots)}/{len(shots)} shots accepted"),
         "dialogue": ("planned", "delivery mapped to voice speed/pitch; voices are made when the scenes are cut"),
-        "sound": ("planned", "music + ambience mixed by the editor; per-event effects planned only"),
+        "sound": _sound_state(settings, p["id"], sb["version"]),
         "review": ("done" if gen else "todo", "motion + subject checks per attempt"),
         "repair": ("done" if any(len(s["attempts"]) > 1 for s in shots) else "n/a" if gen else "todo", "bounded automatic retries"),
         "edit": ("done" if real else "todo", real.get("file", "Finish the movie with source 'real'")),
@@ -773,3 +773,15 @@ def pipeline(settings: Settings, pr: dict) -> list[dict]:
         "analytics": ("n/a", "after publishing (actual platform figures only)"),
     }
     return [{"step": k, "label": label, "status": state[k][0], "detail": state[k][1]} for k, label in PIPELINE]
+
+
+def _sound_state(settings, pid: str, version: int) -> tuple[str, str]:
+    """The AI Sound Director's progress for this storyboard: scenes designed and their QC status."""
+    from ..sound import director as sound
+
+    recs = sound.all_for(settings, pid, version)
+    if not recs:
+        return ("todo", "run the AI Sound Director (dialogue, effects, ambience, score, mix, QC)")
+    st = [r["result"].get("status") for r in recs.values()]
+    bad = sum(x == "needs_attention" for x in st)
+    return ("done" if not bad else "partial", f"{len(recs)} scenes mixed, {bad} need attention; lip sync not available (no GPU)")

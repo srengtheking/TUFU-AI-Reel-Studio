@@ -516,6 +516,7 @@ class AssembleIn(BaseModel):
     titles: bool = True
     credits: bool = True
     source: str = Field(default="stills", pattern=r"^(stills|real)$")  # real = scenes cut from accepted AI video shots
+    sound: str = Field(default="beds", pattern=r"^(beds|director)$")  # director = AI Sound Director scene mixes
 
 
 @router.post("/api/movie-projects/{pid}/storyboards/{version}/assemble", status_code=202)
