@@ -798,6 +798,26 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_real_productions_project ON real_productions(project_id)
     """,
+    # v24: owner review of each finished movie piece (movie, trailer, reels, posters), bound to the file's content
+    """
+    CREATE TABLE IF NOT EXISTS movie_reviews (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        rkey TEXT NOT NULL,
+        piece TEXT NOT NULL,
+        file TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'waiting',
+        requested_by TEXT NOT NULL DEFAULT '',
+        decided_by TEXT NOT NULL DEFAULT '',
+        reason TEXT NOT NULL DEFAULT '',
+        info TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        decided_at REAL
+    );
+    CREATE INDEX IF NOT EXISTS idx_movie_reviews_piece ON movie_reviews(project_id, version, rkey, piece)
+    """,
 ]
 
 

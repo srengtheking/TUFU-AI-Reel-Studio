@@ -602,8 +602,28 @@ Not verified / limitations:
   track and the Khmer captions burned in (no separate Khmer track); not listened to; reels are cut directly from the
   movie, not through Long Video to Reels.
 
+## Phase — Movie Studio A14 part 2: owner review per piece (2026-12-08)
+- Added: `app/moviestudio/review.py` + table `movie_reviews` (migration v24). Pieces = movie, trailer, reel1–3,
+  poster-9x16/1x1. A review stores the SHA-256 of the exact file sent; any change (new cut, QC repair, promo made
+  again, or the file edited on disk) withdraws it (explicit hooks in assembly/movieqc/promo + a hash check on every
+  read). Send / approve only while the movie's latest QC did not fail; approving follows `APPROVAL_CHANNEL` and the
+  paired-user check (`approvals.channel_refusal`). Telegram: outbox kind `movie_review` sends the video (compressed
+  copy over 50 MB, under `movies/<pid>/telegram/`, not served) or the poster as a photo, with one-shot Approve /
+  Reject buttons (`movie_approve` / `movie_reject`); a withdrawn approval is announced. API: `GET/POST
+  …/storyboards/{v}/reviews`, `POST /api/movie-reviews/{id}/decision`. Panel "Owner review" (en/km); under
+  Telegram-only the web shows "approve on Telegram" instead of Approve. `review.is_approved()` is the gate for any
+  later publishing of movie pieces (nothing publishes them yet).
+- Evidence: full suite 532 passed (ruff clean, frontend build ok); tests/test_movie_review.py 2 passed (QC first; Telegram video + card, approve by button, replay stale;
+  nothing left to send; a new cut withdraws + Telegram notice + decision refused; posters as photos; web reject; web
+  approve refused under TELEGRAM_ONLY; edited poster → withdrawn; promo made again withdraws the trailer only).
+  Live, Docker: bot connected, channel TELEGRAM_ONLY; trailer, reel 1 and 9:16 poster of storyboard v4 (preview)
+  sent → 3 outbox items `sent` (Telegram message ids 67, 69, 70). Panel checked in the in-app browser.
+- Not verified: the owner pressing Approve/Reject on the phone (waiting for the owner); a web approval attempt was
+  not made live (covered by the tests).
+
 ## Next action
-T. Movie Studio: Telegram approval per movie/trailer/reel (A14 part 2), then A15 per IMPLEMENTATION_PLAN.md.
+T. Owner: approve or reject the 3 pieces on Telegram, then check the panel shows the decision. Next build: A15 per
+   IMPLEMENTATION_PLAN.md (publishing approved movie pieces would use `review.is_approved`).
 R. Realistic video: run Tests 2–4 when the free quota allows (one production per day); on the NVIDIA PC benchmark
    CogVideoX-2B / Wan 2.1 1.3B / MuseTalk via ComfyUI (owner approves each download). See NEXT_TASK.md.
 M. Movie Studio A13: movie QC + automatic scene repair (see NEXT_TASK.md). Before moving PCs: run

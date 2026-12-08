@@ -388,6 +388,10 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         ctx.progress(60 + 15 * rnd, "Measuring again after the repair")
         qc = inspect(s, pid, version, quality, source)
     qc |= {"repairs": log, "before": {"status": first["status"], "counts": first["counts"]} if log else None}
+    if log and not any(x["action"] == "reassemble" for x in log):  # (a new cut withdraws everything itself)
+        from . import review
+
+        review.invalidate(s, pid, version, rkey, "a quality repair changed the movie", ["movie"])
     sb = storyboard.get(s, pid, version)
     movie = (sb.get("movie") or {}).get(rkey) or {}  # type: ignore[union-attr]
     storyboard.save(s, pid, version, movie=(sb.get("movie") or {}) | {rkey: movie | {"qc": qc}})  # type: ignore[union-attr]

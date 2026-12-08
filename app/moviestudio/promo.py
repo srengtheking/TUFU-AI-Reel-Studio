@@ -304,5 +304,9 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
     if cur.get("at") != movie["at"]:
         raise ProviderError("The movie was assembled again while the trailer was being made: start again")
     storyboard.save(s, pid, version, movie=(sb.get("movie") or {}) | {rkey: cur | {"promo": out}})  # type: ignore[union-attr]
+    from . import review
+
+    review.invalidate(s, pid, version, rkey, "the trailer, posters and reels were made again",
+                      ["trailer", "reel1", "reel2", "reel3", "poster-9x16", "poster-1x1"])
     files = [x["file"] for x in ([out.get("trailer")] if out.get("trailer") else []) + out.get("posters", []) + reels]
     return [], {"project_id": pid, "version": version, "quality": quality, "files": files, "notes": out["notes"]}

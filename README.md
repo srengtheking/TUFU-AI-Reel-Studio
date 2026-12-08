@@ -303,7 +303,7 @@ or your own licensed track, ducked under the voices), locally synthesised ambien
 English subtitle files. **Check quality** measures the finished movie (streams, length, loudness, black/frozen
 picture, silences, subtitles, Khmer lines, stale scenes) and makes only safe repairs. After a check that did not
 fail, **Trailer, posters and reels** cuts a 15–60 s trailer (ending kept out), 9:16 and 1:1 posters and up to 3
-short reels from the movie — nothing is published. Series and Telegram approval per piece are not built yet —
+short reels from the movie — nothing is published. Each piece can be sent for the owner's review (Telegram or web); series are not built yet —
 see [AI_MOVIE_STUDIO_GUIDE.md](AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
 
 ## Realistic AI Video Engine

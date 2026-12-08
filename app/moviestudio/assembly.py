@@ -424,6 +424,9 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         for old in mdir.glob(f"{out.stem}-*"):  # trailer, posters and reels cut from the previous version no longer match
             old.unlink(missing_ok=True)
         storyboard.save(s, pid, version, movie=(sb.get("movie") or {}) | {rkey: result})
+        from . import review
+
+        review.invalidate(s, pid, version, rkey, "the movie was made again")
     finally:
         storyboard.save(s, pid, version, status="ready")
     return [], {"project_id": pid, "version": version, "movie": result}

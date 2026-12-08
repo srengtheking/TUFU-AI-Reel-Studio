@@ -135,9 +135,12 @@ short enough and was cut by time (the job reports it). Streams: H.264 yuv420p, A
 trailer frames, the title card ("ឆាប់ៗនេះ" / coming soon), the reel end card and both posters — the Khmer title is
 shaped correctly. **Not listened to.** Final job time 50 s.
 
+Owner review (A14 part 2): trailer, reel 1 and the 9:16 poster sent to the owner's Telegram (3 messages delivered);
+the decisions are the owner's and were not yet observed.
+
 ## Not tested yet (not built)
 
-Character animation, per-event sound effects, series and Telegram movie approval. No AI video model runs on this PC. A safety checker for the image model is not
+Character animation, per-event sound effects, series. No AI video model runs on this PC. A safety checker for the image model is not
 installed (it needs a ~1.2 GB download: owner approval required); until then the owner approval gate is the safeguard.
 
 ## Recommendations

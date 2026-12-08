@@ -586,7 +586,28 @@ def a_agent(ctx: Ctx, tok: dict) -> str:
     return "OK"
 
 
-ACTIONS = {"approve": a_approve, "approve_platform": a_approve_platform, "reject_menu": a_reject, "reason": a_reason,
+def _movie_decide(ctx: Ctx, tok: dict, approve: bool) -> str:
+    from ..moviestudio import review
+
+    r = review.decide(ctx.s, tok["arg"], ctx.actor, approve, "" if approve else "rejected on Telegram")
+    if ctx.message_id:
+        ctx.client.edit_keyboard(ctx.chat, ctx.message_id, None)
+    lang = tgconfig.load(ctx.s).language
+    n = review.NAMES.get(lang, review.NAMES["en"])
+    word = n["approved"] if approve else n["rejected"]
+    ctx.say(f"{'✅' if approve else '❌'} {word}: {review.label(r['piece'], lang)} — {r['info'].get('title', '')} [{r['id'][:6]}]")
+    return word
+
+
+def a_movie_approve(ctx: Ctx, tok: dict) -> str:
+    return _movie_decide(ctx, tok, True)
+
+
+def a_movie_reject(ctx: Ctx, tok: dict) -> str:
+    return _movie_decide(ctx, tok, False)
+
+
+ACTIONS = {"movie_approve": a_movie_approve, "movie_reject": a_movie_reject, "approve": a_approve, "approve_platform": a_approve_platform, "reject_menu": a_reject, "reason": a_reason,
            "regen_menu": a_regen_menu, "regen": a_regen, "improve_menu": a_improve_menu, "improve_meta": a_improve_meta, "edit": a_edit,
            "cover_menu": a_cover_menu, "cover": a_cover, "lang_menu": a_lang_menu, "schedule_menu": a_schedule_menu, "schedule": a_schedule,
            "accounts_menu": a_accounts_menu, "accounts_toggle": a_accounts_toggle, "accounts_save": a_accounts_save, "details": a_details,

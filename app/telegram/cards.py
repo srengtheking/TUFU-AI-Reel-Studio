@@ -140,14 +140,14 @@ def tg_dir(settings: Settings, job_id: str) -> Path:
     return d
 
 
-def preview_file(settings: Settings, job_id: str, src: Path, info: dict) -> tuple[Path, bool]:
+def preview_file(settings: Settings, job_id: str, src: Path, info: dict, out_dir: Path | None = None) -> tuple[Path, bool]:
     """The video to send: the original when it fits Telegram's 50 MB upload limit, otherwise a compressed copy
-    (the original final video is never changed)."""
+    (the original final video is never changed). ``out_dir`` replaces the job's telegram folder (movie pieces)."""
     from .client import MAX_UPLOAD
 
     if src.stat().st_size <= MAX_UPLOAD:
         return src, False
-    out = tg_dir(settings, job_id) / f"{src.stem}-preview.mp4"
+    out = (out_dir or tg_dir(settings, job_id)) / f"{src.stem}-preview.mp4"
     if out.is_file() and out.stat().st_mtime >= src.stat().st_mtime and out.stat().st_size <= MAX_UPLOAD:
         return out, True
     dur = max(1.0, float(info.get("duration") or 60))
@@ -161,8 +161,8 @@ def preview_file(settings: Settings, job_id: str, src: Path, info: dict) -> tupl
     return out, True
 
 
-def thumb_file(settings: Settings, job_id: str, src: Path) -> Path | None:
-    out = tg_dir(settings, job_id) / f"{src.stem}-thumb.jpg"
+def thumb_file(settings: Settings, job_id: str, src: Path, out_dir: Path | None = None) -> Path | None:
+    out = (out_dir or tg_dir(settings, job_id)) / f"{src.stem}-thumb.jpg"
     if out.is_file() and out.stat().st_mtime >= src.stat().st_mtime:
         return out
     try:

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path as FsPath
 
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, HTTPException, Path, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -571,6 +571,66 @@ def movie_promo(b: PromoIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
     if problems := promo.check_ready(sb, assembly.render_key(b.quality, b.source)):
         raise HTTPException(409, "; ".join(problems))
     return _start(pid, version, "movie_promo", b.model_dump(), f"Trailer and reels ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")
+
+
+class ReviewIn(BaseModel):
+    quality: str = Field(default="preview", pattern=r"^(preview|final)$")
+    source: str = Field(default="stills", pattern=r"^(stills|real)$")
+    pieces: list[str] | None = Field(default=None, max_length=10)  # None = every piece not approved yet
+
+
+class DecisionIn(BaseModel):
+    approve: bool
+    reason: str = Field(default="", max_length=300)
+
+
+def _reviews(pid: str, version: int, rkey: str) -> dict:
+    from . import approvals
+    from .moviestudio import review
+
+    s = get_settings()
+    movie = ((_storyboard(pid, version).get("movie") or {}).get(rkey)) or {}
+    st = review.state(s, pid, version, rkey)
+    return {"pieces": [x | {"label": review.label(x["piece"]), "review": st.get(x["piece"])} for x in review.pieces(movie)] if movie else [],
+            "qc": (movie.get("qc") or {}).get("status"), "channel": approvals.channel(s)}
+
+
+@router.get("/api/movie-projects/{pid}/storyboards/{version}/reviews")
+def movie_reviews(pid: str = PID, version: int = Path(ge=1), quality: str = Query("preview", pattern=r"^(preview|final)$"),
+                  source: str = Query("stills", pattern=r"^(stills|real)$")) -> dict:
+    """The owner's review of each finished piece (movie, trailer, reels, posters), checked against the files now on disk."""
+    from .moviestudio import assembly
+
+    _project(pid)
+    return _reviews(pid, version, assembly.render_key(quality, source))
+
+
+@router.post("/api/movie-projects/{pid}/storyboards/{version}/reviews")
+def send_movie_reviews(b: ReviewIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
+    """Send pieces for the owner's review (Telegram with Approve / Reject when the bot is on). Nothing is published."""
+    from .approvals import ApprovalError
+    from .moviestudio import assembly, review
+
+    _project(pid)
+    rkey = assembly.render_key(b.quality, b.source)
+    try:
+        r = review.request(get_settings(), pid, version, rkey, b.pieces, actor="web")
+    except ApprovalError as e:
+        raise HTTPException(409, str(e)) from e
+    return _reviews(pid, version, rkey) | {"sent": len(r["sent"]), "telegram": r["telegram"]}
+
+
+@router.post("/api/movie-reviews/{rid}/decision")
+def decide_movie_review(b: DecisionIn, rid: str = Path(pattern=r"^[0-9a-f]{16}$")) -> dict:
+    """Approve or reject the exact file that was sent (refused if it changed, the movie failed QC, or approvals are
+    set to Telegram only)."""
+    from .approvals import ApprovalError
+    from .moviestudio import review
+
+    try:
+        return review.decide(get_settings(), rid, "web", b.approve, b.reason)
+    except ApprovalError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 MOVIE_TYPES = {".png": "image/png", ".mp4": "video/mp4", ".srt": "application/x-subrip; charset=utf-8",

@@ -104,6 +104,10 @@ def send_due(settings: Settings, client, limit: int = 10) -> int:  # type: ignor
             payload = json.loads(row["payload"])
             if row["kind"] == "approval":
                 mid = send_approval(settings, client, row["chat_id"], payload["approval_id"])
+            elif row["kind"] == "movie_review":
+                from ..moviestudio import review
+
+                mid = review.send_telegram(settings, client, row["chat_id"], payload["review_id"])
             else:
                 mid = str(client.send_message(row["chat_id"], payload["text"], payload.get("keyboard"))["message_id"])
             _done(settings, row["id"], mid)

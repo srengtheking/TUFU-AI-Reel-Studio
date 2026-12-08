@@ -703,6 +703,7 @@ function StoryboardPanel({ pid }) {
           </p>
           <FinishMovie
             pid={pid}
+            version={v}
             quality={quality}
             movie={sb?.movie?.[quality]}
             busy={!!job}
@@ -788,7 +789,7 @@ function StoryboardPanel({ pid }) {
   );
 }
 
-function FinishMovie({ pid, quality, movie, busy, onStart, onQc, onPromo }) {
+function FinishMovie({ pid, version, quality, movie, busy, onStart, onQc, onPromo }) {
   const { t } = useI18n();
   const [tracks, setTracks] = useState([]);
   const [own, setOwn] = useState([]);
@@ -901,6 +902,7 @@ function FinishMovie({ pid, quality, movie, busy, onStart, onQc, onPromo }) {
           </div>
           {movie.qc && <MovieQc qc={movie.qc} />}
           <Promo movie={movie} base={base} quality={quality} busy={busy} onPromo={onPromo} />
+          <Reviews pid={pid} version={version} quality={quality} movie={movie} />
         </div>
       )}
     </div>
@@ -1030,6 +1032,81 @@ function Promo({ movie, base, quality, busy, onPromo }) {
             </ul>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+const REVIEW_CHIP = { waiting: "queued", approved: "done", rejected: "failed", withdrawn: "failed" };
+
+/** The owner's review of each piece (A14 part 2): bound to the exact file, withdrawn by any change; never publishes. */
+function Reviews({ pid, version, quality, movie }) {
+  const { t } = useI18n();
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
+  const url = `/api/movie-projects/${pid}/storyboards/${version}/reviews`;
+  const load = useCallback(() => {
+    api(`${url}?quality=${quality}`)
+      .then(setData)
+      .catch((e) => setErr(e.message));
+  }, [url, quality]);
+  useEffect(load, [load, movie.at, movie.promo?.at, movie.qc?.at]);
+  const act = (p) =>
+    p
+      .then((r) => {
+        setErr("");
+        if (r && r.sent != null) setNote(r.telegram ? t("ms_rev_sent_tg") : t("ms_rev_sent_web"));
+        load();
+      })
+      .catch((e) => setErr(e.message));
+  const decide = (r, approve) => act(api(`/api/movie-reviews/${r.id}/decision`, { method: "POST", json: { approve } }));
+  if (!data || !data.pieces.length) return null;
+  const ready = data.qc && data.qc !== "fail";
+  const open = data.pieces.some((x) => x.review?.status !== "approved");
+  return (
+    <div style={{ marginTop: 16 }}>
+      <h4>{t("ms_rev")}</h4>
+      <p className="muted small">{ready ? t("ms_rev_note") : t("ms_promo_needs_qc")}</p>
+      <ul className="qc-list">
+        {data.pieces.map((x) => {
+          const r = x.review;
+          return (
+            <li key={x.piece}>
+              <b>{x.label}</b> <span className="muted small">{x.file}</span>{" "}
+              <span className={`chip ${REVIEW_CHIP[r?.status] || ""}`}>{r ? t(`ms_rev_${r.status}`) : t("ms_rev_none")}</span>
+              {r?.decided_by && <small className="muted"> · {r.decided_by}</small>}
+              {r?.reason && <small className="muted"> · {r.reason}</small>}
+              {r?.status === "waiting" && (
+                <span className="row" style={{ display: "inline-flex", gap: 6, marginLeft: 8 }}>
+                  {data.channel === "TELEGRAM_ONLY" ? (
+                    <small className="muted">{t("ms_rev_on_tg")}</small>
+                  ) : (
+                    <button className="btn" onClick={() => decide(r, true)}>
+                      {t("ms_rev_approve")}
+                    </button>
+                  )}
+                  <button className="btn" onClick={() => decide(r, false)}>
+                    {t("ms_rev_reject")}
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <button className="btn" disabled={!ready || !open} onClick={() => act(api(url, { method: "POST", json: { quality } }))}>
+        {t("ms_rev_send")}
+      </button>
+      {note && (
+        <p className="muted small" aria-live="polite">
+          {note}
+        </p>
+      )}
+      {err && (
+        <p className="error small" role="alert">
+          {err}
+        </p>
       )}
     </div>
   );

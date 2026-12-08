@@ -1,11 +1,10 @@
 # Next task
 
-**A14 part 2 — Approval per piece** (trailer, posters and reels done 2026-12-08)
+**Owner check — A14 review on Telegram** (built 2026-12-08)
 
-1. Send the movie, trailer and each reel for approval through the existing Telegram approval flow (one decision per
-   piece); a new cut of the movie (which deletes the promo files) must withdraw any approval.
-2. Never publish automatically; only approved pieces can go to the publishing queue.
-3. Optional: a separate Khmer subtitle track for the trailer/reels (the Khmer captions are burned in today).
+The trailer, reel 1 and the 9:16 poster of "អ្នកការពារប្រាសាទ…" (storyboard v4, preview) are waiting on Telegram with
+Approve / Reject buttons. Press one on each, then open Movie Studio → Finish the movie → Owner review to see the
+decision. Then: A15 per IMPLEMENTATION_PLAN.md. Optional: a separate Khmer subtitle track for trailer/reels.
 
 Realistic video (still open): the Test 3 re-run (production 0dda9beb…) resumes by itself about 2026-12-09 00:07 —
 look at the result.
