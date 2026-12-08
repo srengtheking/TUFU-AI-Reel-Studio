@@ -1,5 +1,15 @@
 # Next task
 
+**VoxCPM2 auto clone — live acceptance with your own recordings** (built 2026-12-08, unit-tested; live tests pending)
+
+You need: 2–3 recordings of your own voice (20–60 s each), one in Khmer and one in English. Also useful: one with
+background music, one with two people talking, and short acted clips (neutral, happy, sad, angry, a whisper, fast and
+slow speech). Start the services: `docker compose --profile voiceclean --profile voxcpm up -d`. Then: Voices → AI Voice
+Cleaner → upload → Auto Clone (consent statement) → listen to the preview → check language, transcript, emotion (score),
+style and similarity → try *Preview Voice* with Preserve / Detected / Custom. Record the results for tests 1–10 in
+VOICE_EMOTION_STYLE_TEST_REPORT.md, reporting **Khmer and English emotion results separately**. Finally, give a movie
+character your saved voice (Movie Studio → Cast) and render one horror and one documentary scene.
+
 **AI Voice Cleaner — live cloning comparison** (built and cleaning-tested 2026-12-08)
 
 Waiting for the owner's own authorised recording (10–60 s of your voice; a phone recording with some background is

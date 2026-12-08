@@ -123,6 +123,19 @@ class Settings:
     voice_ref_max_seconds: float = 30.0  # studio limit for a reference clip (VoxCPM2 itself sets no fixed length)
     voice_ref_min_seconds: float = 5.0
     local_only: bool = True
+    voice_auto_clone_enabled: bool = True
+    voice_auto_emotion_detection: bool = True
+    voice_auto_style_detection: bool = True
+    voice_auto_language_detection: bool = True
+    voice_auto_transcribe: bool = True
+    voice_auto_reference_selection: bool = True
+    voice_preserve_identity: bool = True
+    voice_preserve_emotion: bool = True  # new profiles default to "preserve" delivery (reference continuation)
+    voice_preserve_style: bool = True
+    voice_require_speaker_consent: bool = True  # cannot be turned off for cloning: consent is always required
+    voice_engine: str = "VOXCPM2"
+    voice_device: str = "AUTO"
+    voice_emotion_model: str = "speechbrain-iemocap"
     # Stock media (optional, user-supplied free API keys)
     pexels_api_key: str = ""
     pixabay_api_key: str = ""
@@ -319,6 +332,19 @@ def get_settings() -> Settings:
         voice_ref_max_seconds=float(os.getenv("VOICE_REF_MAX_SECONDS", "30") or 30),
         voice_ref_min_seconds=float(os.getenv("VOICE_REF_MIN_SECONDS", "5") or 5),
         local_only=_bool("LOCAL_ONLY", True),
+        voice_auto_clone_enabled=_bool("VOICE_AUTO_CLONE_ENABLED", True),
+        voice_auto_emotion_detection=_bool("VOICE_AUTO_EMOTION_DETECTION", True),
+        voice_auto_style_detection=_bool("VOICE_AUTO_STYLE_DETECTION", True),
+        voice_auto_language_detection=_bool("VOICE_AUTO_LANGUAGE_DETECTION", True),
+        voice_auto_transcribe=_bool("VOICE_AUTO_TRANSCRIBE", True),
+        voice_auto_reference_selection=_bool("VOICE_AUTO_REFERENCE_SELECTION", True),
+        voice_preserve_identity=_bool("VOICE_PRESERVE_IDENTITY", True),
+        voice_preserve_emotion=_bool("VOICE_PRESERVE_EMOTION", True),
+        voice_preserve_style=_bool("VOICE_PRESERVE_STYLE", True),
+        voice_require_speaker_consent=True,  # VOICE_REQUIRE_SPEAKER_CONSENT=false is ignored on purpose
+        voice_engine=(os.getenv("VOICE_ENGINE", "VOXCPM2") or "VOXCPM2").upper(),
+        voice_device=(os.getenv("VOICE_DEVICE", "AUTO") or "AUTO").upper(),
+        voice_emotion_model=os.getenv("VOICE_EMOTION_MODEL", "speechbrain-iemocap") or "speechbrain-iemocap",
         pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
         pixabay_api_key=os.getenv("PIXABAY_API_KEY", "").strip(),
         openverse_enabled=_bool("OPENVERSE_ENABLED", True),

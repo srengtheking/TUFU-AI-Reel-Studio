@@ -337,7 +337,7 @@ def tts_preview(req: TTSPreviewRequest) -> FileResponse:
     s = S()
     try:
         spec = voices.resolve(s, provider=req.provider, lang=req.lang, voice=req.voice, rate=req.rate,
-                              preset_id=req.preset_id, design=req.design, emotion=req.emotion)
+                              preset_id=req.preset_id, design=req.design, emotion=req.emotion, delivery=req.delivery)
         path = voices.preview(s, spec, req.text, req.lang)
     except ProviderError as e:
         raise _err(e) from e

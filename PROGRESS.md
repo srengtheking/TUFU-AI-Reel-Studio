@@ -1,6 +1,6 @@
 # TUFU AI Reel Studio — Progress
 
-Last updated: 2026-12-07 (Telegram bot + publishing approval). Resume from **Next action** at the bottom.
+Last updated: 2026-12-08 (VoxCPM2 auto voice cloning, emotion and style). Resume from **Next action** at the bottom.
 
 ## Environment (inspected 2026-12-04)
 - Windows 11 Pro, 16 logical CPUs, 15.5 GB RAM, **no NVIDIA GPU** (`nvidia-smi` absent). Free disk: C 249 GB, D 89 GB.
@@ -685,7 +685,33 @@ Not verified / limitations:
 - Open: owner's own recording for the live clone comparison; no dereverberation model; GPU path untested; server
   step texts English only; speaker margins modest (≤0.40 one voice vs 0.53 two voices).
 
+## Phase — VoxCPM2 auto voice cloning, emotion and style detection (2026-12-08)
+- Owner approved SpeechBrain IEMOCAP for emotion (2026-12-08); live acceptance uses the owner's own recordings and is
+  **pending** (owner: continue without waiting). IEMOCAP training data is research-only: noted for commercial use.
+- Service (`services/voiceclean`): modular `EMOTION_REGISTRY` (speechbrain-iemocap, rebuilt with transformers 5.27.0
+  without the repo's remote code), `POST /emotion` (per segment, 8 s windows), `POST /analyze` (librosa F0, pitch range/
+  variation, onset rate, pauses, loudness, effort, harmonicity, phrase endings), `POST /similarity` (ECAPA cosine).
+- Studio: `app/voiceclean/expressive.py` (Unknown below 0.60 score / 0.15 margin, acoustic style rules, delivery text,
+  Director delivery per emotion + genre), `app/voiceclean/autoclone.py` (job `voice_auto_clone`: clean → speaker check
+  (needs_speaker under 70 %) → Whisper language/transcript → emotion → acoustics → preset with profile → VoxCPM2 preview
+  → validation incl. ECAPA similarity), migration v26 (`voice_presets.profile`, `.delivery`, `voice_cleanings.preset_id`),
+  VOICE_* settings, `POST /api/voice-cleaner/auto-clone`, `GET …/auto-clone/settings`, preview/patch `delivery`.
+- VoxCPM2 provider: a control text is never sent together with prompt continuation (VoxCPM2 2.0.3's CLI refuses it).
+- Movie Director: character `voice.preset_id` (validated, kept across language changes); `spoken_parts(…, genre)` adds
+  per-line delivery; delivery in the scene cache key only for saved-voice lines (existing scene keys unchanged).
+- UI: `components/AutoClone.jsx` in the AI Voice Cleaner (all toggles, delivery modes, speaker choice, detected values,
+  notes, preview, save delivery), Movie Studio → Cast "Saved voice (VoxCPM2)"; en/km strings. Browser-checked: panel,
+  custom fields, consent gating, Khmer labels, no console errors.
+- Measured (8 TTS test cases, CPU): emotion 2.2–4.4 s per recording (first call 127.8 s incl. download), analysis
+  3.1–7.3 s, service RSS ≈1.5 GB. Model overconfident on TTS audio (calm English → angry up to 1.00; Khmer → happy 1.00)
+  → Preserve is the default delivery. VOICE_EMOTION_STYLE_TEST_REPORT.md, VOXCPM2_AUTO_CLONE_GUIDE.md.
+- Evidence: `tests/test_voice_autoclone.py` 10 passed; full suite 558 passed (895 s); ruff clean; frontend build ok; studio/worker/telegram/voiceclean rebuilt and live (`/api/voice-cleaner/auto-clone/settings`, migration v26 on the real DB: existing preset unchanged, consent refusal 422).
+- Open: live tests 1–10 in VOICE_EMOTION_STYLE_TEST_REPORT.md (owner's recordings), control-text effect on cloned
+  voices, style thresholds on real fast/slow/whispered speech, GPU.
+
 ## Next action
+V. Owner: record your own voice (Khmer + English, plus music/two-speaker/acted-emotion clips) and run the live auto
+   clone tests 1–10 in VOICE_EMOTION_STYLE_TEST_REPORT.md (see NEXT_TASK.md).
 T. Owner: approve or reject the 3 pieces on Telegram, then check the panel shows the decision. Next build: A15 per
    IMPLEMENTATION_PLAN.md (publishing approved movie pieces would use `review.is_approved`).
 R. Realistic video: run Tests 2–4 when the free quota allows (one production per day); on the NVIDIA PC benchmark

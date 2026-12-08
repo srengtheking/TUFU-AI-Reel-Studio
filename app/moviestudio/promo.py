@@ -62,9 +62,9 @@ def ranked(scenes: dict[int, dict], spans: list[dict], spoken: dict[int, list[di
     return sorted(seqs, key=lambda q: (-score(scenes[q], len(spoken.get(q) or [])), q))
 
 
-def line_windows(settings, scene: dict, cast: dict, lang: str) -> list[tuple[float, float, str]]:  # type: ignore[no-untyped-def]
+def line_windows(settings, scene: dict, cast: dict, lang: str, genre: str = "") -> list[tuple[float, float, str]]:  # type: ignore[no-untyped-def]
     """(start, end, who) of each spoken part inside the scene clip — the renderer's own timing."""
-    parts, _ = scenerender.spoken_parts(scene, cast, lang)
+    parts, _ = scenerender.spoken_parts(scene, cast, lang, genre)
     if not parts:
         return []
     speech = scenerender._speech(settings, parts, lang)  # cached voice lines: no new synthesis
@@ -211,8 +211,8 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
     size = tuple(movie["size"])
     spans = movieqc.timeline(movie, sb, rkey)
     span_of = {int(x["seq"]): x for x in spans}
-    windows = {q: line_windows(s, scenes[q], cast, lang) for q in span_of if q in scenes}
-    spoken = {q: scenerender.spoken_parts(scenes[q], cast, lang)[0] for q in windows}
+    windows = {q: line_windows(s, scenes[q], cast, lang, p.get("genre") or "") for q in span_of if q in scenes}
+    spoken = {q: scenerender.spoken_parts(scenes[q], cast, lang, p.get("genre") or "")[0] for q in windows}
     order = ranked(scenes, spans, spoken)
     if not order:
         raise ProviderError("The movie has no scenes to cut from")

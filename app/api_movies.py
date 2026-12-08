@@ -292,6 +292,15 @@ def character_voice_preview(cid: str = CID) -> FileResponse:
         raise HTTPException(404, "Character not found")
     v = ch["voice"]
     lang = v.get("lang") or "km"
+    if v.get("preset_id"):  # saved VoxCPM2 voice from the Voice Library (local; slower than Edge)
+        from . import voices
+
+        try:
+            spec = voices.resolve(s, provider="voxcpm", lang=lang, preset_id=str(v["preset_id"]))
+            path = voices.preview(s, spec, characters.sample_line(s, ch, lang), lang)
+        except ProviderError as e:
+            raise HTTPException(503, str(e)) from e
+        return FileResponse(path, media_type="audio/wav")
     try:
         path = tts.preview(
             s,

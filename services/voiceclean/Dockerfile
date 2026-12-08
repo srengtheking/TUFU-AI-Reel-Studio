@@ -15,6 +15,9 @@ RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu "demucs==
 # Apache-2.0 speaker embeddings (ECAPA-TDNN). 1.1.2 checked with torch 2.9.1 / Python 3.12 (pip --dry-run: adds only
 # HyperPyYAML, ruamel.yaml, sentencepiece). Model ~85 MB downloads once into HF_HOME (approved 2026-12-08).
 RUN pip install "speechbrain==1.1.2"
+# Apache-2.0. Used only to rebuild the IEMOCAP emotion model's wav2vec2 encoder from its checkpoint; 5.27.0 keeps the
+# installed huggingface_hub (4.x would downgrade it). Checked with pip --dry-run 2026-12-08.
+RUN pip install "transformers==5.27.0"
 # DeepFilterNet3 standalone binary (MIT/Apache-2.0); its Python package has no Python 3.12 wheel.
 ARG DEEPFILTER_URL=https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl
 ADD ${DEEPFILTER_URL} /usr/local/bin/deep-filter

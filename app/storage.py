@@ -45,6 +45,7 @@ HEAVY_KINDS = {
     "real_video",
     "voice_clean",
     "voice_clone_compare",
+    "voice_auto_clone",
 }
 PAUSE_S = 15 * 60
 

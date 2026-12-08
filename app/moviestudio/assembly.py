@@ -123,7 +123,7 @@ def check_ready(settings: Settings, project: dict, sb: dict, quality: str, sourc
             problems.append(f"Scene {seq}: render it in {quality} quality first" if source != "real"
                             else f"Scene {seq}: its AI video shots are not all accepted and cut yet")
         else:
-            parts, _ = scenerender.spoken_parts(scenes[seq], cast, project["lang"])
+            parts, _ = scenerender.spoken_parts(scenes[seq], cast, project["lang"], project.get("genre") or "")
             silent = None if parts else max(scenerender.MIN_SCENE, min(scenerender.MAX_SILENT, float(scenes[seq].get("duration_s") or 5)))
             extra = {"picture_key": info["picture_key"]} if info.get("picture_key") else {}
             if scenerender.scene_key(f | {"silent_seconds": silent} | extra, parts, size, settings) != info.get("key"):
@@ -346,7 +346,7 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
                 kind = ambience_for(sc) if use_amb else ""
                 kinds[sc["seq"]] = kind
                 for english, target in ((False, sub_km), (True, sub_en)):
-                    for cue in scenerender.scene_cues(s, sc, cast, p["lang"], size[0], fs, english=english):
+                    for cue in scenerender.scene_cues(s, sc, cast, p["lang"], size[0], fs, english=english, genre=p.get("genre") or ""):
                         target.append(cap.Cue(round(cue.start + offsets[i], 3), round(min(cue.end, durations[i]) + offsets[i], 3), cue.text))
             bed = work / f"bed{i:03d}.wav"
             _bed(ctx, kind, durations[i], bed)

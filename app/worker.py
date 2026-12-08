@@ -33,6 +33,10 @@ log = logging.getLogger("tufu.worker")
 
 def handle(ctx: JobContext) -> tuple[list[str], dict]:
     kind = ctx.job["kind"]
+    if kind == "voice_auto_clone":
+        from .voiceclean import autoclone
+
+        return autoclone.run(ctx)
     if kind in ("voice_clean", "voice_clone_compare"):
         from .voiceclean import pipeline as voiceclean
 

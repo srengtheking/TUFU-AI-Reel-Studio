@@ -200,3 +200,16 @@ Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pin
 | Sequential RAM | VoxCPM2 synthesis without cloning after a cleaning | cleaner models unloaded first; unload frees 1.47 GB → 607 MB |
 | UI | in-app browser, Voices page | upload/pick, settings, results, players, waveforms, measurements, speaker choice (live re-run), download link, consent-gated clone section; Khmer labels render; no console errors |
 | Not tested | — | live clone comparison (waits for the owner's recording), GPU path, real microphone recordings, overlapping speech |
+
+## VoxCPM2 auto voice cloning, emotion and style (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| New tests | `tests/test_voice_autoclone.py` | 10 passed (models mocked) |
+| Full suite | `.venv\Scripts\python.exe -m pytest -q` | 558 passed (895 s); ruff clean |
+| Frontend | `npm.cmd run build` | ok |
+| Images | `docker compose up -d --build studio worker telegram`; voiceclean image with transformers 5.27.0 | built and running; emotion model present (IEMOCAP, 4 labels) |
+| Live API | localhost:8090 | auto-clone settings endpoint ok; migration v26 applied, the existing preset keeps delivery `preserve` and an empty profile; a request without consent is refused (422) |
+| Emotion/analysis on 8 TTS cases | voiceclean service | 2.2–4.4 s / 3.1–7.3 s per recording; overconfident labels on TTS audio (VOICE_EMOTION_STYLE_TEST_REPORT.md) |
+| UI | in-app browser, Voices → AI Voice Cleaner | Auto Clone panel, custom delivery fields, consent gating, Khmer labels; no console errors |
+| Not tested | — | live auto clone with the owner's recordings (tests 1–10 pending), emotion accuracy (English and Khmer), control-text effect on cloned voices, Cast saved-voice select in the browser, GPU |

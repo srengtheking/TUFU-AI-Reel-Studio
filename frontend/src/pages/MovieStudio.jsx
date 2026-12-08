@@ -418,6 +418,12 @@ function Cast({ pid }) {
   const [d, setD] = useState(null);
   const [job, setJob] = useState(null);
   const [stamp, setStamp] = useState(0);
+  const [saved, setSaved] = useState([]); // VoxCPM2 voices from the Voice Library
+  useEffect(() => {
+    api("/api/voices/presets")
+      .then((ps) => setSaved(ps.filter((p) => p.engine === "voxcpm")))
+      .catch(() => {});
+  }, []);
   const load = useCallback(
     () =>
       api(`/api/movie-projects/${pid}/characters`)
@@ -521,6 +527,15 @@ function Cast({ pid }) {
               {c.data.role}
               {c.data.voice_type ? ` · ${human(c.data.voice_type)}` : ""}
             </p>
+            {saved.length > 0 && (
+              <Field label={t("ms_saved_voice")} hint={c.voice.preset_id ? t("ms_saved_voice_hint") : ""}>
+                <Select
+                  value={c.voice.preset_id || ""}
+                  onChange={(v) => saveVoice(c, { preset_id: v })}
+                  options={[{ value: "", label: t("ms_saved_voice_none") }, ...saved.map((p) => ({ value: p.id, label: p.name }))]}
+                />
+              </Field>
+            )}
             <Field label={t("ms_voice")}>
               <Select
                 value={c.voice.voice_id || ""}

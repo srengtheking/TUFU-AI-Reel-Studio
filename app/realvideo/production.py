@@ -143,7 +143,7 @@ def movie_plan(settings: Settings, project_id: str, version: int, clip_seconds: 
     frames = {int(f["seq"]): f for f in sb["frames"]}
     speech: dict[int, list[float]] = {}
     for sc in sp.get("scenes") or []:
-        parts, _ = scenerender.spoken_parts(sc, cast, p["lang"])
+        parts, _ = scenerender.spoken_parts(sc, cast, p["lang"], p.get("genre") or "")
         try:  # cached voice lines give exact lengths; without them the director estimates from the text
             speech[int(sc["seq"])] = [d for _, d in scenerender._speech(settings, parts, p["lang"])]
         except Exception:  # noqa: BLE001 - TTS offline: estimate

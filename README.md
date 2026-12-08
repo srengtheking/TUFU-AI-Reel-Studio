@@ -122,6 +122,16 @@ overlapping speech is not detected).
 Without the service: FFmpeg-only cleaning, no music removal. Details: AI_VOICE_CLEANER_GUIDE.md,
 VOXCPM_VOICE_CLONE_TEST_REPORT.md.
 
+**Auto Clone (VoxCPM2)** in the same panel goes from a recording to a saved voice in one click. It cleans the recording,
+picks one speaker (and asks you when several are present), detects the language and transcript (Whisper), the emotion
+(SpeechBrain IEMOCAP, 4 labels, *Unknown* when uncertain) and the speaking style (rules on measured pitch, speed, pauses
+and loudness). It then builds the reference, clones with VoxCPM2, checks a preview (speech, clipping, ECAPA similarity)
+and saves the voice profile. Consent is always required. By default a voice keeps the emotion and style of the recording
+(*Preserve*); *Detected* and *Custom* deliveries add a VoxCPM2 control text. In Movie Studio → Cast, a character can use
+a saved VoxCPM2 voice; the AI Movie Director then sets each line's delivery from the scene emotion and the genre.
+Emotion results on Khmer are untested, and live tests with your own recordings are pending. Details:
+VOXCPM2_AUTO_CLONE_GUIDE.md, VOICE_EMOTION_STYLE_TEST_REPORT.md.
+
 ### Operations
 
 ```powershell

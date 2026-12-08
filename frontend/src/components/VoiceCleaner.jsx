@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, uploadAsset, waitJob } from "../api.js";
 import { useI18n } from "../i18n.jsx";
+import AutoClone from "./AutoClone.jsx";
 import { AssetPicker, ErrorBox, Field, Select, Spinner, useToast } from "./ui.jsx";
 
 const OPTS = { auto: true, music: true, noise: true, echo: "auto", trim: true, normalize: true };
@@ -228,6 +229,7 @@ export default function VoiceCleaner({ onSaved }) {
           </span>
         )}
       </div>
+      {asset && <AutoClone asset={asset} onSaved={onSaved} />}
       {asset && (
         <>
           <fieldset>

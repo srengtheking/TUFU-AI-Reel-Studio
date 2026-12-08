@@ -99,6 +99,22 @@ order in IMPLEMENTATION_PLAN.md. NVIDIA work is prepared but **not tested** (the
 | GPU for the cleaner | Prepared, **not tested** | compose.gpu.yaml cu128 image, device AUTO |
 | UI (Voices → AI Voice Cleaner, en/km) | Implemented, browser-checked | every control backed by the API |
 
+## VoxCPM2 auto voice cloning, emotion and style (2026-12-08)
+
+| Area | Status | Notes |
+|---|---|---|
+| One-click auto clone (job `voice_auto_clone`) | Implemented, unit-tested with mocked models | clean → speaker → reference → Whisper → emotion → acoustics → preset → VoxCPM2 preview → validation; **live run pending the owner's recordings** |
+| Consent | Enforced | statement ≥20 characters required by the API; stored on the voice and in its profile |
+| Speaker choice | Implemented | stops with *needs speaker* when no voice has ≥70 % of the speech; nothing is saved before the choice |
+| Language + transcript | Implemented (reuses Whisper) | Khmer through the Khmer model; only km/en voices; Thai refused |
+| Emotion (SpeechBrain IEMOCAP, modular registry) | Implemented; **accuracy not established** | 4 labels; *Unknown* below 0.60 score / 0.15 margin; overconfident on TTS test audio; **Khmer untested**; IEMOCAP data is research-only: check before commercial use |
+| Style (acoustic rules) + voice characteristics | Implemented; thresholds are estimates | F0, pitch range/variation, onset rate, pauses, loudness, effort, harmonicity, phrase endings |
+| VoxCPM2 delivery: preserve / detected / custom | Implemented | preserve = continuation without control text (default); control text is never sent together with a prompt |
+| Voice profiles (migration v26) | Implemented, tested | `voice_presets.profile` JSON + `delivery`; old presets unchanged |
+| AI Movie Director | Implemented, unit-tested | character `voice.preset_id`; per-line delivery from emotion + scene mood + genre; delivery in the scene cache key |
+| UI (Auto Clone panel, Cast saved voice; en/km) | Implemented | toggles: Auto Clean / Emotion / Style / Language / Reference; Preserve identity (always); Preserve / Detected / Custom delivery; Preview Voice; Save Voice |
+| GPU | **Not tested** | no NVIDIA GPU on this PC; the cleaner and VoxCPM2 run on CPU, one model at a time |
+
 ## Next phases (dependency order)
 
 1. Movie project database + screenplay generator + story memory (scene-by-scene, Ollama, offline template fallback).

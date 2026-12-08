@@ -834,6 +834,12 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_voice_cleanings_asset ON voice_cleanings(asset_id, created_at)
     """,
+    # v26: automatic voice profiles (analysis, emotion, style, preview, quality) stored on the Voice Library preset
+    """
+    ALTER TABLE voice_presets ADD COLUMN profile TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE voice_presets ADD COLUMN delivery TEXT NOT NULL DEFAULT 'preserve';
+    ALTER TABLE voice_cleanings ADD COLUMN preset_id TEXT NOT NULL DEFAULT ''
+    """,
 ]
 
 

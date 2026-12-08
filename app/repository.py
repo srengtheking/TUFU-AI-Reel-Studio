@@ -435,10 +435,21 @@ class VoicePresetRepo:
         "cfg",
         "steps",
         "seed",
+        "profile",
+        "delivery",
     )
 
     def __init__(self, settings: Settings):
         self.s = settings
+
+    @staticmethod
+    def _out(row) -> dict:  # type: ignore[no-untyped-def]
+        d = dict(row)
+        try:
+            d["profile"] = json.loads(d.get("profile") or "{}")
+        except ValueError:
+            d["profile"] = {}
+        return d
 
     def add(self, preset: dict) -> dict:
         row = {
@@ -446,6 +457,8 @@ class VoicePresetRepo:
             **{k: preset[k] for k in self.FIELDS if k in preset},
             "created_at": time.time(),
         }
+        if isinstance(row.get("profile"), dict):
+            row["profile"] = json.dumps(row["profile"], ensure_ascii=False)
         with session(self.s) as c:
             c.execute(
                 f"INSERT INTO voice_presets ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
@@ -456,19 +469,20 @@ class VoicePresetRepo:
     def get(self, pid: str) -> dict | None:
         with session(self.s) as c:
             row = c.execute("SELECT * FROM voice_presets WHERE id=?", (pid,)).fetchone()
-        return dict(row) if row else None
+        return self._out(row) if row else None
 
     def list(self) -> list[dict]:
         with session(self.s) as c:
             return [
-                dict(r)
+                self._out(r)
                 for r in c.execute(
                     "SELECT * FROM voice_presets ORDER BY created_at DESC"
                 )
             ]
 
     def update(self, pid: str, changes: dict) -> dict | None:
-        changes = {k: v for k, v in changes.items() if k in self.FIELDS}
+        changes = {k: (json.dumps(v, ensure_ascii=False) if k == "profile" and isinstance(v, dict) else v)
+                   for k, v in changes.items() if k in self.FIELDS}
         if changes:
             with session(self.s) as c:
                 c.execute(
@@ -486,7 +500,7 @@ class VoicePresetRepo:
     def using_asset(self, aid: str) -> list[dict]:
         with session(self.s) as c:
             return [
-                dict(r)
+                self._out(r)
                 for r in c.execute(
                     "SELECT * FROM voice_presets WHERE ref_asset_id=?", (aid,)
                 )
