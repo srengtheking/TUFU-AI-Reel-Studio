@@ -707,6 +707,7 @@ function StoryboardPanel({ pid }) {
             movie={sb?.movie?.[quality]}
             busy={!!job}
             onStart={(json) => post(`storyboards/${v}/assemble`, json)}
+            onQc={(json) => post(`storyboards/${v}/qc`, json)}
           />
         </div>
       )}
@@ -786,7 +787,7 @@ function StoryboardPanel({ pid }) {
   );
 }
 
-function FinishMovie({ pid, quality, movie, busy, onStart }) {
+function FinishMovie({ pid, quality, movie, busy, onStart, onQc }) {
   const { t } = useI18n();
   const [tracks, setTracks] = useState([]);
   const [own, setOwn] = useState([]);
@@ -883,6 +884,9 @@ function FinishMovie({ pid, quality, movie, busy, onStart }) {
             <a className="btn" href={`${base}${movie.file}`} download>
               {t("ms_download_movie")}
             </a>
+            <button className="btn" disabled={busy} onClick={() => onQc({ quality, repair: true })}>
+              {t("ms_qc_run")}
+            </button>
             {Object.entries(movie.subtitles || {}).map(([lang, f]) => (
               <span key={lang} className="row" style={{ gap: 8 }}>
                 <a className="btn" href={`${base}${f}`} download>
@@ -894,7 +898,49 @@ function FinishMovie({ pid, quality, movie, busy, onStart }) {
               </span>
             ))}
           </div>
+          {movie.qc && <MovieQc qc={movie.qc} />}
         </div>
+      )}
+    </div>
+  );
+}
+
+const QC_ICON = { pass: "✓", warn: "!", fail: "✗" };
+
+/** Result of the movie QC job: every check with its status, the repairs made and what the owner must do. */
+function MovieQc({ qc }) {
+  const { t } = useI18n();
+  return (
+    <div style={{ marginTop: 12 }} aria-live="polite">
+      <h4>
+        {t("ms_qc")}: <span className={`chip ${qc.status === "pass" ? "done" : qc.status === "warn" ? "queued" : "failed"}`}>
+          {t(`ms_qc_${qc.status}`)}
+        </span>{" "}
+        <small className="muted">{fmtDate(qc.at)}</small>
+      </h4>
+      <ul className="qc-list">
+        {qc.checks.map((c) => (
+          <li key={c.id}>
+            <b aria-label={t(`ms_qc_${c.status}`)}>{QC_ICON[c.status]}</b> {c.label}
+            {c.scene ? ` (${t("ms_scene").replace("{n}", c.scene)})` : ""}: <span className="muted">{c.detail}</span>
+            {c.status !== "pass" && c.owner && <div className="warn small">{c.owner}</div>}
+          </li>
+        ))}
+      </ul>
+      {!!qc.repairs?.length && (
+        <>
+          <b>{t("ms_qc_repairs")}</b>
+          <ul>
+            {qc.repairs.map((r, i) => (
+              <li key={i}>{r.detail}</li>
+            ))}
+          </ul>
+          {qc.before && (
+            <p className="muted small">
+              {t("ms_qc_before")}: {t(`ms_qc_${qc.before.status}`)}
+            </p>
+          )}
+        </>
       )}
     </div>
   );

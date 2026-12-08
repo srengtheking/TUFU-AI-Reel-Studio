@@ -40,6 +40,8 @@ HEAVY_KINDS = {
     "movie_render",
     "character_refs",
     "storyboard",
+    "movie_qc",
+    "real_video",
 }
 PAUSE_S = 15 * 60
 

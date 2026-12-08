@@ -530,6 +530,25 @@ def assemble_movie(b: AssembleIn, pid: str = PID, version: int = Path(ge=1)) -> 
                   f"Movie ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")
 
 
+class QcIn(BaseModel):
+    quality: str = Field(default="preview", pattern=r"^(preview|final)$")
+    source: str = Field(default="stills", pattern=r"^(stills|real)$")
+    repair: bool = True  # safe automatic repairs (re-render stale scenes, loudness, subtitle timing); never publishes
+
+
+@router.post("/api/movie-projects/{pid}/storyboards/{version}/qc", status_code=202)
+def movie_qc(b: QcIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
+    """Measure the finished movie (streams, length, loudness, black/frozen picture, silences, subtitles, Khmer
+    lines, stale scenes) and repair what is safe; the rest becomes owner actions."""
+    from .moviestudio import assembly
+
+    p = _project(pid)
+    sb = _storyboard(pid, version)
+    if not (sb.get("movie") or {}).get(assembly.render_key(b.quality, b.source)):
+        raise HTTPException(409, "Finish the movie in this quality first")
+    return _start(pid, version, "movie_qc", b.model_dump(), f"Movie QC ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")
+
+
 MOVIE_TYPES = {".png": "image/png", ".mp4": "video/mp4", ".srt": "application/x-subrip; charset=utf-8",
                ".vtt": "text/vtt; charset=utf-8"}
 

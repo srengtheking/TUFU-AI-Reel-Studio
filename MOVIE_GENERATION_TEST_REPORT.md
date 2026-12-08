@@ -104,9 +104,25 @@ Live findings fixed:
 compressor (same settings family as the reels), but nobody has listened to the result yet. No per-event sound effects
 (door, footsteps): ambience beds only.
 
+## A13 — movie QC (live, 2026-12-08)
+
+Same project, storyboard v4, Docker on this PC, `POST …/storyboards/4/qc` with repair on.
+
+| Movie | Time | Result |
+|---|---|---|
+| Preview 720×1280, 288.9 s | 13.5 s | 11 pass, 1 warn, 0 fail; no repair needed |
+| Final 1080×1920, 288.9 s | 20.0 s | 11 pass, 1 warn, 0 fail; no repair needed |
+
+Passed: H.264 yuv420p + AAC + 2 subtitle tracks; length adds up (288.9 s); −15.8 LUFS / −1.4 dBTP; no black or frozen
+picture inside the scenes; no silence over 2.5 s in speaking scenes; Khmer 77 cues and English 76 cues with clean
+timing; 37 of 37 Khmer lines pass the gate (script and form only — not reviewed by a Khmer speaker); all scene
+renders current. **Warning:** scenes 273 s for a 3-minute plan (+51 %); longest scenes 3 (42 s), 7 (37 s), 9 (35 s) —
+reported, not trimmed. The repair paths (loudness, subtitle timing, stale scene re-render) were tested on test movies,
+not on this one.
+
 ## Not tested yet (not built)
 
-Character animation, per-event sound effects, QC of a movie, posters, trailers, reels,
+Character animation, per-event sound effects, posters, trailers, reels,
 series and Telegram movie approval. No AI video model runs on this PC. A safety checker for the image model is not
 installed (it needs a ~1.2 GB download: owner approval required); until then the owner approval gate is the safeguard.
 

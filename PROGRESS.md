@@ -561,7 +561,27 @@ Not verified / limitations:
 - Not verified / blocked: lip sync (no model), two-character and Khmer realistic movies live (free quota),
   any local model (**no NVIDIA GPU, no ComfyUI**: the hardware blocker).
 
+## Phase — Movie Studio A13: movie QC and automatic scene repair (2026-12-08)
+- Added: `app/moviestudio/movieqc.py` (job `movie_qc`): ffprobe streams; title + scenes + credits add up; scenes vs
+  the project's planned minutes (warn, longest scenes named, never trimmed); one FFmpeg pass (`review.measure`) for
+  loudness/true peak, black and frozen picture, silences, each tied to its scene through the movie timeline (cards
+  and scene edges excluded); every subtitle file (short/overlapping/late cues, speaking scene without a cue, English
+  reading speed and line length); every spoken line through `khmer_translation_ok`; scenes changed or re-rendered
+  after the movie. Safe repairs, max 2 rounds, logged, previous file kept as `*.before-repair.mp4`: re-render stale
+  scenes + assemble again with the movie's own settings (assembly now stores `timeline` and `params`), loudness gain
+  + limiter (audio only), subtitle timing fix + re-mux. Black/frozen pictures, Khmer lines and length are owner
+  actions (pictures are never re-approved automatically). `POST …/storyboards/{v}/qc`; "Check quality" + results in
+  the Finish-the-movie panel (en/km).
+- Evidence: tests/test_movieqc.py 6 passed (clean movie; quiet movie → loudness repaired; late/short cue → fixed and
+  re-muxed; 2.5 s black inside scene 1 → owner action, no silent fix; edited scene → re-rendered + re-assembled with
+  the same music; bad Khmer lines → owner action). Live, Docker, project cd31354d storyboard v4: preview 13.5 s,
+  final 1080p 20.0 s, both 11 pass / 1 warn / 0 fail — the warning is the length: scenes 273 s for 180 s planned
+  (+51 %), longest scenes 3 (42 s), 7 (37 s), 9 (35 s). Nothing repaired, files untouched. Panel checked in the
+  in-app browser (no console errors).
+- Not verified: the frozen-picture check on a real-video movie; loudness repair on a real movie (tested on a test movie).
+
 ## Next action
+T. Movie Studio A14: trailer, poster and short reels from a finished movie (see NEXT_TASK.md).
 R. Realistic video: run Tests 2–4 when the free quota allows (one production per day); on the NVIDIA PC benchmark
    CogVideoX-2B / Wan 2.1 1.3B / MuseTalk via ComfyUI (owner approves each download). See NEXT_TASK.md.
 M. Movie Studio A13: movie QC + automatic scene repair (see NEXT_TASK.md). Before moving PCs: run

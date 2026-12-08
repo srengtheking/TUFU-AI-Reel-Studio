@@ -414,6 +414,10 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
                   "ambience": kinds if use_amb else {}, "ambience_volume": av, "subtitles": subs,
                   "lufs": loud["lufs"], "true_peak": loud["true_peak"], "at": time.time(),
                   "source": source, "video_models": models,
+                  # for movie QC and repair: where each scene sits on the movie timeline, and the settings used
+                  "timeline": [{"seq": sb["frames"][k]["seq"], "start": round(offsets[k + first_scene], 3),
+                                "end": round(offsets[k + first_scene] + durations[k + first_scene], 3)} for k in range(len(scene_clips))],
+                  "params": {k: v for k, v in pr.items() if k not in ("project_id", "version")},
                   "label": ("movie: generated AI video shots (motion-checked), voices, captions, music and ambience; no lip sync"
                             if source == "real" else
                             "movie: animated stills with camera moves, voices, captions, music and ambience (not AI video)")}

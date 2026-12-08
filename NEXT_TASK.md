@@ -1,5 +1,19 @@
 # Next task
 
+**A14 — Trailer, poster and short reels from a finished movie** (A13 movie QC done 2026-12-08)
+
+1. Trailer (30–60 s): pick the strongest scenes (QC must pass or warn only), cut with titles, music and a "coming
+   soon"/title card, Khmer + English subtitles; labelled with the same honest sources as the movie.
+2. Poster (1080×1920 and 1:1): a storyboard frame or a generated still with the Khmer + English title, shaped with
+   libass/Noto Sans Khmer and checked by eye.
+3. Reels: 15–60 s clips per scene or per dialogue moment through the existing Long Video to Reels path.
+4. Never published automatically: each piece goes to the existing approval flow; QC first.
+
+Realistic video (still open): the Test 3 re-run (production 0dda9beb…) resumes by itself about 2026-12-09 00:07 —
+look at the result.
+
+Earlier queue (unchanged):
+
 **R — Realistic AI video: remaining live acceptance tests, then Phase B benchmarks**
 
 0. Test 3 re-run (production 0dda9beb…) is paused by the free quota and resumes ~2026-12-09 00:07: look at its

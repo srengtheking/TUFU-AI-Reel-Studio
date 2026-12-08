@@ -34,7 +34,8 @@ order in IMPLEMENTATION_PLAN.md. NVIDIA work is prepared but **not tested** (the
 | Movie projects DB, wizard, durations 1–90 min (API 1–180) | Implemented, Live | migration v19; page AI Movie Studio → Movie projects |
 | Screenplay (acts, chapters, dialogue), story memory, continuity check | Implemented, Live (3-minute Khmer) | chapter checkpoints, resume after restart or failure, translation cache, Khmer quality gate + re-translate; live: 18 of 37 lines clean Khmer, 19 kept in English (local CPU model); see MOVIE_GENERATION_TEST_REPORT.md |
 | Character library, reference sheets, character voices | Implemented, Live | library per story universe, Edge TTS voice + pitch/speed per character, voice preview (live), AI reference sheets via the local image service (live, CPU ~1 min each) or labelled placeholder cards; child characters drawn age-appropriate after a live fix. Not yet: VoxCPM per character, uploaded voice clips |
-| Storyboard versions, scene-level render cache and regeneration | Missing | whole movie re-renders |
+| Storyboard versions, scene-level render cache and regeneration | Implemented, Live | A11: versions, cached scene renders, single-scene redo, owner approval gate |
+| Movie QC and automatic scene repair | Implemented, Live | A13: streams, length (vs plan, never trimmed), loudness, black/frozen picture and silences per scene, subtitles, Khmer gate, stale scenes; safe repairs (re-render + re-assemble, loudness, subtitle timing), everything else an owner action |
 | CPU animation engine | Partial | camera moves, parallax, transitions, grade/grain/flicker; no character animation, no lip sync |
 | Real AI video (Wan 2.2 / LTX) | Partial, **not on this hardware** | only via free remote Hugging Face Spaces / ComfyUI when reachable; no local GPU |
 | Movie audio (dialogue, SFX, ducking) | Partial | narration, music, loudness normalisation; no dialogue mix / SFX library |
