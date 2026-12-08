@@ -92,7 +92,7 @@ order in IMPLEMENTATION_PLAN.md. NVIDIA work is prepared but **not tested** (the
 | Echo | **Measured only** | no dereverberation model installed; never reported as removed |
 | Silence trim, loudness, model sample rate from config.json | Implemented, tested | 16 kHz from `data/models/VoxCPM2/config.json` |
 | Quality inspector (measured values) | Implemented | levels, background in pauses, tonal hint, clipping, echo decay, speech amount |
-| Speaker selection | **Partial** | pitch grouping separates clearly different voices; two similar voices not separated; overlap not detected |
+| Speaker selection | Implemented (approximate) | SpeechBrain ECAPA embeddings: all 8 test cases grouped correctly incl. two similar male voices; overlap not detected; pitch fallback |
 | Clean reference by default for new cloned voices | Implemented, tested | original on request |
 | Original vs cleaned clone comparison | Implemented, tested with a stand-in synthesiser | **live run waits for the owner's recording** |
 | Sequential RAM with VoxCPM2 | Implemented, live-checked | heavy lock + unload both ways; malloc_trim frees memory |

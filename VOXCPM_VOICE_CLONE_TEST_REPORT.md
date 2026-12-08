@@ -18,7 +18,7 @@ hum (fan). Because the clean speech is known, the cleaned audio could be measure
 | 2 Khmer + traffic | done, cleaned | Demucs + DeepFilterNet | 1 | -27.2 → -66.6 dB | 6.3 → 40.9 dB | 21.1 s @ 16 kHz | 37.1 s | 1820 MB |
 | 3 English + music | done, cleaned | Demucs + DeepFilterNet | 1 | -27.4 → -120 dB (digital silence) | 8.9 → 97.2 dB | 22.8 s @ 16 kHz | 52.9 s | 1873 MB |
 | 4 English + fan | done, cleaned | Demucs + DeepFilterNet | 1 | -39.9 → -81.0 dB | 20.5 → 58.3 dB | 22.5 s @ 16 kHz | 47.0 s | 1874 MB |
-| 5 two similar voices | done, original | none (clean) | **1 (wrong: 2 voices)** | -120 → -120 dB | — | 30.0 s, **mixes both voices** | 4.1 s | — |
+| 5 two similar voices | done, original | none (clean) | 1 with pitch grouping (wrong); **2 with ECAPA (see below)** | -120 → -120 dB | — | pitch: 30.0 s mixing both voices; ECAPA: 21.0 s of one voice | 4.1 s | — |
 | 5b Khmer + English voices | done, original | none (clean) | 2 (correct) | -120 → -120 dB | — | 21.3 s of voice 1; voice 2 choosable (10.3 s, checked in the UI) | 3.8 s | — |
 | 6 MP4 (English + fan) | done, cleaned | extract + Demucs + DeepFilterNet | 1 | -39.9 → -80.9 dB | 20.5 → 58.2 dB | 22.5 s @ 16 kHz | 47.6 s | 1884 MB |
 | 7 clean Khmer | done, original | none (skipped) | 1 | -120 → -120 dB | — | 21.3 s @ 16 kHz | 3.5 s | — |
@@ -42,6 +42,25 @@ Timing split (case 3): extract 0.3 s, measure 0.5 s, Demucs 43.5 s, DeepFilterNe
 - Pause background level uses the median of pause frames (speech edges had skewed it).
 - Memory: after unload the cleaner held 1.35 GB (Python keeps freed memory). `malloc_trim` added: measured
   1.47 GB → 607 MB after unload (230 MB when idle from a fresh start).
+
+## Speaker model added (SpeechBrain ECAPA, approved later the same day)
+
+Compatibility checked first: `pip install --dry-run speechbrain` in the cleaner image → speechbrain 1.1.2 with torch
+2.9.1 unchanged (adds HyperPyYAML, ruamel.yaml, sentencepiece). Model `speechbrain/spkrec-ecapa-voxceleb`
+(Apache-2.0): 85 MB, first load 27 s on CPU; embeddings for 2–10 segments: 2.6–5.0 s.
+
+Calibration (average-linkage cosine distance at which groups merge): one voice ≤ 0.40 (English, 10 short segments),
+Khmer 0.05; two similar male voices 0.53; Khmer vs English voices 0.87. Threshold 0.45.
+
+Live re-run of all 8 cases with the model:
+
+| Case | Voices found | Reference |
+|---|---|---|
+| 1–4, 6, 7 (one voice) | 1 (correct) | unchanged (21.1–22.8 s) |
+| 5 two similar male voices | **2 (correct; was 1 with pitch)** | 21.0 s of voice 1 only (0.2–9.8 s, 24.4–35.8 s) |
+| 5b Khmer + English voices | 2 (correct) | 21.3 s of voice 1 only |
+
+Cleaning numbers were unchanged; clean recordings now take 5–6 s (speaker embeddings added), peak cleaner RAM ≈1.95 GB.
 
 ## Sequential RAM with VoxCPM2 (live)
 

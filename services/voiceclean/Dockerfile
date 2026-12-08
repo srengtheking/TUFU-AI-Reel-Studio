@@ -12,6 +12,9 @@ RUN pip install --index-url ${TORCH_INDEX} "torch==${TORCH_VERSION}" "torchaudio
 # MIT: demucs, silero-vad. Versions checked for Python 3.12 before installing (pip download, 2026-12-08).
 RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu "demucs==4.1.0" "silero-vad==6.3" "soundfile==0.13.*" \
     "librosa==0.11.*" "fastapi==0.115.*" "uvicorn==0.34.*" psutil
+# Apache-2.0 speaker embeddings (ECAPA-TDNN). 1.1.2 checked with torch 2.9.1 / Python 3.12 (pip --dry-run: adds only
+# HyperPyYAML, ruamel.yaml, sentencepiece). Model ~85 MB downloads once into HF_HOME (approved 2026-12-08).
+RUN pip install "speechbrain==1.1.2"
 # DeepFilterNet3 standalone binary (MIT/Apache-2.0); its Python package has no Python 3.12 wheel.
 ARG DEEPFILTER_URL=https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/deep-filter-0.5.6-x86_64-unknown-linux-musl
 ADD ${DEEPFILTER_URL} /usr/local/bin/deep-filter

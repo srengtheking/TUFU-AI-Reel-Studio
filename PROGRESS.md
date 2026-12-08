@@ -679,8 +679,11 @@ Not verified / limitations:
   peak RAM ≈1.9 GB; live unload before VoxCPM2 checked; UI checked in the in-app browser (results, speaker choice, Khmer labels).
 - Fixed during live tests: MFCC speaker grouping (split one voice into up to 10) → pitch grouping on cleaned audio;
   Demucs weights now persist in data/models/hf-cache; robust pause level; memory returned after unload.
-- Open: owner's own recording for the live clone comparison; similar voices not separated (needs a speaker-embedding
-  model, approval); no dereverberation model; GPU path untested; server step texts English only.
+- Speaker model (owner-approved later 2026-12-08): SpeechBrain 1.1.2 ECAPA-TDNN (Apache-2.0, 85 MB), compatibility
+  checked with a dry-run first; threshold 0.45 calibrated on the 8 cases; live re-run: all 8 grouped correctly, incl.
+  two similar male voices (pitch grouping had missed them); pitch stays as fallback.
+- Open: owner's own recording for the live clone comparison; no dereverberation model; GPU path untested; server
+  step texts English only; speaker margins modest (≤0.40 one voice vs 0.53 two voices).
 
 ## Next action
 T. Owner: approve or reject the 3 pieces on Telegram, then check the panel shows the decision. Next build: A15 per

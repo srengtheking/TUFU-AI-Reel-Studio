@@ -14,9 +14,9 @@ Where: **Voices → AI Voice Cleaner** (English and Khmer UI).
 | Music / background separation | Demucs 4.1.0, model `htdemucs` (Hugging Face `adefossez/HTDemucs`) | MIT | ~81 MB, downloaded once on first use into `data/models/hf-cache` |
 | Noise removal | DeepFilterNet3, standalone `deep-filter` 0.5.6 binary (model built in) | MIT / Apache-2.0 | ~20 MB |
 | Extraction, trimming, loudness | FFmpeg (`loudnorm` I=-20 LUFS, TP -2 dB) | LGPL/GPL | in the image |
-| Voice grouping | median voice pitch per segment + clustering (approximate, see limits) | — | — |
+| Voice grouping | SpeechBrain 1.1.2 ECAPA-TDNN speaker embeddings (`speechbrain/spkrec-ecapa-voxceleb`) + clustering; voice pitch as fallback | Apache-2.0 | ~85 MB, downloaded once into `data/models/hf-cache` (approved 2026-12-08) |
 
-Not installed: UVR/MDX-Net (Demucs covers music separation), a dereverberation model, a speaker-embedding model.
+Not installed: UVR/MDX-Net (Demucs covers music separation), a dereverberation model.
 `deepfilterlib` (the Python package) has no wheel for Python 3.12, so the official standalone binary is used instead.
 
 ## Start it
@@ -100,11 +100,12 @@ settings reuses the earlier result. If too little clean speech remains, the resu
 
 ## Limits (measured, not guessed)
 
-- **Voice grouping is approximate.** It separates clearly different voices (Khmer male 128 Hz vs English voice
-  159–192 Hz: separated correctly). Two similar voices (two male voices at 128 and 140 Hz) were **not** separated; the
-  reference then mixed both. A speaker-embedding model (e.g. SpeechBrain ECAPA, Apache-2.0, ~80 MB) would be needed;
-  not downloaded without approval. Overlapping speech is not detected. When several people speak, choose a manual
-  segment and listen.
+- **Voice grouping is approximate.** With ECAPA embeddings (threshold 0.45, `VOICECLEAN_SPEAKER_THRESHOLD`) all 8 test
+  recordings were grouped correctly: one voice merged at ≤ 0.40 (short 1–2 s segments vary most), two similar male
+  voices split at 0.53, Khmer vs English voices at 0.87. The margins are modest: very short segments, whispering,
+  shouting or phone audio may still be split or merged wrongly. Without the model it falls back to voice pitch, which
+  only separates clearly different voices. Overlapping speech is not detected. When several people speak, check the
+  chosen segments and listen.
 - Separation is never perfect: listen to the cleaned audio and the removed sound before cloning.
 - Silero merges speech without pauses into one long segment, so a change of voice inside a segment cannot be cut out.
 - Step details and warnings come from the server in English (UI labels are translated).

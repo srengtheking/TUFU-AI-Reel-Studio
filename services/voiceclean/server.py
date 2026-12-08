@@ -3,8 +3,8 @@
 * Demucs ``htdemucs`` (MIT): separates the voice from background music (two stems: vocals / the rest).
 * Silero VAD 6 (MIT, model inside the wheel): speech segments.
 * DeepFilterNet3 (MIT/Apache-2.0, standalone ``deep-filter`` binary): speech enhancement / noise removal.
-* Speaker changes: median voice pitch per speech segment + agglomerative clustering. This is an *approximate*,
-  conservative grouping, not a diarization model: similar voices and overlapping speech are not detected.
+* Speaker changes: SpeechBrain ECAPA-TDNN speaker embeddings (Apache-2.0) + agglomerative clustering; median voice
+  pitch as a fallback. Approximate grouping, not a full diarization system: overlapping speech is not detected.
 
 Files are exchanged through the shared data volume (``/data/voiceclean`` only), never by URL. One request runs at a
 time; models are loaded on first use and unloaded after ``VOICECLEAN_IDLE_UNLOAD`` seconds or on ``/unload`` (the
@@ -36,6 +36,12 @@ IDLE_UNLOAD = float(os.getenv("VOICECLEAN_IDLE_UNLOAD", "300") or 300)
 DEVICE_PREF = (os.getenv("VOICECLEAN_DEVICE", "AUTO") or "AUTO").upper()
 THREADS = int(os.getenv("VOICECLEAN_THREADS", "0") or 0)
 DEMUCS_MODEL = os.getenv("VOICECLEAN_DEMUCS_MODEL", "htdemucs")
+# speaker embeddings (Apache-2.0, ~85 MB, owner-approved 2026-12-08); empty = pitch grouping only
+SPEAKER_MODEL = os.getenv("VOICECLEAN_SPEAKER_MODEL", "speechbrain/spkrec-ecapa-voxceleb")
+SPEAKER_DIR = Path(os.getenv("VOICECLEAN_SPEAKER_DIR", "/data/models/speechbrain/spkrec-ecapa-voxceleb"))
+# average-linkage cosine distance between voice groups. Calibrated 2026-12-08 on 8 test recordings: one voice merged at
+# <= 0.40 (short 1-2 s English segments), two similar male voices split at 0.53, Khmer vs English voices at 0.87.
+ECAPA_THRESHOLD = float(os.getenv("VOICECLEAN_SPEAKER_THRESHOLD", "0.45"))
 DF_BIN = os.getenv("VOICECLEAN_DEEPFILTER", "/usr/local/bin/deep-filter")
 if THREADS > 0:
     torch.set_num_threads(THREADS)
@@ -116,6 +122,26 @@ def _demucs():  # type: ignore[no-untyped-def]
     return _models["demucs"]
 
 
+def _speaker_model_present() -> bool:
+    if not SPEAKER_MODEL:
+        return False
+    hf = Path(os.environ.get("HF_HOME", str(Path.home() / ".cache" / "huggingface"))) / "hub"
+    return any((hf / f"models--{SPEAKER_MODEL.replace('/', '--')}").glob("snapshots/*/embedding_model.ckpt"))
+
+
+def _ecapa():  # type: ignore[no-untyped-def]
+    """SpeechBrain ECAPA-TDNN speaker encoder, or None when it is not installed/allowed (pitch grouping is used then)."""
+    if "ecapa" not in _models:
+        if not SPEAKER_MODEL or (not _speaker_model_present() and not ALLOW_DOWNLOAD):
+            return None
+        try:
+            from speechbrain.inference.speaker import EncoderClassifier
+        except ImportError:
+            return None
+        _models["ecapa"] = EncoderClassifier.from_hparams(source=SPEAKER_MODEL, savedir=str(SPEAKER_DIR), run_opts={"device": device()[0]})
+    return _models["ecapa"]
+
+
 def _silero():  # type: ignore[no-untyped-def]
     if "silero" not in _models:
         from silero_vad import load_silero_vad
@@ -188,9 +214,11 @@ def health() -> dict:
     return {"status": "ok", "device": dev, "device_reason": why, "torch": torch.__version__, "cuda_available": torch.cuda.is_available(),
             "demucs": {"model": DEMUCS_MODEL, "present": bool(cks), "checkpoints": cks, "allow_download": ALLOW_DOWNLOAD,
                        "loaded": "demucs" in _models, "license": "MIT"},
+            "speaker_model": {"model": SPEAKER_MODEL, "present": _speaker_model_present(), "loaded": "ecapa" in _models,
+                              "license": "Apache-2.0", "threshold": ECAPA_THRESHOLD},
             "silero_vad": {"present": True, "loaded": "silero" in _models, "license": "MIT"},
             "deepfilter": {"present": bool(_deepfilter_version()), "version": _deepfilter_version(), "license": "MIT/Apache-2.0"},
-            "speakers": "approximate (voice pitch grouping, not a diarization model; similar voices and overlapping speech not detected)",
+            "speakers": "approximate (ECAPA speaker embeddings when installed, else voice pitch; overlapping speech not detected)",
             "busy": _lock.locked(), "rss_mb": _rss_mb(), "idle_unload_s": IDLE_UNLOAD}
 
 
@@ -228,25 +256,30 @@ def vad(b: VadIn) -> dict:
 
 class SpeakersIn(PathIn):
     segments: list[dict]
-    # average-linkage distance in natural-log pitch units; 0.22 ≈ 25 % (≈ 4 semitones) apart
-    threshold: float = Field(default=0.22, ge=0.05, le=1.0)
+    threshold: float | None = Field(default=None, ge=0.05, le=1.5)  # None = the calibrated value of the method used
+    method: str = Field(default="auto", pattern=r"^(auto|ecapa|pitch)$")
+
+
+PITCH_THRESHOLD = 0.22  # natural-log pitch distance (≈ 25 %, ≈ 4 semitones); within one voice segments varied up to ~20 %
 
 
 @app.post("/speakers")
 def speakers(b: SpeakersIn) -> dict:
-    """Group speech segments by voice pitch (approximate, conservative). Calibrated on test recordings: within one
-    voice the per-segment median pitch varied up to ~20 %, so only voices whose typical pitch differs by more than
-    ~25 % (e.g. a man and a woman) are separated. Two similar voices are NOT separated, and MFCC averages were
-    measured to be unreliable for this (one voice looked like up to 10 voices). Segments under 1 s get the label of
-    the nearest segment."""
+    """Group speech segments by voice. Preferred: SpeechBrain ECAPA-TDNN speaker embeddings (cosine distance, average
+    linkage). Fallback: median voice pitch (separates only clearly different voices, e.g. a man and a woman).
+    Both are approximate; overlapping speech is not detected. Segments under 1 s get the label of the nearest segment."""
     src = _path(b.path)
 
     def go() -> dict:
         import librosa
+        import torch
         from scipy.cluster.hierarchy import fcluster, linkage
 
         audio = _load(src, 16000)[0]
-        feats, idx, pitch = [], [], []
+        enc = _ecapa() if b.method in ("auto", "ecapa") else None
+        if b.method == "ecapa" and enc is None:
+            raise HTTPException(409, "speaker model not available (VOICECLEAN_SPEAKER_MODEL / download not allowed)")
+        feats, idx, pitch = [], [], {}
         for i, sg in enumerate(b.segments):
             x = audio[int(sg["start"] * 16000): int(sg["end"] * 16000)]
             if len(x) < 16000:
@@ -254,29 +287,40 @@ def speakers(b: SpeakersIn) -> dict:
             f0 = librosa.yin(x, fmin=60, fmax=400, sr=16000, frame_length=1024, hop_length=320)
             rms = librosa.feature.rms(y=x, frame_length=1024, hop_length=320)[0][: len(f0)]
             v = f0[rms > np.percentile(rms, 40)]
-            if len(v) < 10:
-                continue
-            hz = float(np.median(v))
-            feats.append([np.log(hz)])
-            pitch.append(round(hz))
-            idx.append(i)
+            if len(v) >= 10:
+                pitch[i] = round(float(np.median(v)))
+            if enc is not None:
+                with torch.no_grad():
+                    e = enc.encode_batch(torch.from_numpy(np.ascontiguousarray(x))[None])[0, 0].float().cpu().numpy()
+                feats.append(e / (np.linalg.norm(e) + 1e-9))
+                idx.append(i)
+            elif i in pitch:
+                feats.append(np.array([np.log(pitch[i])]))
+                idx.append(i)
+        if enc is not None:
+            metric, t, method = "cosine", b.threshold or ECAPA_THRESHOLD, (
+                "SpeechBrain ECAPA-TDNN speaker embeddings + clustering (approximate; overlapping speech not detected)")
+        else:
+            metric, t, method = "euclidean", b.threshold or PITCH_THRESHOLD, (
+                "voice pitch grouping (approximate): separates clearly different voices such as a man and a woman; "
+                "similar voices are not separated and overlapping speech is not detected")
         labels = [0] * len(b.segments)
+        heights: list[float] = []
         if len(feats) >= 2:
-            groups = fcluster(linkage(np.array(feats), method="average", metric="euclidean"), t=b.threshold, criterion="distance")
-            for k, g in zip(idx, groups):
+            link = linkage(np.array(feats), method="average", metric=metric)
+            heights = [round(float(h), 3) for h in link[:, 2]]
+            for k, g in zip(idx, fcluster(link, t=t, criterion="distance")):
                 labels[k] = int(g) - 1
-            for i in range(len(b.segments)):  # short segments: nearest analysed one in time
-                if i not in idx and idx:
-                    labels[i] = labels[min(idx, key=lambda j: abs(j - i))]
+        for i in range(len(b.segments)):  # short segments: nearest analysed one in time
+            if i not in idx and idx:
+                labels[i] = labels[min(idx, key=lambda j: abs(j - i))]
         order: dict[int, int] = {}
         for lab in labels:
             order.setdefault(lab, len(order))
         out = [{**sg, "speaker": order[lab]} for sg, lab in zip(b.segments, labels)]
-        for k, hz in zip(idx, pitch):
+        for k, hz in pitch.items():
             out[k]["pitch_hz"] = hz
-        return {"segments": out, "speakers": len(order),
-                "method": "voice pitch grouping (approximate): separates clearly different voices such as a man and a woman; "
-                          "similar voices are not separated and overlapping speech is not detected"}
+        return {"segments": out, "speakers": len(order), "method": method, "threshold": t, "merge_heights": heights}
 
     return _run(go)
 

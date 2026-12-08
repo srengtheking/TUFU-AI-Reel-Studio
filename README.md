@@ -117,7 +117,8 @@ docker compose --profile voiceclean up -d --build voiceclean
 ```
 
 Measured on CPU (synthetic speech + CC0 music/noise): 37–77 s per 23–32 s recording, peak ≈1.9 GB RAM; background
-in pauses fell from about -28 dB to -67…-120 dB. Voice grouping is approximate (similar voices are not separated).
+in pauses fell from about -28 dB to -67…-120 dB. Voices are grouped with SpeechBrain ECAPA embeddings (approximate;
+overlapping speech is not detected).
 Without the service: FFmpeg-only cleaning, no music removal. Details: AI_VOICE_CLEANER_GUIDE.md,
 VOXCPM_VOICE_CLONE_TEST_REPORT.md.
 

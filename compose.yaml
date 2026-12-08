@@ -106,6 +106,8 @@ services:
       VOICECLEAN_DEVICE: ${VOICE_CLEANER_DEVICE:-AUTO}
       VOICECLEAN_IDLE_UNLOAD: ${VOICECLEAN_IDLE_UNLOAD:-300}
       VOICECLEAN_THREADS: ${VOICECLEAN_THREADS:-0}
+      VOICECLEAN_SPEAKER_MODEL: ${VOICECLEAN_SPEAKER_MODEL-speechbrain/spkrec-ecapa-voxceleb}
+      VOICECLEAN_SPEAKER_THRESHOLD: ${VOICECLEAN_SPEAKER_THRESHOLD:-0.45}
       TORCH_HOME: /data/models/torch
       HF_HOME: /data/models/hf-cache  # demucs 4.1 downloads htdemucs (adefossez/HTDemucs, ~81 MB) through the HF cache
     volumes:

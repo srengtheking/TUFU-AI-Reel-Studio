@@ -28,7 +28,7 @@ from ..db import session
 from ..providers import ProviderError
 from . import client, measure
 
-VERSION = "vc3"
+VERSION = "vc4"
 GAP_S = 0.25  # pause kept between joined speech segments
 LOUDNESS = "loudnorm=I=-20:TP=-2:LRA=11"
 
@@ -353,10 +353,11 @@ def _clean(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         segs_c = client.call(s, "/vad", {"path": client.rel(s, cleaned)})["segments"]
     after = measure.inspect(cleaned, segs_c)
     # voices are grouped on the cleaned audio (music in the original makes the same voice look like several)
-    speakers, method = 1, "not run (service not running or speaker selection off)"
+    speakers, method, sp_detail = 1, "not run (service not running or speaker selection off)", {}
     if up and s.voice_speaker_selection_enabled and after["segments"]:
         sp = client.call(s, "/speakers", {"path": client.rel(s, cleaned), "segments": after["segments"]})
         after["segments"], speakers, method = sp["segments"], sp["speakers"], sp["method"]
+        sp_detail = {"threshold": sp.get("threshold"), "merge_heights": sp.get("merge_heights")}
     # 8-9. reference selection
     x16 = measure.load(cleaned)
     manual = opts.get("segment") or []
@@ -409,7 +410,7 @@ def _clean(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
     _wave_png(cleaned, wd / "cleaned.png")
     res = {
         "status": status, "problems": problems, "steps": steps, "before": before, "after": after,
-        "speakers": speakers, "speaker_method": method,
+        "speakers": speakers, "speaker_method": method, "speaker_detail": sp_detail,
         "selected": chosen, "reference_seconds": total, "selection_notes": sel_notes,
         "model_sample_rate": sr_model, "sample_rate_source": sr_note,
         "reference_check": ref_check,

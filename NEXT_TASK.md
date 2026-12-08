@@ -7,8 +7,8 @@ fine). Then: Voices → AI Voice Cleaner → Upload recording → Clean voice �
 tick consent + write the statement → *Compare original vs cleaned clone* with one Khmer and one English sentence →
 record time, RAM and listening notes in VOXCPM_VOICE_CLONE_TEST_REPORT.md → *Save to Voice Library*.
 Start the services first: `docker compose --profile voiceclean --profile voxcpm up -d`.
-Optional (needs approval): a speaker-embedding model (SpeechBrain ECAPA, ~80 MB, Apache-2.0) so two similar voices
-can be told apart.
+Speaker model (SpeechBrain ECAPA) is installed: when your recording has other people talking, check the voice
+choice and the selected segments before cloning.
 
 
 **AI Movie Director acceptance** (built 2026-12-08, plan tested live; generation blocked)
