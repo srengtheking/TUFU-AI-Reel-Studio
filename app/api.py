@@ -356,7 +356,15 @@ def list_voice_presets() -> list[dict]:
 @router.post("/api/voices/presets", status_code=201)
 def create_voice_preset(req: VoicePresetIn) -> dict:
     s = S()
-    data = req.model_dump(exclude={"consent", "consent_statement"})
+    data = req.model_dump(exclude={"consent", "consent_statement", "use_original_reference"})
+    used = ""
+    if req.ref_asset_id and not req.use_original_reference and s.voice_clone_use_clean_reference:
+        from .voiceclean import pipeline as voiceclean
+
+        for c in voiceclean.for_asset(s, req.ref_asset_id, limit=5):  # newest finished cleaning of this recording
+            if c["status"] == "done" and c["ref_asset_id"] and c["result"].get("recommended") == "cleaned":
+                data["ref_asset_id"], used = c["ref_asset_id"], c["id"]
+                break
     if req.engine == "edge":
         data["edge_voice"] = tts.valid_voice(req.edge_voice, "km" if req.lang == "km" else "en")
     if req.ref_asset_id:
@@ -367,7 +375,8 @@ def create_voice_preset(req: VoicePresetIn) -> dict:
             raise HTTPException(400, "The reference audio is too short; use 5-30 seconds of clean speech")
         data["consent"] = req.consent_statement.strip()
         data["consent_at"] = time.time()
-    return _preset_out(VoicePresetRepo(s).add(data))
+    out = _preset_out(VoicePresetRepo(s).add(data))
+    return out | {"reference": "cleaned" if used else "original", "cleaning_id": used or None}
 
 
 @router.patch("/api/voices/presets/{pid}")

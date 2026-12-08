@@ -186,3 +186,17 @@ Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pin
 | Live plan | storyboard v4 of cd31354d… | 59 shots directed, restyled to fantasy, revision recorded; workflow off (owner decides) |
 | UI | in-app browser `#/director` | engine card, workflow diagram with live box states, controls; no console errors |
 | Not tested | — | any generation (no NVIDIA GPU; free quota used until ~2026-12-09 00:07), a live chain run, a live publish, lip sync |
+
+## AI Voice Cleaner for VoxCPM2 cloning (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Voice cleaner tests | `tests/test_voiceclean.py` | 8 passed |
+| Full suite | `.venv\Scripts\python.exe -m pytest -q` | 548 passed (1051 s); ruff clean |
+| Frontend | `npm.cmd run build` | ok |
+| Images | `docker compose --profile voiceclean build voiceclean`; `docker compose up -d --build studio worker telegram` | built; studio/worker/telegram/voiceclean healthy; `/api/voice-cleaner/status` reachable, CPU |
+| Live cleaning, 8 cases | API on localhost:8090 (VOXCPM_VOICE_CLONE_TEST_REPORT.md) | all finished; music/noise cases cleaned (SI-SDR +5.7…+14.9 dB), clean cases skipped in ≈4 s; 37–77 s per noisy recording; peak RAM ≈1.9 GB |
+| Speaker grouping | two-voice cases | Khmer + English voices separated correctly; two similar male voices **not** separated (limitation) |
+| Sequential RAM | VoxCPM2 synthesis without cloning after a cleaning | cleaner models unloaded first; unload frees 1.47 GB → 607 MB |
+| UI | in-app browser, Voices page | upload/pick, settings, results, players, waveforms, measurements, speaker choice (live re-run), download link, consent-gated clone section; Khmer labels render; no console errors |
+| Not tested | — | live clone comparison (waits for the owner's recording), GPU path, real microphone recordings, overlapping speech |

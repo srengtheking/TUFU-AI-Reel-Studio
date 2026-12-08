@@ -818,6 +818,22 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_movie_reviews_piece ON movie_reviews(project_id, version, rkey, piece)
     """,
+    # v25: AI Voice Cleaner runs (original asset -> cleaned reference asset; files cached under voiceclean/<key>)
+    """
+    CREATE TABLE IF NOT EXISTS voice_cleanings (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        cache_key TEXT NOT NULL,
+        options TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'queued',
+        job_id TEXT NOT NULL DEFAULT '',
+        ref_asset_id TEXT NOT NULL DEFAULT '',
+        result TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_voice_cleanings_asset ON voice_cleanings(asset_id, created_at)
+    """,
 ]
 
 

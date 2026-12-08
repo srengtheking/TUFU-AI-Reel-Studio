@@ -7,6 +7,7 @@ import { MOVIE } from "./i18n_movie.js";
 import { TELEGRAM } from "./i18n_telegram.js";
 import { REALVIDEO } from "./i18n_realvideo.js";
 import { DIRECTOR } from "./i18n_director.js";
+import { VOICECLEAN } from "./i18n_voiceclean.js";
 
 const en = {
   app: "TUFU AI Reel Studio",
@@ -691,6 +692,7 @@ const en = {
   ...TELEGRAM.en,
   ...REALVIDEO.en,
   ...DIRECTOR.en,
+  ...VOICECLEAN.en,
 };
 
 const km = {
@@ -1373,6 +1375,7 @@ const km = {
   ...TELEGRAM.km,
   ...REALVIDEO.km,
   ...DIRECTOR.km,
+  ...VOICECLEAN.km,
 };
 
 const DICTS = { en, km };

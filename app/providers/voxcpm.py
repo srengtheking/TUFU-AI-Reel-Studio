@@ -210,6 +210,10 @@ def synthesize(
     with heavy(settings, "VoxCPM2 speech synthesis", check=check):
         if settings.voxcpm_unload_ollama:
             ollama.unload_models(settings)
+        if settings.voiceclean_url:  # the voice cleaner's models leave RAM before VoxCPM2 loads
+            from ..voiceclean import client as voiceclean
+
+            voiceclean.unload(settings)
         for i, sentence in enumerate(sentences):
             if check:
                 check()

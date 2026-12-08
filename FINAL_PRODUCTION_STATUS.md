@@ -81,6 +81,24 @@ order in IMPLEMENTATION_PLAN.md. NVIDIA work is prepared but **not tested** (the
 | UI "Realistic AI Video Studio" | Implemented | en/km, backed by the API |
 | Live acceptance | Test 1 passed checks (stylised look); 2–5 not run; 6 passed (automated) | REALISTIC_MOVIE_TEST_REPORT.md |
 
+## AI Voice Cleaner for VoxCPM2 cloning (2026-12-08)
+
+| Area | Status | Notes |
+|---|---|---|
+| Upload WAV/MP3/M4A/AAC/FLAC/OGG/MP4/MOV/WebM, original preserved | Implemented, tested | existing upload validation; audio extracted with FFmpeg |
+| Music removal (Demucs htdemucs) | Implemented, live-tested | CPU; ≈30–50 s per 23–32 s recording |
+| Noise removal (DeepFilterNet3 binary) | Implemented, live-tested | FFmpeg FFT denoiser fallback without the service |
+| Speech detection (Silero VAD) | Implemented, live-tested | energy fallback without the service |
+| Echo | **Measured only** | no dereverberation model installed; never reported as removed |
+| Silence trim, loudness, model sample rate from config.json | Implemented, tested | 16 kHz from `data/models/VoxCPM2/config.json` |
+| Quality inspector (measured values) | Implemented | levels, background in pauses, tonal hint, clipping, echo decay, speech amount |
+| Speaker selection | **Partial** | pitch grouping separates clearly different voices; two similar voices not separated; overlap not detected |
+| Clean reference by default for new cloned voices | Implemented, tested | original on request |
+| Original vs cleaned clone comparison | Implemented, tested with a stand-in synthesiser | **live run waits for the owner's recording** |
+| Sequential RAM with VoxCPM2 | Implemented, live-checked | heavy lock + unload both ways; malloc_trim frees memory |
+| GPU for the cleaner | Prepared, **not tested** | compose.gpu.yaml cu128 image, device AUTO |
+| UI (Voices → AI Voice Cleaner, en/km) | Implemented, browser-checked | every control backed by the API |
+
 ## Next phases (dependency order)
 
 1. Movie project database + screenplay generator + story memory (scene-by-scene, Ollama, offline template fallback).

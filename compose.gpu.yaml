@@ -75,3 +75,12 @@ services:
     image: tufu-voxcpm:gpu
     environment:
       VOXCPM_DEVICE: ${GPU_VOXCPM_DEVICE:-cpu}
+
+  # Voice cleaner: VOICECLEAN_DEVICE=AUTO uses CUDA when PyTorch sees a GPU, otherwise the CPU.
+  voiceclean:
+    <<: *gpu
+    build:
+      context: services/voiceclean
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu128
+    image: tufu-voiceclean:gpu

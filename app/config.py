@@ -106,6 +106,23 @@ class Settings:
     comfyui_timeout: int = 600
     imagegen_url: str = ""  # optional local image service (services/imagegen), e.g. http://imagegen:8110
     imagegen_timeout: int = 900  # seconds per image (first call includes the model load)
+    # AI Voice Cleaner (services/voiceclean: Demucs, Silero VAD, DeepFilterNet; optional, local, free)
+    voiceclean_url: str = ""
+    voiceclean_timeout: int = 1800
+    voice_cleaner_enabled: bool = True
+    voice_auto_clean_enabled: bool = True  # clean automatically when interference is measured
+    voice_remove_background_music: bool = True
+    voice_remove_background_noise: bool = True
+    voice_reduce_echo: str = "AUTO"  # AUTO | true | false (no dedicated dereverberation model: see guide)
+    voice_trim_silence: bool = True
+    voice_normalize_audio: bool = True
+    voice_speaker_selection_enabled: bool = True
+    voice_clone_use_clean_reference: bool = True
+    voice_preserve_original: bool = True  # the uploaded file is never changed (always true in practice)
+    voice_cleaner_device: str = "AUTO"  # AUTO | CPU | CUDA (passed to the service)
+    voice_ref_max_seconds: float = 30.0  # studio limit for a reference clip (VoxCPM2 itself sets no fixed length)
+    voice_ref_min_seconds: float = 5.0
+    local_only: bool = True
     # Stock media (optional, user-supplied free API keys)
     pexels_api_key: str = ""
     pixabay_api_key: str = ""
@@ -286,6 +303,22 @@ def get_settings() -> Settings:
         comfyui_timeout=_int("COMFYUI_TIMEOUT", 600),
         imagegen_url=os.getenv("IMAGEGEN_URL", "").strip().rstrip("/"),
         imagegen_timeout=_int("IMAGEGEN_TIMEOUT", 900),
+        voiceclean_url=os.getenv("VOICECLEAN_URL", "").strip().rstrip("/"),
+        voiceclean_timeout=_int("VOICECLEAN_TIMEOUT", 1800),
+        voice_cleaner_enabled=_bool("VOICE_CLEANER_ENABLED", True),
+        voice_auto_clean_enabled=_bool("VOICE_AUTO_CLEAN_ENABLED", True),
+        voice_remove_background_music=_bool("VOICE_REMOVE_BACKGROUND_MUSIC", True),
+        voice_remove_background_noise=_bool("VOICE_REMOVE_BACKGROUND_NOISE", True),
+        voice_reduce_echo=(os.getenv("VOICE_REDUCE_ECHO", "AUTO").strip().upper() or "AUTO"),
+        voice_trim_silence=_bool("VOICE_TRIM_SILENCE", True),
+        voice_normalize_audio=_bool("VOICE_NORMALIZE_AUDIO", True),
+        voice_speaker_selection_enabled=_bool("VOICE_SPEAKER_SELECTION_ENABLED", True),
+        voice_clone_use_clean_reference=_bool("VOICE_CLONE_USE_CLEAN_REFERENCE", True),
+        voice_preserve_original=_bool("VOICE_PRESERVE_ORIGINAL", True),
+        voice_cleaner_device=(os.getenv("VOICE_CLEANER_DEVICE", "AUTO").strip().upper() or "AUTO"),
+        voice_ref_max_seconds=float(os.getenv("VOICE_REF_MAX_SECONDS", "30") or 30),
+        voice_ref_min_seconds=float(os.getenv("VOICE_REF_MIN_SECONDS", "5") or 5),
+        local_only=_bool("LOCAL_ONLY", True),
         pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
         pixabay_api_key=os.getenv("PIXABAY_API_KEY", "").strip(),
         openverse_enabled=_bool("OPENVERSE_ENABLED", True),

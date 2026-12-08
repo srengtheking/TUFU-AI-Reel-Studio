@@ -665,6 +665,23 @@ Not verified / limitations:
   shows "no storyboard yet" with *Prepare and make it automatically* / *Prepare the plan only* (en/km) instead of a
   broken version picker. Test: `test_a_project_without_storyboard_is_prepared_then_directed` (fake writer/images).
 
+## Phase — AI Voice Cleaner for VoxCPM2 cloning (2026-12-08)
+- Added: optional service `services/voiceclean` (Demucs 4.1.0 htdemucs, Silero VAD 6.3, DeepFilterNet3 0.5.6 binary,
+  FastAPI, one request at a time, idle unload + malloc_trim, path-restricted to `data/voiceclean`), compose profile
+  `voiceclean` + GPU override, `app/voiceclean/` (measure, client, pipeline), jobs `voice_clean` and
+  `voice_clone_compare` (heavy kinds), `app/api_voiceclean.py`, migration v25 (`voice_cleanings`), VOICE_* settings,
+  clean-reference default for new cloned presets (`use_original_reference` to opt out), VoxCPM2 unloads the cleaner
+  first, React `components/VoiceCleaner.jsx` on the Voices page (en/km strings in `i18n_voiceclean.js`).
+- Dependency checks before installing: demucs 4.1.0 and silero-vad 6.3 have Python 3.12 wheels; deepfilterlib has none
+  for 3.12 → standalone release binary. Downloads approved by the owner on 2026-12-08 (image ≈2.9 GB, htdemucs 81 MB).
+- Evidence: `tests/test_voiceclean.py` 8 passed; 8 live cleaning cases in Docker (VOXCPM_VOICE_CLONE_TEST_REPORT.md):
+  SI-SDR vs clean speech 2.9→17.5, 4.2→11.7, 4.8→19.7, 18.4→24.1, 18.4→24.0 dB; clean recordings skipped in ≈4 s;
+  peak RAM ≈1.9 GB; live unload before VoxCPM2 checked; UI checked in the in-app browser (results, speaker choice, Khmer labels).
+- Fixed during live tests: MFCC speaker grouping (split one voice into up to 10) → pitch grouping on cleaned audio;
+  Demucs weights now persist in data/models/hf-cache; robust pause level; memory returned after unload.
+- Open: owner's own recording for the live clone comparison; similar voices not separated (needs a speaker-embedding
+  model, approval); no dereverberation model; GPU path untested; server step texts English only.
+
 ## Next action
 T. Owner: approve or reject the 3 pieces on Telegram, then check the panel shows the decision. Next build: A15 per
    IMPLEMENTATION_PLAN.md (publishing approved movie pieces would use `review.is_approved`).

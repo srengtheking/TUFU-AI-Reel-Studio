@@ -83,6 +83,7 @@ docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
 | `worker` | Separate rendering worker (`python -m app.worker`) — durable SQLite queue, atomic claims, heartbeats, cancellation, restart recovery |
 | `ollama` | Local LLM server (optional to use) |
 | `voxcpm` | Optional VoxCPM2 TTS (profile `voxcpm`; internal port 8100 only) |
+| `voiceclean` | Optional AI Voice Cleaner: Demucs, Silero VAD, DeepFilterNet3 (profile `voiceclean`; internal port 8120 only) |
 
 Data lives in `.\data` (database `studio.db`, `assets\`, `jobs\<id>\out\`). Media is served only through `/media/<job>/<file>` for files listed as job outputs, plus explicit asset endpoints for your own library previews.
 
@@ -104,6 +105,21 @@ curl.exe http://localhost:8090/api/voices/status
 - **Captions** follow per-sentence VoxCPM2 audio lengths (each sentence is synthesised and cached separately).
 - **Benchmark** (speed, RAM, Whisper-based CER for EN/KM): `docker compose run --rm -v ${PWD}/scripts:/studio/scripts:ro worker python scripts/bench_voxcpm.py`
 - **Intel GPU:** not used. Docker Desktop exposes no GPU device to Linux containers here (`/dev/dxg` and `/dev/dri` absent), `torch.xpu.is_available()` is false in the container, and VoxCPM documents CPU/CUDA/MPS only. Inference is CPU-only.
+
+### AI Voice Cleaner (optional, before voice cloning)
+
+Voices → **AI Voice Cleaner** removes background music (Demucs htdemucs) and noise (DeepFilterNet3), finds speech
+(Silero VAD), trims silence, normalises loudness and builds a 16 kHz VoxCPM2 reference (rate read from the installed
+model). Free local models only; the upload is never changed; clean recordings are left alone.
+
+```powershell
+docker compose --profile voiceclean up -d --build voiceclean
+```
+
+Measured on CPU (synthetic speech + CC0 music/noise): 37–77 s per 23–32 s recording, peak ≈1.9 GB RAM; background
+in pauses fell from about -28 dB to -67…-120 dB. Voice grouping is approximate (similar voices are not separated).
+Without the service: FFmpeg-only cleaning, no music removal. Details: AI_VOICE_CLEANER_GUIDE.md,
+VOXCPM_VOICE_CLONE_TEST_REPORT.md.
 
 ### Operations
 

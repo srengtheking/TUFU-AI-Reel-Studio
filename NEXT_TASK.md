@@ -1,5 +1,16 @@
 # Next task
 
+**AI Voice Cleaner — live cloning comparison** (built and cleaning-tested 2026-12-08)
+
+Waiting for the owner's own authorised recording (10–60 s of your voice; a phone recording with some background is
+fine). Then: Voices → AI Voice Cleaner → Upload recording → Clean voice → listen to Original / Cleaned / Removed →
+tick consent + write the statement → *Compare original vs cleaned clone* with one Khmer and one English sentence →
+record time, RAM and listening notes in VOXCPM_VOICE_CLONE_TEST_REPORT.md → *Save to Voice Library*.
+Start the services first: `docker compose --profile voiceclean --profile voxcpm up -d`.
+Optional (needs approval): a speaker-embedding model (SpeechBrain ECAPA, ~80 MB, Apache-2.0) so two similar voices
+can be told apart.
+
+
 **AI Movie Director acceptance** (built 2026-12-08, plan tested live; generation blocked)
 
 After the free quota resets (~2026-12-09 00:07) and the Test 3 re-run has finished: open AI Movie Director, pick the

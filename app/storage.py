@@ -43,6 +43,8 @@ HEAVY_KINDS = {
     "movie_qc",
     "movie_promo",
     "real_video",
+    "voice_clean",
+    "voice_clone_compare",
 }
 PAUSE_S = 15 * 60
 

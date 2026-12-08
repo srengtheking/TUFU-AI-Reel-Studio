@@ -399,6 +399,8 @@ class VoicePresetIn(BaseModel):
         False  # "I am this speaker, or the speaker gave me permission to clone this voice"
     )
     consent_statement: str = Field(default="", max_length=500)
+    # the AI Voice Cleaner's cleaned reference is used when the recording had music/noise; True keeps the original
+    use_original_reference: bool = False
     cfg: float = Field(default=2.0, ge=0.5, le=5.0)
     steps: int = Field(default=10, ge=4, le=50)
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)

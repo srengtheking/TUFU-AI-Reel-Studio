@@ -16,6 +16,8 @@ x-studio: &studio
     # optional VoxCPM2 service (docker compose --profile voxcpm up -d); unreachable -> Edge TTS fallback
     VOXCPM_URL: ${VOXCPM_URL-http://voxcpm:8100}
     IMAGEGEN_URL: ${IMAGEGEN_URL-http://imagegen:8110}
+    # optional AI Voice Cleaner (docker compose --profile voiceclean up -d); unreachable -> FFmpeg-only cleaning
+    VOICECLEAN_URL: ${VOICECLEAN_URL-http://voiceclean:8120}
   volumes:
     - ./data:/data
   restart: unless-stopped
@@ -92,6 +94,32 @@ services:
     restart: unless-stopped
     mem_limit: ${VOXCPM_MEM_LIMIT:-5g}
     cpus: ${VOXCPM_CPUS:-4}
+
+  # Optional AI Voice Cleaner (Demucs htdemucs MIT, Silero VAD MIT, DeepFilterNet3 MIT/Apache-2.0), CPU by default.
+  # Start: docker compose --profile voiceclean up -d. Demucs weights (~80 MB) download on first use into data/models/torch.
+  voiceclean:
+    profiles: ["voiceclean"]
+    build: services/voiceclean
+    image: tufu-voiceclean:local
+    environment:
+      VOICECLEAN_ALLOW_DOWNLOAD: ${VOICECLEAN_ALLOW_DOWNLOAD:-true}
+      VOICECLEAN_DEVICE: ${VOICE_CLEANER_DEVICE:-AUTO}
+      VOICECLEAN_IDLE_UNLOAD: ${VOICECLEAN_IDLE_UNLOAD:-300}
+      VOICECLEAN_THREADS: ${VOICECLEAN_THREADS:-0}
+      TORCH_HOME: /data/models/torch
+      HF_HOME: /data/models/hf-cache  # demucs 4.1 downloads htdemucs (adefossez/HTDemucs, ~81 MB) through the HF cache
+    volumes:
+      - ./data:/data
+    expose:
+      - "8120"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8120/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    mem_limit: ${VOICECLEAN_MEM_LIMIT:-4g}
+    cpus: ${VOICECLEAN_CPUS:-4}
 
   imagegen:
     profiles: ["imagegen"]
