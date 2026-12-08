@@ -708,6 +708,7 @@ function StoryboardPanel({ pid }) {
             busy={!!job}
             onStart={(json) => post(`storyboards/${v}/assemble`, json)}
             onQc={(json) => post(`storyboards/${v}/qc`, json)}
+            onPromo={(json) => post(`storyboards/${v}/promo`, json)}
           />
         </div>
       )}
@@ -787,7 +788,7 @@ function StoryboardPanel({ pid }) {
   );
 }
 
-function FinishMovie({ pid, quality, movie, busy, onStart, onQc }) {
+function FinishMovie({ pid, quality, movie, busy, onStart, onQc, onPromo }) {
   const { t } = useI18n();
   const [tracks, setTracks] = useState([]);
   const [own, setOwn] = useState([]);
@@ -899,6 +900,7 @@ function FinishMovie({ pid, quality, movie, busy, onStart, onQc }) {
             ))}
           </div>
           {movie.qc && <MovieQc qc={movie.qc} />}
+          <Promo movie={movie} base={base} quality={quality} busy={busy} onPromo={onPromo} />
         </div>
       )}
     </div>
@@ -941,6 +943,93 @@ function MovieQc({ qc }) {
             </p>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+/** Trailer, posters and reels cut from the finished movie (A14). Needs a passed quality check; never publishes. */
+function Promo({ movie, base, quality, busy, onPromo }) {
+  const { t } = useI18n();
+  const [o, setO] = useState({ trailer_seconds: 30, reels: 3, posters: true });
+  const set = (k) => (val) => setO((x) => ({ ...x, [k]: val }));
+  const pr = movie.promo;
+  const ready = movie.qc && movie.qc.status !== "fail";
+  const nothing = !o.trailer_seconds && !o.reels && !o.posters;
+  const clip = (x, label) => (
+    <figure key={x.file} style={{ margin: 0 }}>
+      <video controls preload="metadata" src={`${base}${x.file}?t=${pr.at}`} style={{ maxWidth: 220, maxHeight: 390 }}>
+        {x.subtitles?.en && (
+          <track kind="subtitles" srcLang="en" label="English" src={`${base}${x.subtitles.en.replace(/\.srt$/, ".vtt")}`} />
+        )}
+      </video>
+      <figcaption className="small">
+        {label} · {Math.round(x.duration)} s{x.lufs != null && ` · ${x.lufs.toFixed(1)} LUFS`} ·{" "}
+        <a href={`${base}${x.file}`} download>
+          {t("ms_promo_download")}
+        </a>
+      </figcaption>
+    </figure>
+  );
+  return (
+    <div style={{ marginTop: 16 }}>
+      <h4>{t("ms_promo")}</h4>
+      <p className="muted small">{ready ? t("ms_promo_note") : t("ms_promo_needs_qc")}</p>
+      <div className="row" style={{ flexWrap: "wrap", gap: 12, alignItems: "end" }}>
+        <Field label={t("ms_promo_trailer")}>
+          <Select
+            value={String(o.trailer_seconds)}
+            onChange={(val) => set("trailer_seconds")(Number(val))}
+            options={[
+              { value: "0", label: t("ms_promo_none") },
+              ...[15, 30, 45, 60].map((n) => ({ value: String(n), label: `${n} s` })),
+            ]}
+          />
+        </Field>
+        <Field label={t("ms_promo_reels")}>
+          <Select
+            value={String(o.reels)}
+            onChange={(val) => set("reels")(Number(val))}
+            options={["0", "1", "2", "3"]}
+          />
+        </Field>
+        <Toggle checked={o.posters} onChange={set("posters")} label={t("ms_promo_posters")} />
+        <button className="btn" disabled={busy || !ready || nothing} onClick={() => onPromo({ ...o, quality })}>
+          {pr ? t("ms_promo_again") : t("ms_promo_make")}
+        </button>
+      </div>
+      {pr && (
+        <div style={{ marginTop: 12 }}>
+          <p className="muted small">
+            {pr.label}
+            {pr.music && ` · ${t("ms_music")}: ${pr.music}`}
+          </p>
+          <div className="row" style={{ flexWrap: "wrap", gap: 12, alignItems: "start" }}>
+            {pr.trailer && clip(pr.trailer, t("ms_promo_trailer"))}
+            {(pr.reels || []).map((r, i) => clip(r, `${t("ms_promo_reel")} ${i + 1} (${t("ms_scene").replace("{n}", r.scene)})`))}
+            {(pr.posters || []).map((p) => (
+              <figure key={p.file} style={{ margin: 0 }}>
+                <a href={`${base}${p.file}`} target="_blank" rel="noreferrer">
+                  <img
+                    src={`${base}${p.file}?t=${pr.at}`}
+                    alt={`${t("ms_promo_poster")} ${p.size.join("×")}`}
+                    style={{ maxWidth: 220, maxHeight: 390 }}
+                  />
+                </a>
+                <figcaption className="small">
+                  {t("ms_promo_poster")} {p.size.join("×")}
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+          {pr.notes?.length > 0 && (
+            <ul className="muted small">
+              {pr.notes.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );

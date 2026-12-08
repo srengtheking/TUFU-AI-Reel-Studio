@@ -93,6 +93,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .moviestudio.movieqc import run as run_movie_qc
 
         return run_movie_qc(ctx)
+    if kind == "movie_promo":
+        from .moviestudio.promo import run as run_movie_promo
+
+        return run_movie_promo(ctx)
     if kind == "movie_assemble":
         from .moviestudio.assembly import run as run_assembly
 

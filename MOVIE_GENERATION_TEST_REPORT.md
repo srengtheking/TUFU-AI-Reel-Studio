@@ -120,10 +120,24 @@ renders current. **Warning:** scenes 273 s for a 3-minute plan (+51 %); longest 
 reported, not trimmed. The repair paths (loudness, subtitle timing, stale scene re-render) were tested on test movies,
 not on this one.
 
+## A14 — trailer, posters and reels (live, 2026-12-08)
+
+Same project, storyboard v4, Docker on this PC, `POST …/storyboards/4/promo` (30 s trailer, 3 reels, posters).
+
+| Piece | Preview 720×1280 | Final 1080×1920 |
+|---|---|---|
+| Trailer | 29.1 s, −16.0 LUFS | 29.1 s, −16.0 LUFS, −3.5 dBTP |
+| Reels (scenes 4, 6, 8) | 31.1 / 27.5 / 32.3 s | same, −16.1 / −16.5 / −15.7 LUFS |
+| Posters | 1080×1920 + 1080×1080 | same |
+
+Trailer moments: scenes 2, 3, 4, 6, 8 in story order (the last scene, 9, is kept out); scene 3 had no spoken line
+short enough and was cut by time (the job reports it). Streams: H.264 yuv420p, AAC, English mov_text track. Viewed:
+trailer frames, the title card ("ឆាប់ៗនេះ" / coming soon), the reel end card and both posters — the Khmer title is
+shaped correctly. **Not listened to.** Final job time 50 s.
+
 ## Not tested yet (not built)
 
-Character animation, per-event sound effects, posters, trailers, reels,
-series and Telegram movie approval. No AI video model runs on this PC. A safety checker for the image model is not
+Character animation, per-event sound effects, series and Telegram movie approval. No AI video model runs on this PC. A safety checker for the image model is not
 installed (it needs a ~1.2 GB download: owner approval required); until then the owner approval gate is the safeguard.
 
 ## Recommendations

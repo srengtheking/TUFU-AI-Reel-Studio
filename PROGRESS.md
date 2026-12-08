@@ -580,8 +580,30 @@ Not verified / limitations:
   in-app browser (no console errors).
 - Not verified: the frozen-picture check on a real-video movie; loudness repair on a real movie (tested on a test movie).
 
+## Phase — Movie Studio A14: trailer, posters and reels (2026-12-08)
+- Added: `app/moviestudio/promo.py` (job `movie_promo`), `POST …/storyboards/{v}/promo` (409 until the movie has a
+  quality check that did not fail). Everything is cut from the finished movie file, so voices, burned-in captions and
+  the mix are the movie's own. Trailer (15–60 s): scenes ranked by a deterministic score (conflict/action words,
+  dialogue), the final scene left out, one whole spoken line per scene (dialogue first, timing from the renderer's
+  cached voice lines), story order, title card with "coming soon", the movie's music ducked under the voices, −16 LUFS,
+  English mov_text track + SRT/VTT. Posters 1080×1920 and 1080×1080: the key scene's approved picture (a movie frame
+  for AI-video movies), smooth dark gradient, Khmer + English title (libass), sources line. Reels (0–3): one scene each
+  from its start to the end of the last whole line within 30 s, plus a "watch the full movie" card, −16 LUFS.
+  Results in `movie[rkey].promo`; re-assembling the movie deletes the old files and record. Panel under the QC results
+  (en/km), with players, posters and downloads. Nothing is published.
+- Evidence: full suite 530 passed (ruff clean, frontend build ok); tests/test_promo.py 3 passed (scoring/ending excluded; whole-line moments and reel spans; 409 before QC,
+  422 for bad options, real FFmpeg trailer/posters/reels checked with ffprobe, files served, removed by a new cut).
+  Live, Docker, project cd31354d storyboard v4: preview and final each made trailer 29.1 s (scenes 2, 3, 4, 6, 8;
+  −16.0 LUFS, −3.5 dBTP; scene 3 had no line short enough and was cut by time — reported), reels from scenes 4, 6, 8
+  (31.1 / 27.5 / 32.3 s incl. 3 s card, −15.7 to −16.5 LUFS), posters 9:16 and 1:1. Final job 50 s. Frames, title
+  card, end card and both posters viewed: Khmer title shaped correctly. First poster had a hard band edge → replaced
+  by a gradient and re-made. Panel checked in the in-app browser (no console errors).
+- Not done / not verified: Telegram approval per trailer/reel (A14 part 2); the trailer has English subtitles as a
+  track and the Khmer captions burned in (no separate Khmer track); not listened to; reels are cut directly from the
+  movie, not through Long Video to Reels.
+
 ## Next action
-T. Movie Studio A14: trailer, poster and short reels from a finished movie (see NEXT_TASK.md).
+T. Movie Studio: Telegram approval per movie/trailer/reel (A14 part 2), then A15 per IMPLEMENTATION_PLAN.md.
 R. Realistic video: run Tests 2–4 when the free quota allows (one production per day); on the NVIDIA PC benchmark
    CogVideoX-2B / Wan 2.1 1.3B / MuseTalk via ComfyUI (owner approves each download). See NEXT_TASK.md.
 M. Movie Studio A13: movie QC + automatic scene repair (see NEXT_TASK.md). Before moving PCs: run

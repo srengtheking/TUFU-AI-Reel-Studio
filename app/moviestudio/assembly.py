@@ -421,6 +421,8 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
                   "label": ("movie: generated AI video shots (motion-checked), voices, captions, music and ambience; no lip sync"
                             if source == "real" else
                             "movie: animated stills with camera moves, voices, captions, music and ambience (not AI video)")}
+        for old in mdir.glob(f"{out.stem}-*"):  # trailer, posters and reels cut from the previous version no longer match
+            old.unlink(missing_ok=True)
         storyboard.save(s, pid, version, movie=(sb.get("movie") or {}) | {rkey: result})
     finally:
         storyboard.save(s, pid, version, status="ready")

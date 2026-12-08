@@ -1,13 +1,11 @@
 # Next task
 
-**A14 — Trailer, poster and short reels from a finished movie** (A13 movie QC done 2026-12-08)
+**A14 part 2 — Approval per piece** (trailer, posters and reels done 2026-12-08)
 
-1. Trailer (30–60 s): pick the strongest scenes (QC must pass or warn only), cut with titles, music and a "coming
-   soon"/title card, Khmer + English subtitles; labelled with the same honest sources as the movie.
-2. Poster (1080×1920 and 1:1): a storyboard frame or a generated still with the Khmer + English title, shaped with
-   libass/Noto Sans Khmer and checked by eye.
-3. Reels: 15–60 s clips per scene or per dialogue moment through the existing Long Video to Reels path.
-4. Never published automatically: each piece goes to the existing approval flow; QC first.
+1. Send the movie, trailer and each reel for approval through the existing Telegram approval flow (one decision per
+   piece); a new cut of the movie (which deletes the promo files) must withdraw any approval.
+2. Never publish automatically; only approved pieces can go to the publishing queue.
+3. Optional: a separate Khmer subtitle track for the trailer/reels (the Khmer captions are burned in today).
 
 Realistic video (still open): the Test 3 re-run (production 0dda9beb…) resumes by itself about 2026-12-09 00:07 —
 look at the result.

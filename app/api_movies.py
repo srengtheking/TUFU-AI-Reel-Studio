@@ -549,6 +549,30 @@ def movie_qc(b: QcIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
     return _start(pid, version, "movie_qc", b.model_dump(), f"Movie QC ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")
 
 
+class PromoIn(BaseModel):
+    quality: str = Field(default="preview", pattern=r"^(preview|final)$")
+    source: str = Field(default="stills", pattern=r"^(stills|real)$")
+    trailer_seconds: int = Field(default=30, ge=0, le=60)  # 0 = no trailer
+    reels: int = Field(default=3, ge=0, le=3)
+    posters: bool = True
+
+
+@router.post("/api/movie-projects/{pid}/storyboards/{version}/promo", status_code=202)
+def movie_promo(b: PromoIn, pid: str = PID, version: int = Path(ge=1)) -> dict:
+    """Cut a trailer, posters and short reels from the finished, quality-checked movie. Nothing is published."""
+    from .moviestudio import assembly, promo
+
+    p = _project(pid)
+    sb = _storyboard(pid, version)
+    if 0 < b.trailer_seconds < 15:
+        raise HTTPException(422, "A trailer is 15 to 60 seconds (or 0 for none)")
+    if not (b.trailer_seconds or b.reels or b.posters):
+        raise HTTPException(422, "Choose at least one: trailer, posters or reels")
+    if problems := promo.check_ready(sb, assembly.render_key(b.quality, b.source)):
+        raise HTTPException(409, "; ".join(problems))
+    return _start(pid, version, "movie_promo", b.model_dump(), f"Trailer and reels ({b.quality}) v{version}: {p['title'] or p['idea'][:60]}")
+
+
 MOVIE_TYPES = {".png": "image/png", ".mp4": "video/mp4", ".srt": "application/x-subrip; charset=utf-8",
                ".vtt": "text/vtt; charset=utf-8"}
 

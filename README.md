@@ -300,7 +300,10 @@ placeholder cards, never called AI images. **Storyboard and scenes**: one frame 
 service runs), scenes rendered as animated stills with each character's voice and Khmer/English captions, cached per
 scene, joined into a rough cut — not AI video. **Finish the movie** adds a title card, credits, music (built-in CC0
 or your own licensed track, ducked under the voices), locally synthesised ambience, loudness normalisation and Khmer +
-English subtitle files. Movie QC, trailers and series are not built yet —
+English subtitle files. **Check quality** measures the finished movie (streams, length, loudness, black/frozen
+picture, silences, subtitles, Khmer lines, stale scenes) and makes only safe repairs. After a check that did not
+fail, **Trailer, posters and reels** cuts a 15–60 s trailer (ending kept out), 9:16 and 1:1 posters and up to 3
+short reels from the movie — nothing is published. Series and Telegram approval per piece are not built yet —
 see [AI_MOVIE_STUDIO_GUIDE.md](AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
 
 ## Realistic AI Video Engine

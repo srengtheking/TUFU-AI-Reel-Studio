@@ -22,7 +22,7 @@ Exact next step: NEXT_TASK.md.
 | A11 | Storyboard versions; scene-level render jobs with cache, pause/resume, single-scene regeneration | done 2026-12-07 |
 | A12 | Movie audio: dialogue + narration + music + SFX mix, ducking; Khmer subtitles; titles and credits | done 2026-12-07 (SFX = synthesised ambience beds; no per-event sound effects) |
 | A13 | Movie assembly + movie QC + automatic scene repair | done 2026-12-08 (assembly in A12; QC + safe repairs in A13) |
-| A14 | Poster, 30-second trailer, 3 promotional reels; Telegram approval per movie/trailer/reel | |
+| A14 | Poster, 30-second trailer, 3 promotional reels; Telegram approval per movie/trailer/reel | trailer, posters, reels done 2026-12-08; Telegram approval per piece still open |
 | A15 | Series / episodes (shared universe memory already in the DB) | |
 | A16 | Production time estimator from measured scene benchmarks | |
 | A17 | Acceptance: 3-minute Khmer movie on CPU; then 5–10 minutes | |
