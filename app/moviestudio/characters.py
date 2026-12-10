@@ -162,6 +162,9 @@ def assign_voices(chars: list[dict], lang: str) -> list[dict]:
     out = []
     for ch in chars:
         v = dict(ch.get("voice") or {})
+        if v.get("preset_id"):  # a saved VoxCPM2 voice speaks any language: never replaced
+            out.append(v)
+            continue
         if (
             v.get("voice_id") and v.get("lang") == lang
         ):  # keep an existing (possibly edited) voice
@@ -276,7 +279,15 @@ def update(
         from ..providers import tts
 
         lang = v.get("lang") or "km"
-        if v.get("voice_id") not in {x["id"] for x in tts.VOICES.get(lang, [])}:
+        if v.get("preset_id"):  # a saved VoxCPM2 voice (Voice Library): the same voice in every scene, any language
+            from ..repository import VoicePresetRepo
+
+            pr = VoicePresetRepo(settings).get(str(v["preset_id"]))
+            if not pr or pr["engine"] != "voxcpm":
+                raise ValueError("choose a saved VoxCPM2 voice from the Voice Library")
+            if pr.get("ref_asset_id") and not pr.get("consent"):
+                raise ValueError("this cloned voice has no recorded consent")
+        elif v.get("voice_id") not in {x["id"] for x in tts.VOICES.get(lang, [])}:
             raise ValueError(f"unknown voice {v.get('voice_id')!r} for language {lang}")
         v["pitch"] = max(-40, min(40, int(v.get("pitch") or 0)))
         v["rate"] = max(-50, min(50, int(v.get("rate") or 0)))

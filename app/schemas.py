@@ -377,7 +377,8 @@ class TTSPreviewRequest(BaseModel):
     provider: Literal["edge", "voxcpm", "piper"] = "edge"
     preset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     design: str = Field(default="", max_length=300)
-    emotion: str = Field(default="", max_length=40)
+    emotion: str = Field(default="", max_length=200)  # a preset name or free delivery text ("sad, soft")
+    delivery: Literal["preserve", "auto", "custom"] | None = None  # try a saved voice with another delivery
 
 
 CONSENT_MIN = 20
@@ -392,13 +393,15 @@ class VoicePresetIn(BaseModel):
     edge_voice: str = Field(default="", max_length=80)
     rate: int = Field(default=0, ge=-50, le=50)
     design: str = Field(default="", max_length=300)
-    emotion: str = Field(default="", max_length=40)
+    emotion: str = Field(default="", max_length=200)
     ref_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     ref_text: str = Field(default="", max_length=2000)
     consent: bool = (
         False  # "I am this speaker, or the speaker gave me permission to clone this voice"
     )
     consent_statement: str = Field(default="", max_length=500)
+    # the AI Voice Cleaner's cleaned reference is used when the recording had music/noise; True keeps the original
+    use_original_reference: bool = False
     cfg: float = Field(default=2.0, ge=0.5, le=5.0)
     steps: int = Field(default=10, ge=4, le=50)
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)
@@ -422,8 +425,9 @@ class VoicePresetPatch(BaseModel):
     edge_voice: str | None = Field(default=None, max_length=80)
     rate: int | None = Field(default=None, ge=-50, le=50)
     design: str | None = Field(default=None, max_length=300)
-    emotion: str | None = Field(default=None, max_length=40)
+    emotion: str | None = Field(default=None, max_length=200)
     ref_text: str | None = Field(default=None, max_length=2000)
+    delivery: Literal["preserve", "auto", "custom"] | None = None
     cfg: float | None = Field(default=None, ge=0.5, le=5.0)
     steps: int | None = Field(default=None, ge=4, le=50)
     seed: int | None = Field(default=None, ge=0, le=2**31 - 1)

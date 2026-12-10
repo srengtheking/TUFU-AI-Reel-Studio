@@ -20,6 +20,11 @@ try {
   Write-TufuLog ("Starting ({0}): docker compose {1}" -f $(if ($useGpu) { "NVIDIA" } else { "CPU" }), ($args2 -join " ")) "startup"
   & docker compose @args2
   if ($LASTEXITCODE -ne 0) { Write-TufuLog "docker compose up failed ($LASTEXITCODE)" "startup"; exit 1 }
+  $binding = & docker compose @files port studio 8090
+  if ($LASTEXITCODE -ne 0 -or $binding -notmatch '^127\.0\.0\.1:(\d+)$') {
+    Write-TufuLog "Could not determine the studio's localhost port" "startup"; exit 1
+  }
+  $port = [int]$Matches[1]
 } finally { Pop-Location }
-if (Wait-StudioHealth -TimeoutSec 240) { Write-TufuLog "TUFU AI Studio is up: http://localhost:8090" "startup" }
+if (Wait-StudioHealth -Port $port -TimeoutSec 240) { Write-TufuLog "TUFU AI Studio is up: http://localhost:$port" "startup" }
 else { Write-TufuLog "Studio did not answer /api/health within 4 minutes; see: docker compose logs --tail=100 studio" "startup"; exit 1 }

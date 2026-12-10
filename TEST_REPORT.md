@@ -172,3 +172,88 @@ Also fixed: `test_pause_and_emergency_stop` depended on the time of day (now pin
 | Visual checks | frame grabs | title card, credits and captions: Khmer shaped correctly |
 | UI | in-app browser | Finish the movie panel, player with subtitle tracks, downloads (MP4/SRT/VTT) |
 | Not tested | — | listening (music level, ducking, ambience, voices); per-event SFX not built |
+
+## AI Movie Director + movie workflow chain (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Full suite (director, before the chain) | `.venv\Scripts\python.exe -m pytest -q` | 537 passed (893 s); ruff clean |
+| Full suite (with the chain) | same | 540 passed (895 s), including the prepare step; ruff clean |
+| Director tests | `tests/test_moviedirector.py` | 5 passed (genre incl. negation, full per-shot direction, single-shot edit/improve/regenerate with revisions, no provider → held and no slideshow, Telegram commands confirm first) |
+| Chain tests | `tests/test_movie_chain.py` | 3 passed (incl. a bare project prepared: screenplay → sheets → storyboard → directed plan, assisted stops for review) (generate → movie → QC → promo → review with real FFmpeg jobs + fake video; Master Agent decisions; publishing request waits for publishing approval, poster refused, duplicate refused, copy hash = approved hash; failed step stops, on again clears) |
+| Frontend | `npm.cmd run build` | ok |
+| Docker | `docker compose up -d --build studio worker telegram` | rebuilt; `/api/health` ok |
+| Live plan | storyboard v4 of cd31354d… | 59 shots directed, restyled to fantasy, revision recorded; workflow off (owner decides) |
+| UI | in-app browser `#/director` | engine card, workflow diagram with live box states, controls; no console errors |
+| Not tested | — | any generation (no NVIDIA GPU; free quota used until ~2026-12-09 00:07), a live chain run, a live publish, lip sync |
+
+## AI Voice Cleaner for VoxCPM2 cloning (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Voice cleaner tests | `tests/test_voiceclean.py` | 8 passed |
+| Full suite | `.venv\Scripts\python.exe -m pytest -q` | 548 passed (1051 s); ruff clean |
+| Frontend | `npm.cmd run build` | ok |
+| Images | `docker compose --profile voiceclean build voiceclean`; `docker compose up -d --build studio worker telegram` | built; studio/worker/telegram/voiceclean healthy; `/api/voice-cleaner/status` reachable, CPU |
+| Live cleaning, 8 cases | API on localhost:8090 (VOXCPM_VOICE_CLONE_TEST_REPORT.md) | all finished; music/noise cases cleaned (SI-SDR +5.7…+14.9 dB), clean cases skipped in ≈4 s; 37–77 s per noisy recording; peak RAM ≈1.9 GB |
+| Speaker grouping | two-voice cases | pitch: Khmer + English separated, two similar male voices **not**; after adding SpeechBrain ECAPA (1.1.2, dry-run checked): all 8 cases grouped correctly, both two-voice cases separated; `tests/test_voiceclean.py` 8 passed again |
+| Sequential RAM | VoxCPM2 synthesis without cloning after a cleaning | cleaner models unloaded first; unload frees 1.47 GB → 607 MB |
+| UI | in-app browser, Voices page | upload/pick, settings, results, players, waveforms, measurements, speaker choice (live re-run), download link, consent-gated clone section; Khmer labels render; no console errors |
+| Not tested | — | live clone comparison (waits for the owner's recording), GPU path, real microphone recordings, overlapping speech |
+
+## VoxCPM2 auto voice cloning, emotion and style (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| New tests | `tests/test_voice_autoclone.py` | 10 passed (models mocked) |
+| Full suite | `.venv\Scripts\python.exe -m pytest -q` | 558 passed (895 s); ruff clean |
+| Frontend | `npm.cmd run build` | ok |
+| Images | `docker compose up -d --build studio worker telegram`; voiceclean image with transformers 5.27.0 | built and running; emotion model present (IEMOCAP, 4 labels) |
+| Live API | localhost:8090 | auto-clone settings endpoint ok; migration v26 applied, the existing preset keeps delivery `preserve` and an empty profile; a request without consent is refused (422) |
+| Emotion/analysis on 8 TTS cases | voiceclean service | 2.2–4.4 s / 3.1–7.3 s per recording; overconfident labels on TTS audio (VOICE_EMOTION_STYLE_TEST_REPORT.md) |
+| UI | in-app browser, Voices → AI Voice Cleaner | Auto Clone panel, custom delivery fields, consent gating, Khmer labels; no console errors |
+| Not tested | — | live auto clone with the owner's recordings (tests 1–10 pending), emotion accuracy (English and Khmer), control-text effect on cloned voices, Cast saved-voice select in the browser, GPU |
+
+## AI Sound Director (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| New tests | `tests/test_sound_director.py` | 16 passed (voices mocked; real FFmpeg/ffprobe) |
+| Full suite | `.venv\Scripts\python.exe -m pytest -q` | 572 passed (1131 s) before the live fixes; after them and the tutorials: **574 passed (838 s)**; ruff clean; frontend build ok; studio/worker/telegram rebuilt, `/api/health` ok |
+| Frontend | `npm.cmd run build` | ok |
+| Images | `docker compose up -d --build studio worker telegram` (VoxCPM2 not rebuilt) | running; migration v27 applied; `/api/sound/models` reports procedural + no lip sync, GPU absent |
+| Live scene | `scripts/sound_acceptance.py` in the worker, Vannda clone + designed voice, Khmer | QC ok (1 repair); voices within 0.3 dB; voice/background +15…+18 dB; master −16.4 LUFS, −1.5 dBTP; 378 s CPU (CINEMATIC_AUDIO_TEST_REPORT.md) |
+| Live storyboard | job `sound_design`, 9 scenes, Edge voices | done in 93 s; 9/9 ok |
+| Not tested | — | listening by the owner; full-movie assembly with `sound=director` live; lip sync; Stable Audio Open / ACE-Step; GPU |
+
+## Khmer video tutorials (Claude, 2026-12-08)
+
+| Check | Command / method | Result |
+|---|---|---|
+| Record | `node scripts/tutorials/recorder.mjs <ids>` against the live UI (Khmer) | 8/8 lessons recorded; real jobs: `auto` 2f9b010a (done), `reels` 9d833986 (done) |
+| Render | `render.py` in the studio container | 8 MP4s, 1920×1080 h264 yuv420p 30 fps + mono AAC; 32.2–82.8 s; km + en SRT each |
+| Visual check | frames from every lesson read by eye | Khmer shaping correct in subtitles and UI; Lesson 4 ends on the real clip |
+| Not checked | — | native-speaker review of the narration wording; playback on a phone |
+
+
+## 2026-12-10 migration release checks
+
+Candidate parents: main `443288b` and movie director `d763955`. The older pacing branch `74b843f` was kept separately because main has the later fit-voice implementation. The original checkouts were clean. Verification used a separate clone and synthetic media. No public publishing, live Telegram polling or production data changes were performed.
+
+| Check | Result |
+| --- | --- |
+| `npm.cmd --prefix frontend run build` and Docker Node 22 build | Passed. |
+| `ruff check app tests` | Passed. |
+| `.\setup.ps1 -ValidateOnly` and `.\setup.ps1 -Gpu -ValidateOnly` | Passed. |
+| Native TestClient health and UI | Both endpoints returned 200 with isolated storage. |
+| Clean CPU image and isolated Compose services | Image built with Python 3.12 and Node 22. Studio, worker and Telegram (disabled) reached healthy. UI and health returned 200 on a random localhost port. Noto Sans Khmer resolved in the container. |
+| SQLite | Three concurrent v24 to v27 upgrades succeeded. Repeated migration, integrity and foreign key checks passed. |
+| Backup and migration | Simulated Docker ZIP round trip preserved the fixture hash and resumed only previously running services. Encrypted export, verify-only, import and hash comparison passed with synthetic data. |
+| English and Khmer captions | Sample frames from real FFmpeg renders showed readable captions within the frame. Khmer review covered shaping and placement on the synthetic sample only. |
+| Git security checks | No matches for scanned credential signatures in the index or Git history. Tracked-path scan found only the configuration template in the private-file categories checked. |
+
+The system Python baseline could not collect the full suite because NumPy was missing. Excluding that collection error revealed missing multipart support in that interpreter. The system Node command also lacked esbuild and system Python lacked Ruff. Candidate checks used the existing development environment or the clean image. The first focused run also exposed the Thai-language test's missing database fixture. The corrected migration and language group passed 21 tests.
+
+NVIDIA execution, private credentials, live Edge TTS and Ollama generation, hosted model quotas, production restore, native-speaker Khmer review and live publishing were outside these isolated checks. Previous live evidence remains in the feature reports.
+
+Additional native results: 111 passed in the focused movie, sound, voice, hardware, language, migration, Telegram and publisher group (332.29 s). The complete render API rerun passed 28 tests (55.70 s). ffprobe confirmed 30 fps H.264 yuv420p at 720x1280 (9 s text and 5 s long clip), 1080x1920 (6 s Khmer text) and 720x720 (5.5 s image). The latter three had AAC audio and the silent text preview had no audio stream. The PowerShell setup smoke used simulated Docker and checked the resolved health port at 18491. CI-equivalent `ruff check app tests scripts` passed. No separate frontend test or type-check command is configured.

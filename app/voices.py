@@ -78,6 +78,21 @@ def reference_wav(settings: Settings, asset_id: str, src: Path) -> Path:
     return out
 
 
+def delivery_of(p: dict) -> str:
+    """The saved delivery of a preset: ``preserve`` keeps the reference's own emotion and style (prompt continuation, no
+    control text), ``auto`` speaks with the detected emotion/style, ``custom`` with the owner's text (stored in ``emotion``).
+    Presets made before voice profiles keep their emotion field as before."""
+    from .voiceclean import expressive
+
+    mode = p.get("delivery") or "preserve"
+    prof = p.get("profile") or {}
+    if mode == "auto" and prof:
+        return expressive.control_for("auto", (prof.get("emotion") or {}).get("emotion", ""), (prof.get("style") or {}).get("styles"))
+    if mode == "preserve" and prof:  # voice profile: the reference's own delivery
+        return ""
+    return p.get("emotion") or ""
+
+
 def resolve(
     settings: Settings,
     *,
@@ -88,11 +103,14 @@ def resolve(
     preset_id: str | None = None,
     design: str = "",
     emotion: str = "",
+    delivery: str | None = None,
 ) -> VoiceSpec:
     if preset_id:
         p = VoicePresetRepo(settings).get(preset_id)
         if not p:
             raise ProviderError("The selected voice preset no longer exists")
+        if delivery:
+            p = p | {"delivery": delivery}
         if p["engine"] == "edge":
             return VoiceSpec(
                 "edge",
@@ -119,7 +137,7 @@ def resolve(
         return VoiceSpec(
             "voxcpm",
             design=design or p["design"],
-            emotion=emotion or p["emotion"],
+            emotion=emotion or delivery_of(p),
             ref_asset_id=p["ref_asset_id"],
             ref_path=ref_path,
             ref_text=p["ref_text"],

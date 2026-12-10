@@ -126,9 +126,11 @@ def synth_sentence(
         "inference_timesteps": steps,
         "seed": seed,
         "reference_wav_b64": _b64(ref),
-        # "ultimate cloning": the reference transcript enables continuation-based cloning
-        "prompt_wav_b64": _b64(ref) if ref and ref_text else None,
-        "prompt_text": ref_text or None,
+        # "ultimate cloning": the reference transcript enables continuation-based cloning.
+        # VoxCPM2 does not combine a "(control)" instruction with prompt continuation (its own
+        # CLI refuses the pair), so a controlled request clones from the reference audio only.
+        "prompt_wav_b64": _b64(ref) if ref and ref_text and not control else None,
+        "prompt_text": (ref_text or None) if not control else None,
     }
     try:
         r = httpx.post(
@@ -210,6 +212,10 @@ def synthesize(
     with heavy(settings, "VoxCPM2 speech synthesis", check=check):
         if settings.voxcpm_unload_ollama:
             ollama.unload_models(settings)
+        if settings.voiceclean_url:  # the voice cleaner's models leave RAM before VoxCPM2 loads
+            from ..voiceclean import client as voiceclean
+
+            voiceclean.unload(settings)
         for i, sentence in enumerate(sentences):
             if check:
                 check()

@@ -33,6 +33,14 @@ log = logging.getLogger("tufu.worker")
 
 def handle(ctx: JobContext) -> tuple[list[str], dict]:
     kind = ctx.job["kind"]
+    if kind == "voice_auto_clone":
+        from .voiceclean import autoclone
+
+        return autoclone.run(ctx)
+    if kind in ("voice_clean", "voice_clone_compare"):
+        from .voiceclean import pipeline as voiceclean
+
+        return voiceclean.run(ctx) if kind == "voice_clean" else voiceclean.run_compare(ctx)
     if kind == "story":
         from .media.render import render_story
 
@@ -97,6 +105,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .moviestudio.promo import run as run_movie_promo
 
         return run_movie_promo(ctx)
+    if kind == "sound_design":
+        from .sound import director as sound_director
+
+        return sound_director.run(ctx)
     if kind == "movie_assemble":
         from .moviestudio.assembly import run as run_assembly
 
@@ -335,6 +347,14 @@ class Worker:
                 supervisor.check(self.s, deep_db=deep)
         except Exception:  # noqa: BLE001
             log.exception("supervisor check failed")
+        try:
+            from .realvideo import chain
+
+            if time.time() - getattr(self, "_movie_chain", 0) >= 30:  # the movie workflow: one step per production
+                self._movie_chain = time.time()
+                chain.tick(self.s)
+        except Exception:  # noqa: BLE001
+            log.exception("movie workflow tick failed")
         try:
             from . import master
 

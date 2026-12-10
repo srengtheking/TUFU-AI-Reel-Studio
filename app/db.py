@@ -818,6 +818,41 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX IF NOT EXISTS idx_movie_reviews_piece ON movie_reviews(project_id, version, rkey, piece)
     """,
+    # v25: AI Voice Cleaner runs (original asset -> cleaned reference asset; files cached under voiceclean/<key>)
+    """
+    CREATE TABLE IF NOT EXISTS voice_cleanings (
+        id TEXT PRIMARY KEY,
+        asset_id TEXT NOT NULL,
+        cache_key TEXT NOT NULL,
+        options TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'queued',
+        job_id TEXT NOT NULL DEFAULT '',
+        ref_asset_id TEXT NOT NULL DEFAULT '',
+        result TEXT NOT NULL DEFAULT '{}',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_voice_cleanings_asset ON voice_cleanings(asset_id, created_at)
+    """,
+    # v26: automatic voice profiles (analysis, emotion, style, preview, quality) stored on the Voice Library preset
+    """
+    ALTER TABLE voice_presets ADD COLUMN profile TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE voice_presets ADD COLUMN delivery TEXT NOT NULL DEFAULT 'preserve';
+    ALTER TABLE voice_cleanings ADD COLUMN preset_id TEXT NOT NULL DEFAULT ''
+    """,
+    # v27: AI Sound Director — per-scene sound plan (tracks, events, edits) and the last mix/QC result
+    """
+    CREATE TABLE IF NOT EXISTS movie_sound (
+        project_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        seq INTEGER NOT NULL,
+        plan TEXT NOT NULL DEFAULT '{}',
+        result TEXT NOT NULL DEFAULT '{}',
+        edited INTEGER NOT NULL DEFAULT 0,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY (project_id, version, seq)
+    )
+    """,
 ]
 
 
@@ -855,13 +890,15 @@ def immediate(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
 def migrate(settings: Settings) -> int:
     with session(settings) as conn:
-        version = conn.execute("PRAGMA user_version").fetchone()[0]
-        for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
-            with immediate(conn):
+        # Studio, worker and Telegram may start together. Read the version
+        # after taking the write lock so only one process applies each change.
+        with immediate(conn):
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
                 for stmt in [s.strip() for s in sql.split(";") if s.strip()]:
                     conn.execute(stmt)
                 conn.execute(f"PRAGMA user_version={i}")
-            version = i
+                version = i
         _import_legacy(settings, conn)
         return version
 

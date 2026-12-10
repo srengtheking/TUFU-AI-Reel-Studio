@@ -1117,3 +1117,16 @@ def _audit(settings: Settings, action: str, actor: str, detail: dict) -> None:
 
 
 _ = T  # texts are looked up through cards.t
+
+
+def _register_director() -> None:
+    """AI Movie Director commands and buttons (kept in their own module)."""
+    from . import director_cmds
+
+    CMD.update(director_cmds.CMDS)
+    ACTIONS.update(director_cmds.ACTIONS)
+    COMMANDS[-2:-2] = director_cmds.COMMANDS  # before "cancel" and "help"
+    COMMANDS_KM[-2:-2] = director_cmds.COMMANDS_KM
+
+
+_register_director()

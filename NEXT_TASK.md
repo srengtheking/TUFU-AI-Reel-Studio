@@ -1,5 +1,49 @@
 # Next task
 
+**Khmer video tutorials — owner review** (recorded 2026-12-08)
+
+Watch the 8 lessons in `data/tutorials/` (01-overview … 08-master-agent). Note any Khmer wording to change in
+`scripts/tutorials/tutorials.json` (`say` = narration and subtitle, `en` = English subtitle), then re-record only those:
+`node scripts/tutorials/recorder.mjs 02-one-click-reel` and render them (KHMER_VIDEO_TUTORIALS.md). Once the GPU PC
+is here, add lessons for voice cloning a new voice, local text-to-video and lip sync.
+
+**AI Sound Director — listening check** (built 2026-12-08, live-tested)
+
+Listen to `data/sound-acceptance/20261208-083006/master-16lufs.wav` and its stems. Then Movie Studio → the project →
+Finish the movie → Sound = AI Sound Director scene mixes, and judge the result (CINEMATIC_AUDIO_TEST_REPORT.md).
+Stable Audio Open / ACE-Step music and lip sync are prepared but wait for the NVIDIA PC and your download approval.
+
+**VoxCPM2 auto clone — live acceptance with your own recordings** (built 2026-12-08, unit-tested; live tests pending)
+
+You need: 2–3 recordings of your own voice (20–60 s each), one in Khmer and one in English. Also useful: one with
+background music, one with two people talking, and short acted clips (neutral, happy, sad, angry, a whisper, fast and
+slow speech). Start the services: `docker compose --profile voiceclean --profile voxcpm up -d`. Then: Voices → AI Voice
+Cleaner → upload → Auto Clone (consent statement) → listen to the preview → check language, transcript, emotion (score),
+style and similarity → try *Preview Voice* with Preserve / Detected / Custom. Record the results for tests 1–10 in
+VOICE_EMOTION_STYLE_TEST_REPORT.md, reporting **Khmer and English emotion results separately**. Finally, give a movie
+character your saved voice (Movie Studio → Cast) and render one horror and one documentary scene.
+
+**AI Voice Cleaner — live cloning comparison** (built and cleaning-tested 2026-12-08)
+
+Waiting for the owner's own authorised recording (10–60 s of your voice; a phone recording with some background is
+fine). Then: Voices → AI Voice Cleaner → Upload recording → Clean voice → listen to Original / Cleaned / Removed →
+tick consent + write the statement → *Compare original vs cleaned clone* with one Khmer and one English sentence →
+record time, RAM and listening notes in VOXCPM_VOICE_CLONE_TEST_REPORT.md → *Save to Voice Library*.
+Start the services first: `docker compose --profile voiceclean --profile voxcpm up -d`.
+Speaker model (SpeechBrain ECAPA) is installed: when your recording has other people talking, check the voice
+choice and the selected segments before cloning.
+
+
+**AI Movie Director acceptance** (built 2026-12-08, plan tested live; generation blocked)
+
+After the free quota resets (~2026-12-09 00:07) and the Test 3 re-run has finished: open AI Movie Director, pick the
+directed production of storyboard v4 (59 shots), Start it for one scene first (short clip), look at the clips and the
+review, then a 30–60 s Khmer cut via Finish the movie. A 3-minute directed movie needs the NVIDIA PC or many days of
+quota. Record time/RAM/VRAM in DIRECTOR_ACCEPTANCE_REPORT.md.
+Easiest path: switch on **Automatic workflow** on that production (AI Movie Director → Movie workflow): it runs
+generate → finished movie → QC → trailer/posters/reels → Telegram review by itself and stops with the reason on any
+problem. Publishing stays a separate request + approval.
+
 **Owner check — A14 review on Telegram** (built 2026-12-08)
 
 The trailer, reel 1 and the 9:16 poster of "អ្នកការពារប្រាសាទ…" (storyboard v4, preview) are waiting on Telegram with
@@ -63,3 +107,8 @@ Before the move to the new PC: run `scripts\export-migration.ps1 -Destination <e
 
 Open items to keep in mind: held live video 250cac56 awaits owner review; Facebook/TikTok not connected; the
 garbled-Khmer topic fix is tested with fakes but not yet observed live.
+
+
+## Migration handoff for 2026-12-10
+
+Use TEST_REPORT.md for the candidate verification record. Before resuming live automation, validate an encrypted transfer on the destination computer, compare the restored projects and approval history, and check GPU access only if an NVIDIA device is available. Keep the original instance stopped during the handoff. Resume realistic movie quality, Khmer subtitle visual acceptance and live account integrations separately.

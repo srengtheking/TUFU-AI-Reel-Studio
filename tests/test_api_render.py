@@ -7,7 +7,7 @@ import time
 import pytest
 from conftest import upload
 
-from app.media.ffmpeg import media_info
+from app.media.ffmpeg import media_info, probe
 
 pytestmark = pytest.mark.slow
 
@@ -115,6 +115,8 @@ def test_text_mode_khmer_with_tts_and_music_final_1080(client, settings, media_d
     assert job["status"] == "done", job
     v = job["result"]["verify"]
     assert (v["width"], v["height"]) == (1080, 1920) and v["acodec"] == "aac"
+    video_stream = next(stream for stream in probe(out_path(settings, jid, "reel.mp4"))["streams"] if stream["codec_type"] == "video")
+    assert video_stream["pix_fmt"] == "yuv420p" and video_stream["r_frame_rate"] == "30/1"
     srt = out_path(settings, jid, "captions.srt").read_text(encoding="utf-8")
     assert "សួស្តី" in srt
     meta = json.loads(out_path(settings, jid, "metadata.json").read_text(encoding="utf-8"))

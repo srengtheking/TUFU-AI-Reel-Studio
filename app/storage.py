@@ -37,12 +37,16 @@ HEAVY_KINDS = {
     "aivideo",
     "revision",
     "scene_render",
+    "sound_design",
     "movie_render",
     "character_refs",
     "storyboard",
     "movie_qc",
     "movie_promo",
     "real_video",
+    "voice_clean",
+    "voice_clone_compare",
+    "voice_auto_clone",
 }
 PAUSE_S = 15 * 60
 

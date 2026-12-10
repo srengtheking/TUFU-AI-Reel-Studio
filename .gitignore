@@ -21,3 +21,22 @@ data-dev/
 # Codex assistant run logs
 .codex-runs/
 .ai-bridge/
+
+# Backups and migration payloads can contain credentials and private media.
+backups/
+migration/
+tufu-*-manifest.json
+tufu-*.enc
+tufu-data-*.zip
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.gguf
+*.safetensors
+.env.*
+!.env.example
+data-before-restore-*/
+*.db
+*.db-wal
+*.db-shm

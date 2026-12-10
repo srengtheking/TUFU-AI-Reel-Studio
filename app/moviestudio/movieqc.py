@@ -183,7 +183,7 @@ def inspect(settings: Settings, pid: str, version: int, quality: str = "preview"
         long_sil = []
         for x, y in m.get("silence") or []:
             s = _scene_at(spans, x, y)
-            if s and y - x >= SILENCE_MIN_S and scenes.get(int(s["seq"])) and scenerender.spoken_parts(scenes[int(s["seq"])], cast, p["lang"])[0]:
+            if s and y - x >= SILENCE_MIN_S and scenes.get(int(s["seq"])) and scenerender.spoken_parts(scenes[int(s["seq"])], cast, p["lang"], p.get("genre") or "")[0]:
                 long_sil.append((x, y, s))
         for x, y, s in long_sil:
             checks.append(_check(f"silence_{s['seq']}", "Long silence", "warn", f"{y - x:.1f} s of silence at {x:.1f} s in scene {s['seq']}",
@@ -193,7 +193,7 @@ def inspect(settings: Settings, pid: str, version: int, quality: str = "preview"
 
     # subtitles
     mdir = scenerender.movie_dir(settings, pid)
-    spoken = {seq: scenerender.spoken_parts(sc, cast, p["lang"])[0] for seq, sc in scenes.items()}
+    spoken = {seq: scenerender.spoken_parts(sc, cast, p["lang"], p.get("genre") or "")[0] for seq, sc in scenes.items()}
     for lang, fname in (movie.get("subtitles") or {}).items():
         f = mdir / fname
         if not f.is_file():

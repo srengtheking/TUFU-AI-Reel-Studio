@@ -551,7 +551,7 @@ def render_long(ctx: JobContext, req: LongRenderRequest) -> tuple[list[str], dic
             )
             fc.append(f"[{vlast}]{ass_filter(ctx.settings)}[vsub]")
             vlast = "vsub"
-        fc.append(f"[{vlast}]fps={FPS},format=yuv420p[vout]")
+        fc.append(f"[{vlast}]fps={FPS},scale=out_range=tv,format=yuv420p[vout]")
         inputs: list[object] = ["-ss", f"{c.start:.3f}", "-t", f"{dur:.3f}", "-i", src]
         alast = None
         if info.has_audio:

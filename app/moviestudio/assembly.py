@@ -123,7 +123,7 @@ def check_ready(settings: Settings, project: dict, sb: dict, quality: str, sourc
             problems.append(f"Scene {seq}: render it in {quality} quality first" if source != "real"
                             else f"Scene {seq}: its AI video shots are not all accepted and cut yet")
         else:
-            parts, _ = scenerender.spoken_parts(scenes[seq], cast, project["lang"])
+            parts, _ = scenerender.spoken_parts(scenes[seq], cast, project["lang"], project.get("genre") or "")
             silent = None if parts else max(scenerender.MIN_SCENE, min(scenerender.MAX_SILENT, float(scenes[seq].get("duration_s") or 5)))
             extra = {"picture_key": info["picture_key"]} if info.get("picture_key") else {}
             if scenerender.scene_key(f | {"silent_seconds": silent} | extra, parts, size, settings) != info.get("key"):
@@ -256,6 +256,25 @@ def _music(ctx, choice: str, project: dict, sp: dict) -> tuple[Path | None, str 
     return path, f"{name} — {asset.get('license') or 'licence not recorded'}"
 
 
+def _director_audio(ctx, pid: str, version: int, i: int, first_scene: int, n_scenes: int, sb: dict, seconds: float,  # type: ignore[no-untyped-def]
+                    out: Path) -> Path:
+    """AI Sound Director audio for clip ``i``: opening music (title), the scene mix, ending music (credits)."""
+    from ..sound import director
+
+    k = i - first_scene
+    if 0 <= k < n_scenes:
+        seq = int(sb["frames"][k]["seq"])
+        f = director.scene_mix_for(ctx.settings, pid, version, seq, seconds)
+        if not f:
+            raise ProviderError(f"Scene {seq} has no sound design for its current clip: run the AI Sound Director first")
+        src = f
+    else:
+        src = director.movie_music(ctx.settings, pid, version, "opening" if k < 0 else "ending", seconds, 7 if k < 0 else 11)
+    ctx.ffmpeg(["-i", src, "-af", f"aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo,apad,atrim=0:{seconds:.3f}",
+                "-c:a", "pcm_s16le", out])
+    return out
+
+
 def measure_loudness(path: Path) -> dict:
     p = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-i", str(path), "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
@@ -292,7 +311,8 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
     try:
         # 1. title and credits cards
         ctx.progress(5, "Title and credits")
-        music_path, music_credit = _music(ctx, str(pr.get("music") or "auto"), p, sp)
+        director_sound = pr.get("sound") == "director"  # AI Sound Director scene mixes (stems + QC) instead of beds
+        music_path, music_credit = (None, "TUFU AI Sound Director — original synthesised score, ambience and effects") if director_sound             else _music(ctx, str(pr.get("music") or "auto"), p, sp)
         models = sorted({m for f in sb["frames"] for m in ((f.get("render") or {}).get(rkey) or {}).get("models") or []})             if source == "real" else []
         use_amb = bool(pr.get("ambience", True))
         clips: list[Path] = []
@@ -346,10 +366,13 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
                 kind = ambience_for(sc) if use_amb else ""
                 kinds[sc["seq"]] = kind
                 for english, target in ((False, sub_km), (True, sub_en)):
-                    for cue in scenerender.scene_cues(s, sc, cast, p["lang"], size[0], fs, english=english):
+                    for cue in scenerender.scene_cues(s, sc, cast, p["lang"], size[0], fs, english=english, genre=p.get("genre") or ""):
                         target.append(cap.Cue(round(cue.start + offsets[i], 3), round(min(cue.end, durations[i]) + offsets[i], 3), cue.text))
             bed = work / f"bed{i:03d}.wav"
-            _bed(ctx, kind, durations[i], bed)
+            if director_sound:
+                bed = _director_audio(ctx, pid, version, i, first_scene, len(scene_clips), sb, durations[i], bed)
+            else:
+                _bed(ctx, kind, durations[i], bed)
             beds.append(bed)
         blst = work / "beds.txt"
         blst.write_text("".join(f"file '{b.as_posix()}'\n" for b in beds), encoding="utf-8")
@@ -376,13 +399,17 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         args: list[object] = ["-i", joined, "-i", amb]
         fc = [f"[0:a]{AUDIO_NORM}[speech]", f"[1:a]{AUDIO_NORM},volume={av:.3f}[amb]"]
         bed_label = "amb"
-        if music_path:
+        if director_sound:  # the scene mixes already hold dialogue, music, ambience and effects
+            fc = [f"[1:a]{AUDIO_NORM}[mix]"]
+        elif music_path:
             args += ["-stream_loop", "-1", "-i", music_path]
             fc.append(f"[2:a]{AUDIO_NORM},volume={mv:.3f},atrim=0:{total:.3f},asetpts=N/SR/TB,afade=t=in:d=2,"
                       f"afade=t=out:st={max(0.0, total - 3):.3f}:d=3[mus]")
             fc.append("[mus][amb]amix=inputs=2:duration=first:normalize=0[bed]")
             bed_label = "bed"
-        if pr.get("ducking", True):
+        if director_sound:
+            pass
+        elif pr.get("ducking", True):
             fc.append("[speech]asplit=2[sp][sc]")
             fc.append(f"[{bed_label}][sc]{SIDECHAIN}[duck]")
             fc.append("[sp][duck]amix=inputs=2:duration=first:normalize=0[mix]")
@@ -412,7 +439,7 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
                   "scenes": len(scene_clips), "title_seconds": title_s, "credits_seconds": credits_s,
                   "music": music_credit, "music_volume": mv, "ducking": bool(pr.get("ducking", True)),
                   "ambience": kinds if use_amb else {}, "ambience_volume": av, "subtitles": subs,
-                  "lufs": loud["lufs"], "true_peak": loud["true_peak"], "at": time.time(),
+                  "lufs": loud["lufs"], "true_peak": loud["true_peak"], "at": time.time(), "sound": "director" if director_sound else "beds",
                   "source": source, "video_models": models,
                   # for movie QC and repair: where each scene sits on the movie timeline, and the settings used
                   "timeline": [{"seq": sb["frames"][k]["seq"], "start": round(offsets[k + first_scene], 3),

@@ -19,6 +19,7 @@ import {
   Toggle,
   useToast,
 } from "../components/ui.jsx";
+import SoundDirector from "../components/SoundDirector.jsx";
 
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 const human = (s) => String(s || "").replace(/_/g, " ");
@@ -418,6 +419,12 @@ function Cast({ pid }) {
   const [d, setD] = useState(null);
   const [job, setJob] = useState(null);
   const [stamp, setStamp] = useState(0);
+  const [saved, setSaved] = useState([]); // VoxCPM2 voices from the Voice Library
+  useEffect(() => {
+    api("/api/voices/presets")
+      .then((ps) => setSaved(ps.filter((p) => p.engine === "voxcpm")))
+      .catch(() => {});
+  }, []);
   const load = useCallback(
     () =>
       api(`/api/movie-projects/${pid}/characters`)
@@ -521,6 +528,15 @@ function Cast({ pid }) {
               {c.data.role}
               {c.data.voice_type ? ` · ${human(c.data.voice_type)}` : ""}
             </p>
+            {saved.length > 0 && (
+              <Field label={t("ms_saved_voice")} hint={c.voice.preset_id ? t("ms_saved_voice_hint") : ""}>
+                <Select
+                  value={c.voice.preset_id || ""}
+                  onChange={(v) => saveVoice(c, { preset_id: v })}
+                  options={[{ value: "", label: t("ms_saved_voice_none") }, ...saved.map((p) => ({ value: p.id, label: p.name }))]}
+                />
+              </Field>
+            )}
             <Field label={t("ms_voice")}>
               <Select
                 value={c.voice.voice_id || ""}
@@ -701,6 +717,7 @@ function StoryboardPanel({ pid }) {
           <p className="muted">
             {cut.label} · {Math.round(cut.duration)} s · {cut.size?.join("×")}
           </p>
+          <SoundDirector pid={pid} version={v} quality={quality} busy={!!job} stamp={stamp} onRun={post} />
           <FinishMovie
             pid={pid}
             version={v}
@@ -801,6 +818,7 @@ function FinishMovie({ pid, version, quality, movie, busy, onStart, onQc, onProm
     ambience_volume: 0.6,
     titles: true,
     credits: true,
+    sound: "beds",
   });
   useEffect(() => {
     api("/api/music").then(setTracks).catch(() => setTracks([]));
@@ -824,8 +842,18 @@ function FinishMovie({ pid, version, quality, movie, busy, onStart, onQc, onProm
       <h3>{t("ms_finish")}</h3>
       <p className="muted">{t("ms_finish_note")}</p>
       <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
+        <Field label={t("ms_sound_mode")}>
+          <Select
+            value={o.sound}
+            onChange={set("sound")}
+            options={[
+              { value: "beds", label: t("ms_sound_beds") },
+              { value: "director", label: t("ms_sound_director") },
+            ]}
+          />
+        </Field>
         <Field label={t("ms_music")}>
-          <Select value={o.music} onChange={set("music")} options={musicOptions} />
+          <Select value={o.music} onChange={set("music")} options={musicOptions} disabled={o.sound === "director"} />
         </Field>
         <Field label={`${t("ms_music_volume")} ${Math.round(o.music_volume * 100)}%`}>
           <input

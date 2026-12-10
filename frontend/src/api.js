@@ -129,7 +129,10 @@ export function saveLocal(key, value) {
 }
 
 /** Poll a background job until it ends. Resolves with the finished job, rejects if it failed. */
-export async function waitJob(id, { onProgress, interval = 1200, signal } = {}) {
+export async function waitJob(
+  id,
+  { onProgress, interval = 1200, signal } = {},
+) {
   for (;;) {
     if (signal?.aborted) throw new DOMException("aborted", "AbortError");
     const j = await api(`/api/jobs/${id}`, { signal });
@@ -145,7 +148,12 @@ export async function waitJob(id, { onProgress, interval = 1200, signal } = {}) 
 export function assetOrigin(asset) {
   const o = (asset && asset.origin) || "";
   if (!o) return "upload";
-  if (o.startsWith("comfyui:") || o.startsWith("imagegen:") || o.startsWith("aivideo:")) return "ai";
+  if (
+    o.startsWith("comfyui:") ||
+    o.startsWith("imagegen:") ||
+    o.startsWith("aivideo:")
+  )
+    return "ai";
   if (o.startsWith("builtin:")) return "builtin";
   return "stock";
 }

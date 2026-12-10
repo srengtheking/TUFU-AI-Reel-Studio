@@ -24,9 +24,10 @@ Output: H.264 (yuv420p) MP4, AAC audio when audio exists, `+faststart`, 30 fps, 
 
 ## Quick start (Docker Desktop, PowerShell)
 
+See [Windows setup](SETUP_GUIDE.md) and [migration](MIGRATION_GUIDE.md) for prerequisites and data transfer.
+
 ```powershell
-copy .env.example .env          # optional: adjust limits/ports
-docker compose up -d --build
+.\setup.ps1
 curl.exe http://localhost:8090/api/health
 ```
 
@@ -83,6 +84,7 @@ docker compose -f compose.yaml -f compose.gpu.yaml up -d --build
 | `worker` | Separate rendering worker (`python -m app.worker`) — durable SQLite queue, atomic claims, heartbeats, cancellation, restart recovery |
 | `ollama` | Local LLM server (optional to use) |
 | `voxcpm` | Optional VoxCPM2 TTS (profile `voxcpm`; internal port 8100 only) |
+| `voiceclean` | Optional AI Voice Cleaner: Demucs, Silero VAD, DeepFilterNet3 (profile `voiceclean`; internal port 8120 only) |
 
 Data lives in `.\data` (database `studio.db`, `assets\`, `jobs\<id>\out\`). Media is served only through `/media/<job>/<file>` for files listed as job outputs, plus explicit asset endpoints for your own library previews.
 
@@ -104,6 +106,32 @@ curl.exe http://localhost:8090/api/voices/status
 - **Captions** follow per-sentence VoxCPM2 audio lengths (each sentence is synthesised and cached separately).
 - **Benchmark** (speed, RAM, Whisper-based CER for EN/KM): `docker compose run --rm -v ${PWD}/scripts:/studio/scripts:ro worker python scripts/bench_voxcpm.py`
 - **Intel GPU:** not used. Docker Desktop exposes no GPU device to Linux containers here (`/dev/dxg` and `/dev/dri` absent), `torch.xpu.is_available()` is false in the container, and VoxCPM documents CPU/CUDA/MPS only. Inference is CPU-only.
+
+### AI Voice Cleaner (optional, before voice cloning)
+
+Voices → **AI Voice Cleaner** removes background music (Demucs htdemucs) and noise (DeepFilterNet3), finds speech
+(Silero VAD), trims silence, normalises loudness and builds a 16 kHz VoxCPM2 reference (rate read from the installed
+model). Free local models only; the upload is never changed; clean recordings are left alone.
+
+```powershell
+docker compose --profile voiceclean up -d --build voiceclean
+```
+
+Measured on CPU (synthetic speech + CC0 music/noise): 37–77 s per 23–32 s recording, peak ≈1.9 GB RAM; background
+in pauses fell from about -28 dB to -67…-120 dB. Voices are grouped with SpeechBrain ECAPA embeddings (approximate;
+overlapping speech is not detected).
+Without the service: FFmpeg-only cleaning, no music removal. Details: AI_VOICE_CLEANER_GUIDE.md,
+VOXCPM_VOICE_CLONE_TEST_REPORT.md.
+
+**Auto Clone (VoxCPM2)** in the same panel goes from a recording to a saved voice in one click. It cleans the recording,
+picks one speaker (and asks you when several are present), detects the language and transcript (Whisper), the emotion
+(SpeechBrain IEMOCAP, 4 labels, *Unknown* when uncertain) and the speaking style (rules on measured pitch, speed, pauses
+and loudness). It then builds the reference, clones with VoxCPM2, checks a preview (speech, clipping, ECAPA similarity)
+and saves the voice profile. Consent is always required. By default a voice keeps the emotion and style of the recording
+(*Preserve*); *Detected* and *Custom* deliveries add a VoxCPM2 control text. In Movie Studio → Cast, a character can use
+a saved VoxCPM2 voice; the AI Movie Director then sets each line's delivery from the scene emotion and the genre.
+Emotion results on Khmer are untested, and live tests with your own recordings are pending. Details:
+VOXCPM2_AUTO_CLONE_GUIDE.md, VOICE_EMOTION_STYLE_TEST_REPORT.md.
 
 ### Operations
 
@@ -314,6 +342,35 @@ default `DEFAULT_MOVIE_MODE=REALISTIC_VIDEO` nothing is silently replaced by sti
 provider the job is held with the reason. On this PC (no NVIDIA GPU) real video comes only from the free Hugging Face
 ZeroGPU Spaces (a few 5-second clips per day); no lip sync. Guide: REALISTIC_VIDEO_ENGINE_GUIDE.md; models:
 VIDEO_MODEL_COMPATIBILITY.md; results: REALISTIC_MOVIE_TEST_REPORT.md.
+
+## AI Movie Director
+
+AI Movie Studio → **AI Movie Director** (អ្នកដឹកនាំរឿង AI): directs a movie storyboard shot by shot — style (15),
+camera, acting, dialogue delivery, lighting, sound and continuity — then generates it with the Realistic AI Video
+engine (same checks, up to 3 repairs, held without a provider, never a slideshow). Edit, improve or regenerate one shot
+or scene; also from Telegram (/director, /directmovie, …) with a confirmation button. The **automatic workflow**
+chains generate → finished movie → QC → trailer, posters, reels → your Telegram review, stopping on any failure;
+approved pieces can then be requested for publishing, and each post waits for its own publishing approval. Direction reaches the video model
+as prompt text only; no lip sync. Guide: AI_MOVIE_DIRECTOR_GUIDE.md; status: DIRECTOR_ACCEPTANCE_REPORT.md.
+
+## AI Sound Director
+
+Movie Studio → a project → **AI Sound Director** (អ្នកដឹកនាំសំឡេង AI):
+- It gives every rendered scene voice acting (VoxCPM2 saved voices get a per-line emotion, style and pause),
+  synthesised sound effects, ambience and an original score.
+- It mixes them on separate tracks with dialogue levelling and ducking, then checks and repairs the mix up to 3 times.
+- You can edit each scene's timeline: volumes, mute/solo, move/replace/trim effects, and ask for a new take, a new
+  music variation or a new effect variation.
+- **Finish the movie → Sound → AI Sound Director scene mixes** uses these mixes.
+
+Every sound is made on this PC, with no downloads. Effects are timed from the screenplay, not from the picture, and
+there is no lip sync without an NVIDIA GPU. Guide: AI_SOUND_DIRECTOR_GUIDE.md; tests: CINEMATIC_AUDIO_TEST_REPORT.md.
+
+## Khmer video tutorials
+
+Eight screen-recorded lessons of the real studio, with Khmer narration and subtitles (soft English subtitles too).
+They are made by `scripts/tutorials/` and written to `data/tutorials/`. See KHMER_VIDEO_TUTORIALS.md for the lesson
+list, how to re-record, and the limitations.
 
 ## Hardware Manager, storage and moving to a new PC
 

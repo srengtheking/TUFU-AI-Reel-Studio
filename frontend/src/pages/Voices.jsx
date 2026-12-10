@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FiPlay, FiTrash2 } from "react-icons/fi";
 import { api } from "../api.js";
 import { useI18n } from "../i18n.jsx";
+import VoiceCleaner from "../components/VoiceCleaner.jsx";
 import {
   AssetPicker,
   Empty,
@@ -191,6 +192,7 @@ export default function Voices() {
         <h1>{t("nav_voices")}</h1>
         <p className="muted">{t("voices_intro")}</p>
       </header>
+      <VoiceCleaner onSaved={reload} />
       <PiperCard />
       <section className="card">
         <h2>VoxCPM2</h2>

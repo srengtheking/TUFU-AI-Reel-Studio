@@ -92,3 +92,7 @@ The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by 
 - Use `workspace-write` only when the task needs edits. No package installs, model downloads, git commit/push/reset/stash.
 
 **Codex (when you read this as Codex):** stay inside the allow-list in the task header; keep the repo style (ruff line-length 160, typed Python, no unrelated reformatting); run only fast relevant tests (`.\.venv\Scripts\python.exe -m pytest -q tests/<file>`, `.\.venv\Scripts\ruff.exe check app tests`); report exact commands/results; if blocked, stop and explain.
+
+## Windows release verification
+
+Use [SETUP_GUIDE.md](SETUP_GUIDE.md) for a fresh checkout and [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md) for an existing installation. Use a separate Compose project, localhost port and data directory when checking a release. Record exact results in TEST_REPORT.md and keep provider and account checks distinct from simulated tests.

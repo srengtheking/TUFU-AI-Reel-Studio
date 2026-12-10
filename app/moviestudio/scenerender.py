@@ -47,13 +47,25 @@ def movie_dir(settings: Settings, pid: str) -> Path:
     return d
 
 
-def spoken_parts(scene: dict, cast: dict[str, dict], lang: str) -> tuple[list[dict], list[str]]:
-    """Narration (narrator's voice) then each dialogue line (the speaker's voice), with the voice settings used."""
+def spoken_parts(scene: dict, cast: dict[str, dict], lang: str, genre: str = "") -> tuple[list[dict], list[str]]:
+    """Narration (narrator's voice) then each dialogue line (the speaker's voice), with the voice settings used.
+
+    A character with a saved VoxCPM2 voice (``voice.preset_id``) keeps that one voice in every scene; each line gets a
+    delivery from the Director's emotion of the line and scene mood plus the project genre (``expressive.director_delivery``).
+    A neutral line keeps the voice's saved delivery."""
+    from ..realvideo.moviedirector import DELIVERY, line_emotion
+    from ..voiceclean.expressive import director_delivery
+
     notes: list[str] = []
     narrator = next((c for c in cast.values() if c["kind"] == "narrator"), None)
+    mood = str(scene.get("mood") or "")
 
-    def voice_of(ch: dict | None) -> dict:
+    def voice_of(ch: dict | None, text: str) -> dict:
         v = (ch or {}).get("voice") or {}
+        if v.get("preset_id"):  # AI voice acting: emotion → delivery text (VoxCPM2 control) and the pause after the line
+            emo = line_emotion(text, mood)
+            return {"voice": "", "rate": 0, "pitch": 0, "preset": str(v["preset_id"]), "emotion": emo,
+                    "delivery": director_delivery(emo, genre), "pause": float(DELIVERY[emo]["pause_s"])}
         if v.get("voice_id") and v.get("lang") == lang:
             return {"voice": v["voice_id"], "rate": int(v.get("rate") or 0), "pitch": int(v.get("pitch") or 0)}
         return {"voice": "", "rate": 0, "pitch": 0}  # the language's default Edge voice
@@ -61,7 +73,7 @@ def spoken_parts(scene: dict, cast: dict[str, dict], lang: str) -> tuple[list[di
     parts = []
     if str(scene.get("narration") or "").strip():
         parts.append({"who": "Narrator", "text": scene["narration"].strip(), "en": str(scene.get("narration_en") or "").strip(),
-                      **voice_of(narrator)})
+                      **voice_of(narrator, scene["narration"])})
     for d in scene.get("dialogue") or []:
         line = str(d.get("line") or "").strip()
         if not line:
@@ -70,13 +82,13 @@ def spoken_parts(scene: dict, cast: dict[str, dict], lang: str) -> tuple[list[di
         ch = cast.get(who.lower())
         if not ch:
             notes.append(f"Scene {scene['seq']}: speaker {who or '?'} is not in the cast; used the narrator's voice")
-        parts.append({"who": who or "?", "text": line, "en": str(d.get("line_en") or "").strip(), **voice_of(ch or narrator)})
+        parts.append({"who": who or "?", "text": line, "en": str(d.get("line_en") or "").strip(), **voice_of(ch or narrator, line)})
     return parts, notes
 
 
 def scene_key(frame: dict, parts: list[dict], size: tuple[int, int], settings: Settings) -> str:
     blob = json.dumps([RENDER_VERSION, frame.get("image_key"), frame.get("image"), frame.get("move"), size,
-                       [(p["text"], p["voice"], p["rate"], p["pitch"]) for p in parts], settings.caption_font,
+                       [(p["text"], p["voice"], p["rate"], p["pitch"]) + ((p["preset"], p["delivery"], p.get("pause")) if p.get("preset") else ()) for p in parts], settings.caption_font,
                        frame.get("silent_seconds")] + ([frame["picture_key"]] if frame.get("picture_key") else []),
                       ensure_ascii=False)
     return hashlib.sha256(blob.encode()).hexdigest()[:20]
@@ -85,28 +97,43 @@ def scene_key(frame: dict, parts: list[dict], size: tuple[int, int], settings: S
 def _speech(settings: Settings, parts: list[dict], lang: str) -> list[tuple[Path, float]]:
     out = []
     for p in parts:
-        path = tts.preview(settings, p["text"], lang, p["voice"], p["rate"], p["pitch"])  # cached per line
+        if p.get("preset"):  # saved VoxCPM2 voice (cached per line + delivery by voices.preview)
+            from .. import voices
+
+            try:
+                spec = voices.resolve(settings, provider="voxcpm", lang=lang, preset_id=p["preset"], emotion=p.get("delivery", ""))
+                path = voices.preview(settings, spec, p["text"], lang)
+            except ProviderError as e:
+                raise ProviderError(f"{p['who']}'s saved VoxCPM2 voice could not speak: {e}") from e
+        else:
+            path = tts.preview(settings, p["text"], lang, p["voice"], p["rate"], p["pitch"])  # cached per line
         out.append((path, float(media_info(path).duration or 0)))
     return out
 
 
-def spans(durations: list[float]) -> tuple[list[tuple[float, float]], float]:
-    """When each spoken part starts and ends inside its scene clip, and the clip length (speech scenes only)."""
-    out, t = [], LEAD
-    for d in durations:
+def spans(durations: list[float], pauses: list[float | None] | None = None) -> tuple[list[tuple[float, float]], float]:
+    """When each spoken part starts and ends inside its scene clip, and the clip length (speech scenes only). ``pauses``:
+    the Director's pause after each line (saved-voice lines); None keeps the standard gap."""
+    out, t, gap = [], LEAD, GAP
+    for i, d in enumerate(durations):
         out.append((round(t, 3), round(t + d, 3)))
-        t += d + GAP
-    return out, round(max(MIN_SCENE, t - GAP + TAIL), 3)
+        gap = pauses[i] if pauses and i < len(pauses) and pauses[i] is not None else GAP
+        t += d + gap
+    return out, round(max(MIN_SCENE, t - (gap if durations else GAP) + TAIL), 3)
+
+
+def timing(parts: list[dict], durations: list[float]) -> tuple[list[tuple[float, float]], float]:
+    return spans(durations, [p.get("pause") for p in parts])
 
 
 def scene_cues(settings: Settings, scene: dict, cast: dict[str, dict], lang: str, width: int, font_size: int,
-               english: bool = False) -> list[cap.Cue]:
+               english: bool = False, genre: str = "") -> list[cap.Cue]:
     """Caption cues of one scene, relative to the scene start (same timing as the burned-in captions). With
     ``english``, the English original of each line on the same timing (lines without one are skipped)."""
-    parts, _ = spoken_parts(scene, cast, lang)
+    parts, _ = spoken_parts(scene, cast, lang, genre)
     speech = _speech(settings, parts, lang)  # cached per line: no new synthesis for rendered scenes
     cues: list[cap.Cue] = []
-    for p, (a, b) in zip(parts, spans([d for _, d in speech])[0], strict=True):
+    for p, (a, b) in zip(parts, timing(parts, [d for _, d in speech])[0], strict=True):
         text = p["en"] if english else p["text"]
         if text:
             if not english:
@@ -129,7 +156,7 @@ def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, d
     s = ctx.settings
     lang = project["lang"]
     size = SIZES[quality][aspect]
-    parts, notes = spoken_parts(scene, cast, lang)
+    parts, notes = spoken_parts(scene, cast, lang, project.get("genre") or "")
     frame = frame | {"silent_seconds": None if parts else max(MIN_SCENE, min(MAX_SILENT, float(scene.get("duration_s") or 5)))}
     key = scene_key(frame, parts, size, s)
     out = cache_dir(s, project["id"]) / f"scene{frame['seq']:03d}-{quality}-{key}.mp4"
@@ -145,7 +172,7 @@ def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, d
     speech = _speech(s, parts, lang)
     cues: list[cap.Cue] = []
     fs = round(min(W, H) * 0.055)
-    windows, total = spans([d for _, d in speech])
+    windows, total = timing(parts, [d for _, d in speech])
     for p, (a, b) in zip(parts, windows, strict=True):
         cues += cap.chunk_cues(p["text"], a, b, cap.default_width(p["text"], W, fs))
     if not parts:
@@ -155,7 +182,8 @@ def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, d
         args: list[object] = []
         for path, _ in speech:
             args += ["-i", path]
-        chain = "".join(f"[{i}:a]{AUDIO_NORM},apad=pad_dur={GAP}[a{i}];" for i in range(len(speech)))
+        chain = "".join(f"[{i}:a]{AUDIO_NORM},apad=pad_dur={parts[i].get('pause') if parts[i].get('pause') is not None else GAP}[a{i}];"
+                        for i in range(len(speech)))
         graph = chain + "".join(f"[a{i}]" for i in range(len(speech))) + f"concat=n={len(speech)}:v=0:a=1,adelay={int(LEAD * 1000)}:all=1,apad[out]"
         ctx.ffmpeg([*args, "-filter_complex", graph, "-map", "[out]", "-t", total, *audio_encode_args(), audio])
     else:

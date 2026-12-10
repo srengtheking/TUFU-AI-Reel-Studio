@@ -575,7 +575,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
         fc.append(f"[{vlast}][logo]overlay={pos[0]}:{pos[1]}:format=auto[vlogo]")
         vlast = "vlogo"
         idx += 1
-    fc.append(f"[{vlast}]fps={FPS},format=yuv420p[vout]")
+    fc.append(f"[{vlast}]fps={FPS},scale=out_range=tv,format=yuv420p[vout]")
 
     voice_label = None
     if opts.voice.provider in ("edge", "voxcpm", "piper") and any(voice_files):

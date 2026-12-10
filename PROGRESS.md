@@ -1,6 +1,6 @@
 # TUFU AI Reel Studio — Progress
 
-Last updated: 2026-12-07 (Telegram bot + publishing approval). Resume from **Next action** at the bottom.
+Last updated: 2026-12-08 (AI Sound Director; Khmer video tutorials). Resume from **Next action** at the bottom.
 
 ## Environment (inspected 2026-12-04)
 - Windows 11 Pro, 16 logical CPUs, 15.5 GB RAM, **no NVIDIA GPU** (`nvidia-smi` absent). Free disk: C 249 GB, D 89 GB.
@@ -621,7 +621,136 @@ Not verified / limitations:
 - Not verified: the owner pressing Approve/Reject on the phone (waiting for the owner); a web approval attempt was
   not made live (covered by the tests).
 
+## Phase — AI Movie Director (2026-12-08)
+- Added: `app/realvideo/moviedirector.py` on top of the realistic production engine (not a rebuild): modes auto /
+  assisted / manual; 15 styles; story reading → vision (palette, lighting, lens, depth of field, moves, pacing,
+  music), characters + relationships, emotional arc; per-shot direction (camera distance/angle/movement/lens/DOF/focus/
+  composition — prompt only, no camera-control API exists; per-character positions, movement, expression, emotion,
+  interactions; dialogue delivery → TTS rate/pitch/pauses; lighting key per location@time; sound plan; continuity
+  notes; reference images); direction prompt + negative prompt (no slideshow). Revision history, edit / improve /
+  regenerate one shot or scene, change style, objective review (motion/subject checks, continuity plan, colour jumps
+  at cuts) kept apart from a "not assessed" list, ETA from measured shot times only, 20-step pipeline from stored
+  evidence. `production.save` positional-only; negative prompt passed to providers; shot `took_s` recorded.
+  API `app/api_director.py`; page AI Movie Director (en/km); Telegram /director, /directmovie, /scenes, /shots,
+  /reviewscene, /regeneratescene, /movieprogress + plain-language requests, each confirmed by a button.
+  Guide: AI_MOVIE_DIRECTOR_GUIDE.md.
+- Evidence: full suite 537 passed in 893 s (ruff clean, frontend build ok); tests/test_moviedirector.py 5 passed. Live, Docker: storyboard v4 directed (production
+  9c9de9f1…, 59 shots, 6 characters with references), style changed to fantasy with revision recorded; page checked
+  in the in-app browser (no console errors).
+- Not done: acceptance generation (Khmer short → 30–60 s → 3 min) — blocked: CPU_ONLY and the free video quota is
+  used up until ~2026-12-09 00:07 (DIRECTOR_ACCEPTANCE_REPORT.md). No lip sync; per-event SFX planned only.
+
+## Phase — Movie workflow chain: Master Agent → Director → crew → editor/QC → pieces → Telegram → platforms (2026-12-08)
+- Owner asked for the full workflow diagram. Added `app/realvideo/chain.py` (worker background loop, every 30 s): for a
+  directed production with the automatic workflow on (automatic mode by default; assisted/manual by the owner) it
+  starts one existing job at a time — generate shots → finish the movie from the accepted AI video → movie QC with
+  safe repairs → trailer/posters/reels → send every piece for the owner's Telegram review — from stored evidence only
+  (restart-safe, no step twice; a movie older than the latest shot cut is finished again). A failed job, failed QC,
+  held shot or missing input stops it with the reason (notification); switching on again continues. Each step is
+  logged in the Master Agent's decisions (agent `movie_director`). `production.run` stamps `result.scenes_at`.
+  Publishing: `app/moviestudio/publishing.py` + `POST /api/movie-reviews/{id}/publish` — only an approved movie/
+  trailer/reel whose file is unchanged; a byte-identical copy becomes a finished `movie_export` job so the normal
+  publisher runs unchanged and every post waits for the separate publishing approval (YouTube private, Facebook draft
+  by default; duplicates refused). Pipeline steps "master_agent" and "publish" now show the real state. Page: the
+  workflow diagram with live state per box, the on/off switch, quality, next step/reason, and "Publish approved pieces".
+- Evidence: full suite 540 passed in 895 s (ruff clean, frontend build ok); tests/test_movie_chain.py 2 passed (whole chain with real FFmpeg/QC/promo jobs and the fake
+  video provider to the Telegram review; decisions logged; approval on the web; poster refused for publishing; trailer
+  post created waiting for approval, copy hash = approved hash, second request a duplicate; a failing assembly
+  stops the chain, switching on again clears the stop).
+- Not verified live: a real chain run (needs generated shots: no GPU, free quota used up); no live publish was made.
+- Then (owner: "for other no storyboard" / "Realistic AI Video"): projects without a storyboard can be directed.
+  `production.create_pending` / `plan_from_storyboard` (status `preparing`), `moviedirector.start(version=0)` and
+  `direct()`, chain prepare steps screenplay → character sheets → storyboard (drawn) → plan + direction; assisted/manual
+  stop when the plan is ready (notification). Director form accepts a project with no storyboard; Realistic AI Video
+  shows "no storyboard yet" with *Prepare and make it automatically* / *Prepare the plan only* (en/km) instead of a
+  broken version picker. Test: `test_a_project_without_storyboard_is_prepared_then_directed` (fake writer/images).
+
+## Phase — AI Voice Cleaner for VoxCPM2 cloning (2026-12-08)
+- Added: optional service `services/voiceclean` (Demucs 4.1.0 htdemucs, Silero VAD 6.3, DeepFilterNet3 0.5.6 binary,
+  FastAPI, one request at a time, idle unload + malloc_trim, path-restricted to `data/voiceclean`), compose profile
+  `voiceclean` + GPU override, `app/voiceclean/` (measure, client, pipeline), jobs `voice_clean` and
+  `voice_clone_compare` (heavy kinds), `app/api_voiceclean.py`, migration v25 (`voice_cleanings`), VOICE_* settings,
+  clean-reference default for new cloned presets (`use_original_reference` to opt out), VoxCPM2 unloads the cleaner
+  first, React `components/VoiceCleaner.jsx` on the Voices page (en/km strings in `i18n_voiceclean.js`).
+- Dependency checks before installing: demucs 4.1.0 and silero-vad 6.3 have Python 3.12 wheels; deepfilterlib has none
+  for 3.12 → standalone release binary. Downloads approved by the owner on 2026-12-08 (image ≈2.9 GB, htdemucs 81 MB).
+- Evidence: `tests/test_voiceclean.py` 8 passed; 8 live cleaning cases in Docker (VOXCPM_VOICE_CLONE_TEST_REPORT.md):
+  SI-SDR vs clean speech 2.9→17.5, 4.2→11.7, 4.8→19.7, 18.4→24.1, 18.4→24.0 dB; clean recordings skipped in ≈4 s;
+  peak RAM ≈1.9 GB; live unload before VoxCPM2 checked; UI checked in the in-app browser (results, speaker choice, Khmer labels).
+- Fixed during live tests: MFCC speaker grouping (split one voice into up to 10) → pitch grouping on cleaned audio;
+  Demucs weights now persist in data/models/hf-cache; robust pause level; memory returned after unload.
+- Speaker model (owner-approved later 2026-12-08): SpeechBrain 1.1.2 ECAPA-TDNN (Apache-2.0, 85 MB), compatibility
+  checked with a dry-run first; threshold 0.45 calibrated on the 8 cases; live re-run: all 8 grouped correctly, incl.
+  two similar male voices (pitch grouping had missed them); pitch stays as fallback.
+- Open: owner's own recording for the live clone comparison; no dereverberation model; GPU path untested; server
+  step texts English only; speaker margins modest (≤0.40 one voice vs 0.53 two voices).
+
+## Phase — VoxCPM2 auto voice cloning, emotion and style detection (2026-12-08)
+- Owner approved SpeechBrain IEMOCAP for emotion (2026-12-08); live acceptance uses the owner's own recordings and is
+  **pending** (owner: continue without waiting). IEMOCAP training data is research-only: noted for commercial use.
+- Service (`services/voiceclean`): modular `EMOTION_REGISTRY` (speechbrain-iemocap, rebuilt with transformers 5.27.0
+  without the repo's remote code), `POST /emotion` (per segment, 8 s windows), `POST /analyze` (librosa F0, pitch range/
+  variation, onset rate, pauses, loudness, effort, harmonicity, phrase endings), `POST /similarity` (ECAPA cosine).
+- Studio: `app/voiceclean/expressive.py` (Unknown below 0.60 score / 0.15 margin, acoustic style rules, delivery text,
+  Director delivery per emotion + genre), `app/voiceclean/autoclone.py` (job `voice_auto_clone`: clean → speaker check
+  (needs_speaker under 70 %) → Whisper language/transcript → emotion → acoustics → preset with profile → VoxCPM2 preview
+  → validation incl. ECAPA similarity), migration v26 (`voice_presets.profile`, `.delivery`, `voice_cleanings.preset_id`),
+  VOICE_* settings, `POST /api/voice-cleaner/auto-clone`, `GET …/auto-clone/settings`, preview/patch `delivery`.
+- VoxCPM2 provider: a control text is never sent together with prompt continuation (VoxCPM2 2.0.3's CLI refuses it).
+- Movie Director: character `voice.preset_id` (validated, kept across language changes); `spoken_parts(…, genre)` adds
+  per-line delivery; delivery in the scene cache key only for saved-voice lines (existing scene keys unchanged).
+- UI: `components/AutoClone.jsx` in the AI Voice Cleaner (all toggles, delivery modes, speaker choice, detected values,
+  notes, preview, save delivery), Movie Studio → Cast "Saved voice (VoxCPM2)"; en/km strings. Browser-checked: panel,
+  custom fields, consent gating, Khmer labels, no console errors.
+- Measured (8 TTS test cases, CPU): emotion 2.2–4.4 s per recording (first call 127.8 s incl. download), analysis
+  3.1–7.3 s, service RSS ≈1.5 GB. Model overconfident on TTS audio (calm English → angry up to 1.00; Khmer → happy 1.00)
+  → Preserve is the default delivery. VOICE_EMOTION_STYLE_TEST_REPORT.md, VOXCPM2_AUTO_CLONE_GUIDE.md.
+- Evidence: `tests/test_voice_autoclone.py` 10 passed; full suite 558 passed (895 s); ruff clean; frontend build ok; studio/worker/telegram/voiceclean rebuilt and live (`/api/voice-cleaner/auto-clone/settings`, migration v26 on the real DB: existing preset unchanged, consent refusal 422).
+- Open: live tests 1–10 in VOICE_EMOTION_STYLE_TEST_REPORT.md (owner's recordings), control-text effect on cloned
+  voices, style thresholds on real fast/slow/whispered speech, GPU.
+
+## Phase — AI Sound Director: voice acting, effects, ambience, score, mixer, QC (2026-12-08)
+- Owner choices (2026-12-08): original local synthesis for music/SFX/ambience; Stable Audio Open + ACE-Step and lip
+  sync prepared only (no downloads, GPU tests deferred to the new PC); acceptance with Vannda + one designed voice;
+  do not rebuild the VoxCPM2 service.
+- `app/sound/`:
+  - `synth.py`: numpy only, 48 kHz; 21 effects, 13 stereo ambience beds, 11 music moods; seeded.
+  - `plan.py`: screenplay → dialogue/emotion/delivery/pan, ambience, music mood and timed events (English + Khmer
+    keywords); reactions only in pauses.
+  - `mixer.py`: 8 tracks, per-line levelling to −20 dB, sidechain ducking (music −10, ambience −6, effect tails −10,
+    foley −4), equal-power pan, look-ahead limiter −1.5 dBFS, EBU R128 measure.
+  - `qc.py`: 10 checks; ≤3 repairs, with the bed reduction sized from the measured shortfall.
+  - `director.py`: job `sound_design`; time-fitted new takes; ECAPA identity check.
+  - `models.py`: registry and refusing adapters for Stable Audio Open, ACE-Step, MuseTalk, LatentSync and Wav2Lip,
+    with licence notes.
+- Wiring and UI:
+  - Migration v27 `movie_sound`; `app/api_sound.py` (run, read, edit, regenerate, files, `/api/sound/models`).
+  - Assembly `sound=director` (scene mixes plus opening/ending themes).
+  - Movie Director status "sound" now real.
+  - Movie Studio audio timeline editor `components/SoundDirector.jsx` (en/km).
+  - Voice acting: per-line emotion from the line first (`line_emotion`), so pauses and delivery follow each line.
+- Live (CINEMATIC_AUDIO_TEST_REPORT.md), Khmer storm scene, Vannda clone + designed voice, real VoxCPM2:
+  - **QC ok** after 1 repair; emotions fear, fear, sadness, calm.
+  - Voices matched within 0.3 dB; voice over background +15…+18 dB.
+  - Master −16.4 LUFS / −1.5 dBTP.
+  - 378 s on CPU; worker 205 MB, VoxCPM2 3.6–3.8 GB.
+  - Run 1 exposed 4 defects (all fear, 10 dB voice mismatch, a gasp over a line, a wrong measurement), all fixed.
+- Whole storyboard ("Guardian", 9 scenes): job done in 93 s, all scenes ok.
+- Evidence:
+  - `tests/test_sound_director.py` 16 passed.
+  - Full suite 572 passed before the live fixes; re-run after them (TEST_REPORT.md).
+  - ruff clean; frontend build ok; studio/worker/telegram rebuilt (VoxCPM2 untouched).
+  - Commit fce9526 pushed to `feature/ai-movie-director-workflow`.
+- Open:
+  - Owner listening check of `data/sound-acceptance/20261208-083006/master-16lufs.wav`.
+  - Full-movie assembly with `sound=director` live.
+  - Lip sync and neural music on the GPU PC.
+
 ## Next action
+S. Owner: listen to the Sound Director acceptance master and stems; then Finish the movie with Sound → AI Sound
+   Director scene mixes and judge the result.
+V. Owner: record your own voice (Khmer + English, plus music/two-speaker/acted-emotion clips) and run the live auto
+   clone tests 1–10 in VOICE_EMOTION_STYLE_TEST_REPORT.md (see NEXT_TASK.md).
 T. Owner: approve or reject the 3 pieces on Telegram, then check the panel shows the decision. Next build: A15 per
    IMPLEMENTATION_PLAN.md (publishing approved movie pieces would use `review.is_approved`).
 R. Realistic video: run Tests 2–4 when the free quota allows (one production per day); on the NVIDIA PC benchmark
@@ -1247,7 +1376,20 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Not verified: Title edit live, 22:00 report, live restart with an open request.
   Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
 
+## Phase — Khmer video tutorials: real screen recordings (2026-12-08)
+- `scripts/tutorials/recorder.mjs` (headless Chrome over CDP, no npm packages), `tutorials.json` (8 lessons, Khmer
+  narration + English subtitle text), and `render.py` (runs in the studio container: burned Khmer ASS subtitles,
+  km/en SRT, H.264/AAC 1080p). Guide and results: KHMER_VIDEO_TUTORIALS.md.
+- Recorded and rendered all 8 lessons from the live Khmer UI (`data/tutorials/*.mp4`, 32–83 s each). Lesson 2 ran a
+  real one-click job (2f9b010a); Lesson 4 a real long-video reels job (9d833986) on Lesson 1's own MP4.
+- Recorder fixes along the way: full page load for the language, monotonic clock, re-measure after smooth scroll,
+  option-based select targeting, 15 s element waits, waiting for the uploaded video before continuing.
+- Limits: the Edge TTS narration is online and unofficial (it hit transient SSL errors; retries fixed them), the
+  wording still needs a native review, and GPU-only features are not demonstrated.
+
 ## Next action
+K. Owner: watch the 8 Khmer tutorials in `data/tutorials/` (KHMER_VIDEO_TUTORIALS.md) and correct the narration
+   wording in `scripts/tutorials/tutorials.json`; re-record with `node scripts/tutorials/recorder.mjs <ids>`.
 F. Telegram: live-test Title edit on a new card (old button refused), the 22:00 report and a restart with an open
    request.
 G. Approval card: warn when a video has no audio stream (job 096f722c was made with voice "none" and no music, so
@@ -1271,3 +1413,10 @@ D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REP
 3. Let the Codex stock-relevance task finish and fix/accept the two `tests/test_visuals.py` expectations.
 4. Optional: loudness normalisation / intro-outro step before publishing; Facebook/TikTok analytics need extra
    permissions (not requested).
+
+
+## 2026-12-10 migration candidate
+
+Prepared an isolated merge of the movie-director workflow branch onto main. Main already has the newer fit-voice implementation, so the older Claude pacing commit was preserved on its branch. Added Windows setup and migration entry points, serialized SQLite schema upgrades, fixed a Thai-language test fixture, isolated backup writers and excluded additional private artifacts from Git and the Docker context.
+
+Passed candidate frontend build, Ruff, CPU and GPU Compose validation, native API health/UI, clean CPU Docker build and isolated service health. Scratch backup, encrypted migration and concurrent v24 to v27 SQLite upgrade passed. See TEST_REPORT.md for final suite evidence and scope.

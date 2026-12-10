@@ -56,12 +56,10 @@ def test_translate_api_still_accepts_supported_target_validation(client):
     assert r.status_code != 422  # passes language validation (the dummy video itself is unknown)
 
 
-def test_assistant_chat_refuses_thai():
+def test_assistant_chat_refuses_thai(settings):
     from app.assistant import chat
 
-    from app.config import get_settings
-
-    r = chat.respond(get_settings(), "Translate this video into Thai")
+    r = chat.respond(settings, "Translate this video into Thai")
     assert "not supported" in r["reply"] and not r.get("proposed_action") and r["target_lang"] is None
 
 
