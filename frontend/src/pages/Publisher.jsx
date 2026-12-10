@@ -2,24 +2,14 @@ import { FiBarChart2, FiCheck, FiExternalLink, FiLink, FiRefreshCw, FiSend, FiSe
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
+import { usePolling } from "../hooks/usePolling.js";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { KeyField } from "./AIVideo.jsx";
 
 const PLATFORM_LABEL = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const FINAL = ["published", "scheduled", "draft", "sent_to_inbox", "failed", "cancelled"];
 
-function usePoll(path, every = 0) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const load = useCallback(() => api(path).then((d) => { setData(d); setError(null); }).catch(setError), [path]);
-  useEffect(() => {
-    load();
-    if (!every) return undefined;
-    const h = setInterval(load, every);
-    return () => clearInterval(h);
-  }, [load, every]);
-  return { data, error, reload: load };
-}
+const usePoll = usePolling; // shared hook: pauses while the tab is hidden
 
 export function PubStatus({ status }) {
   const { t } = useI18n();
