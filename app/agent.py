@@ -30,16 +30,24 @@ class AgentError(ValueError):
 
 def state(settings: Settings) -> dict:
     with session(settings) as c:
-        r = c.execute("SELECT value, updated_at FROM app_settings WHERE key=?", (KEY,)).fetchone()
+        r = c.execute(
+            "SELECT value, updated_at FROM app_settings WHERE key=?", (KEY,)
+        ).fetchone()
     d = json.loads(r["value"]) if r else {}
-    return {"mode": d.get("mode", "running"), "reason": d.get("reason", ""), "since": r["updated_at"] if r else None}
+    return {
+        "mode": d.get("mode", "running"),
+        "reason": d.get("reason", ""),
+        "since": r["updated_at"] if r else None,
+    }
 
 
 def _put(settings: Settings, mode: str, reason: str) -> None:
     with session(settings) as c:
-        c.execute("INSERT INTO app_settings (key, value, secret, updated_at) VALUES (?,?,0,?) "
-                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
-                  (KEY, json.dumps({"mode": mode, "reason": reason[:300]}), time.time()))
+        c.execute(
+            "INSERT INTO app_settings (key, value, secret, updated_at) VALUES (?,?,0,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            (KEY, json.dumps({"mode": mode, "reason": reason[:300]}), time.time()),
+        )
 
 
 def can_generate(settings: Settings) -> bool:
@@ -68,19 +76,29 @@ def emergency_effects(settings: Settings) -> dict:
     repo = JobRepo(settings)
     cancelled = 0
     with session(settings) as c:
-        rows = c.execute("SELECT id, job_id FROM schedule_runs WHERE status IN ('pending','generating') AND job_id != ''").fetchall()
+        rows = c.execute(
+            "SELECT id, job_id FROM schedule_runs WHERE status IN ('pending','generating') AND job_id != ''"
+        ).fetchall()
     for r in rows:
         job = repo.get(r["job_id"])
         if job and job["status"] in ("queued", "running"):
             repo.request_cancel(job["id"])
             cancelled += 1
         with session(settings) as c:
-            c.execute("UPDATE schedule_runs SET status='cancelled', message='Emergency stop', updated_at=? WHERE id=?", (time.time(), r["id"]))
+            c.execute(
+                "UPDATE schedule_runs SET status='cancelled', message='Emergency stop', updated_at=? WHERE id=?",
+                (time.time(), r["id"]),
+            )
     from .publish import service
 
     uploads = 0
     with session(settings) as c:
-        up = [x["id"] for x in c.execute("SELECT id FROM publish_jobs WHERE status='uploading'").fetchall()]
+        up = [
+            x["id"]
+            for x in c.execute(
+                "SELECT id FROM publish_jobs WHERE status='uploading'"
+            ).fetchall()
+        ]
     for pid in up:
         try:
             service.cancel(settings, pid)
@@ -100,7 +118,9 @@ def quality_issues(job: dict) -> list[str]:
     sb = res.get("storyboard") or {}
     issues = []
     if sb.get("source") == "template":
-        issues.append("Offline generic template script (no facts): write or generate a real script")
+        issues.append(
+            "Offline generic template script (no facts): write or generate a real script"
+        )
     script = " ".join(sc.get("narration", "") for sc in sb.get("scenes", [])).strip()
     lang = sb.get("lang") or (job.get("params") or {}).get("lang", "en")
     secs = float((job.get("params") or {}).get("seconds") or 30)
@@ -113,7 +133,10 @@ def quality_issues(job: dict) -> list[str]:
         issues.append("Very little narration for the length")
     notes = " ".join(res.get("notes") or [])
     if "AI script failed" in notes or "No text AI available" in notes:
-        if "Offline generic template script (no facts): write or generate a real script" not in issues:
+        if (
+            "Offline generic template script (no facts): write or generate a real script"
+            not in issues
+        ):
             issues.append("Text AI was unavailable and the offline template was used")
     return issues
 
@@ -124,7 +147,9 @@ def gate(settings: Settings, job: dict, file: str = "reel.mp4") -> list[str]:
 
     out = quality_issues(job)
     try:
-        out += rights.blockers(settings, job["id"], file, include_review=False)  # language check happens at approval
+        out += rights.blockers(
+            settings, job["id"], file, include_review=False
+        )  # language check happens at approval
     except Exception as e:  # noqa: BLE001 - a check failure must hold, never pass
         out.append(f"Rights check failed: {e}")
     return out
@@ -135,15 +160,36 @@ def status(settings: Settings) -> dict:
 
     st = state(settings)
     with session(settings) as c:
-        held = [dict(r) for r in c.execute("SELECT * FROM schedule_runs WHERE status='held' ORDER BY slot_at DESC LIMIT 50").fetchall()]
+        held = [
+            dict(r)
+            for r in c.execute(
+                "SELECT * FROM schedule_runs WHERE status='held' ORDER BY slot_at DESC LIMIT 50"
+            ).fetchall()
+        ]
         today = scheduler._generated_today(c, settings)
-        queued = c.execute("SELECT COUNT(*) FROM publish_jobs WHERE status IN ('queued','retry') AND approved_at IS NOT NULL").fetchone()[0]
-        waiting = c.execute("SELECT COUNT(*) FROM publish_jobs WHERE status='awaiting_approval'").fetchone()[0]
+        queued = c.execute(
+            "SELECT COUNT(*) FROM publish_jobs WHERE status IN ('queued','retry') AND approved_at IS NOT NULL"
+        ).fetchone()[0]
+        waiting = c.execute(
+            "SELECT COUNT(*) FROM publish_jobs WHERE status='awaiting_approval'"
+        ).fetchone()[0]
     scheds = scheduler.list_schedules(settings)
-    return st | {"held": held, "generated_today": today, "daily_limit": settings.daily_video_limit, "timezone": settings.app_timezone,
-                 "schedules": {"total": len(scheds), "enabled": sum(1 for s in scheds if s["enabled"])},
-                 "publish": {"approved_waiting_to_upload": queued, "awaiting_your_approval": waiting},
-                 "auto_publish": settings.auto_publish_enabled and not settings.require_publish_approval}
+    return st | {
+        "held": held,
+        "generated_today": today,
+        "daily_limit": settings.daily_video_limit,
+        "timezone": settings.app_timezone,
+        "schedules": {
+            "total": len(scheds),
+            "enabled": sum(1 for s in scheds if s["enabled"]),
+        },
+        "publish": {
+            "approved_waiting_to_upload": queued,
+            "awaiting_your_approval": waiting,
+        },
+        "auto_publish": settings.auto_publish_enabled
+        and not settings.require_publish_approval,
+    }
 
 
 def release(settings: Settings, rid: str) -> dict:
@@ -157,4 +203,6 @@ def release(settings: Settings, rid: str) -> dict:
     scheduler._set_run(settings, rid, status="generating", message="Released by you")
     scheduler._advance(settings, time.time(), skip_gate={rid})
     with session(settings) as c:
-        return dict(c.execute("SELECT * FROM schedule_runs WHERE id=?", (rid,)).fetchone())
+        return dict(
+            c.execute("SELECT * FROM schedule_runs WHERE id=?", (rid,)).fetchone()
+        )
