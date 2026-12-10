@@ -265,3 +265,5 @@ The first full Windows run returned 573 passed and one error in the Thai chat fi
 The full Linux Docker run using Python 3.12 and pytest 9.2.0 returned 564 passed, one skipped, zero failures in 940.96 s (`pytest -q -p no:cacheprovider -m "not online and not ollama"`). The skipped case is the Windows-only CLI bridge. The sole warning is a FastAPI dependency's OpenTelemetry deprecation. The Windows-focused release and render reruns cover the source fixes made during the earlier full Windows run.
 
 OSV reported no matches for the 19 Python manifest pins. Scanning the clean image found 12 advisory records against its inherited pip 25.0.1. OSV reported zero matches for pip 26.3, which is now pinned in the studio, image generation, VoxCPM and voice cleaner Dockerfiles. Docker's build checks passed for the three optional images. Their heavy runtimes and weights were left untested.
+
+The patched core image rebuilt from the clean clone. It reported pip 26.3, passed pip check and returned 200 for health and the UI in a fresh network-disabled container. A repeat OSV query found zero matches across its 78 installed Python packages.
