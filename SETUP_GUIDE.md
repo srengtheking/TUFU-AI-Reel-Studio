@@ -21,9 +21,14 @@ Setup validates Compose, copies the safe configuration template on first run, bu
 Place a PEM certificate chain at `tls/cert.pem` and its unencrypted private key at `tls/key.pem`. Use a certificate clients trust with a Subject Alternative Name matching the hostname or LAN IP they use. You can set `STUDIO_TLS_DIR` in `.env` to point to another certificate directory.
 
 ```powershell
-.\setup.ps1 -Https
+.\setup.ps1 -Https          # this computer only: https://localhost:8090
+.\setup.ps1 -Https -Lan     # phones and other PCs on your network, with an access password
 ```
 
-HTTPS defaults to `https://localhost:8090` with a certificate for `localhost`. For later starts, use `.\scripts\start-studio.ps1 -Https`. Add `-Gpu` when using the NVIDIA configuration.
-
-The studio has no login. For remote access, keep the studio bound to loopback and put an authenticated HTTPS reverse proxy on the same host. Restrict the firewall to the proxy or a private VPN. The `STUDIO_BIND=0.0.0.0` override is available for controlled deployments with access enforced before traffic reaches the studio. See [security](SECURITY_GUIDE.md) for the boundary, including OAuth callbacks.
+Without `-Lan`, HTTPS listens on `https://localhost:8090` only. With `-Lan` the studio listens on all interfaces and
+creates a random access password (`STUDIO_ACCESS_TOKEN` in `.env`, shown once on screen). Open
+`https://<studio-hostname-or-LAN-IP>:8090` on the other device and enter the password once per browser. Both settings
+stay in `.env`, so later starts (`.\scripts\start-studio.ps1 -Https`, Windows autostart) keep them. Starting with
+`STUDIO_BIND=0.0.0.0` but without a password is refused. Add `-Gpu` when using the NVIDIA configuration. To go back to
+this computer only, set `STUDIO_BIND=127.0.0.1` in `.env` and restart. Never forward the port to the internet; see
+[security](SECURITY_GUIDE.md).
