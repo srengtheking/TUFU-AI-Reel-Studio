@@ -440,7 +440,7 @@ function Shell() {
       <aside className={`sidebar ${menu ? "open" : ""}`}>
         <div className="brand-row">
           <a href="#/dashboard" className="logo" aria-label={t("app")}>
-            <img src="/logo_tufu_ai_reel_studio.jpeg" alt="" width="160" height="112" />
+            <img src="/logo_tufu_ai_reel_studio.png" alt="" width="400" height="411" />
           </a>
           <button
             className="ghost menu-btn"

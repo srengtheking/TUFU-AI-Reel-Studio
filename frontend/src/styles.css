@@ -25,6 +25,8 @@
     --muted: #52525b;
     --danger: #991b1b;
     --warn: #854d0e;
+    --logo-tile: #0e111d;
+    --logo-pad: 10px;
     color-scheme: light;
   }
 }
@@ -37,6 +39,8 @@
     --muted: #52525b;
     --danger: #991b1b;
     --warn: #854d0e;
+    --logo-tile: #0e111d;
+    --logo-pad: 10px;
     color-scheme: light;
 }
 * {
@@ -121,11 +125,18 @@ pre {
 }
 .logo {
   display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 184px;
+  margin: 0 auto;
+  border-radius: 12px;
+  padding: var(--logo-pad, 0);
+  background: var(--logo-tile, transparent);
 }
 .logo img {
   display: block;
-  object-fit: cover;
-  border-radius: 9px;
+  width: 100%;
+  height: auto;
 }
 .sidebar nav {
   display: flex;
@@ -1186,6 +1197,10 @@ details summary {
   .sidebar nav,
   .lang-toggle {
     display: none;
+  }
+  .logo {
+    flex: 0 0 72px;
+    margin: 0;
   }
   .sidebar.open nav,
   .sidebar.open .lang-toggle {
