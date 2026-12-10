@@ -114,6 +114,15 @@ garbled-Khmer topic fix is tested with fakes but not yet observed live.
 Use TEST_REPORT.md for the candidate verification record. Before resuming live automation, validate an encrypted transfer on the destination computer, compare the restored projects and approval history, and check GPU access only if an NVIDIA device is available. Keep the original instance stopped during the handoff. Resume realistic movie quality, Khmer subtitle visual acceptance and live account integrations separately.
 
 
-## Architecture refactor (2026-12-10)
+## Architecture refactor follow-ups (2026-12-10)
 
-Add claim fencing and attempt-specific output staging before increasing worker concurrency. Exercise stale recovery, late writes and legacy output paths with isolated SQLite fixtures. Then extract legacy API routes with a registered route contract test. Validate restored production media and live NVIDIA quality separately.
+Done on main: provider inventory, claim fencing, failure categories, LAN password, encrypted backup + automatic
+restore in setup.ps1 (see REFACTORING_REPORT.md). Next, in this order:
+
+1. **On the new computer:** `.\backup.ps1 -Destination E:\tufu-backups` on the old PC (stop it afterwards), then
+   `git clone`, `.\setup.ps1`, check projects/voices/approvals, resume the agent; run `scripts\check-gpu.ps1` on NVIDIA.
+   Record the real restore (size, time) in TEST_REPORT.md.
+2. Attempt-specific work folders (`data/jobs/<id>/work-<attempt>`) so a lost-claim worker never shares temp files.
+3. Show `/api/ai/providers` on the Hardware page and `error_category` in the job panel (EN/KM strings).
+4. Add a route-contract test (all registered paths + methods) and then split `app/api.py` by area.
+5. Move the remaining page-level `setInterval` polling to `hooks/usePolling.js`.

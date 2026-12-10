@@ -1424,4 +1424,12 @@ Passed candidate frontend build, Ruff, CPU and GPU Compose validation, native AP
 
 ## Architecture refactor (2026-12-10)
 
-Architecture audit at `001e72d` completed. Extracted worker dispatch and sidebar navigation. Fixed worker health during renders, returned HTTPS to loopback by default, improved setup and added a root ZIP backup entry point. No schema or media paths changed. See [refactoring](REFACTORING_REPORT.md) and [tests](TEST_REPORT.md).
+Architecture audit at `001e72d`. Codex (branch `codex/architecture-refactor`): job dispatch moved to
+`app/job_handlers.py`, sidebar to `SideNav.jsx`, worker health during renders, HTTPS on loopback, setup GPU
+selection, request ids, CI secret scan and Compose checks. Claude (branch `refactor/architecture-standardization`,
+built on it): `app/ai/registry.py` + `GET /api/ai/providers`, `app/errors.py` failure categories on jobs and logs,
+claim fencing (`ClaimLost`), API tracebacks back in server logs, optional LAN password (`app/access.py`,
+`setup.ps1 -Lan`), supervisor uses `hardware.memory()`, encrypted `backup.ps1` + `scripts/restore-backup.ps1` +
+backup discovery in `setup.ps1`, agent hold after restore, Windows tar in all scripts, shared `usePolling` hook,
+architecture/structure/AI engine/security/migration/development docs, shared agent rules. No schema or data path
+changed. Evidence: [tests](TEST_REPORT.md); details and remaining debt: [refactoring](REFACTORING_REPORT.md).
