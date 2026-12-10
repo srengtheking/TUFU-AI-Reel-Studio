@@ -1,7 +1,7 @@
 import { FiPlay } from "react-icons/fi";
 import { useEffect, useRef, useState } from "react";
-import { api, loadLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, loadLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { VoxStatus } from "../pages/Voices.jsx";
 import {
   AssetPicker,

@@ -1,7 +1,7 @@
 import { FiBookOpen, FiCheckCircle, FiSearch, FiTarget, FiUsers } from "react-icons/fi";
 import { useState } from "react";
-import { api, fmtDate } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle } from "../components/ui.jsx";
 
 const n = (v) => (v === null || v === undefined ? "—" : Math.round(v).toLocaleString());

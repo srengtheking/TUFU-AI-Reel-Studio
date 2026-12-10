@@ -1,7 +1,7 @@
 import { FiAlertTriangle } from "react-icons/fi";
 import { useEffect, useState } from "react";
-import { api, loadLocal, saveLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, loadLocal, saveLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { JobPanel } from "../components/JobPanel.jsx";
 import {
   RenderSettings,

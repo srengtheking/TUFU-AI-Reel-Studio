@@ -1,7 +1,7 @@
 import { FiAlertTriangle, FiBell, FiCheck, FiCpu, FiDatabase, FiDollarSign, FiFileText, FiPause, FiPlay, FiRefreshCw, FiSave, FiSkipForward, FiSquare, FiTrash2 } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
-import { api, fmtBytes, fmtDate } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtBytes, fmtDate } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Health, Trial } from "./Autopilot.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 

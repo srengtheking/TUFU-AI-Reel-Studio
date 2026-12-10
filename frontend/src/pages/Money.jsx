@@ -1,7 +1,7 @@
 import { FiAward, FiDownload, FiSave, FiTrash2, FiUpload } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, useToast } from "../components/ui.jsx";
 
 const PLAT = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };

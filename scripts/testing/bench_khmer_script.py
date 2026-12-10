@@ -1,7 +1,7 @@
 """Benchmark Khmer storyboard generation across Ollama models.
 
 Run inside the studio container (Ollama reachable there):
-    docker compose exec studio python scripts/bench_khmer_script.py qwen2.5:3b gemma3:4b
+    docker compose exec studio python scripts/testing/bench_khmer_script.py qwen2.5:3b gemma3:4b
 
 Writes data/bench/khmer-script-<timestamp>.json with every narration so a Khmer reader can judge
 coherence. Numbers printed here (time, Khmer-script ratio, repetition) are only rough signals.
@@ -15,7 +15,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 from app.config import get_settings  # noqa: E402
 from app.providers import ProviderError  # noqa: E402

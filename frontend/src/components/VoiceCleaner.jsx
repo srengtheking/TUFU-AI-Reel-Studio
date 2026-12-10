@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, uploadAsset, waitJob } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, uploadAsset, waitJob } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import AutoClone from "./AutoClone.jsx";
 import { AssetPicker, ErrorBox, Field, Select, Spinner, useToast } from "./ui.jsx";
 

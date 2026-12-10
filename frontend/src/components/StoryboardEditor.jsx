@@ -1,7 +1,7 @@
 import { FiArrowDown, FiArrowUp, FiMusic, FiSearch, FiX, FiZap } from "react-icons/fi";
 import { useEffect, useRef, useState } from "react";
-import { api, assetOrigin, fmtTime, uploadAsset, waitJob } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, assetOrigin, fmtTime, uploadAsset, waitJob } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { AssetPicker, Field, Modal, Progress, Select, Spinner, useToast } from "./ui.jsx";
 
 // Fallback lists; the server's /api/capabilities lists are used when available.

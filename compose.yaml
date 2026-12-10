@@ -3,6 +3,7 @@ name: tufu-reel-studio
 x-studio: &studio
   build:
     context: .
+    dockerfile: infrastructure/docker/Dockerfile
     args:
       INSTALL_ML: ${INSTALL_ML:-false}
   image: tufu-reel-studio:local
@@ -71,7 +72,7 @@ services:
   # Weights (~5 GB) are NOT downloaded automatically: see README "VoxCPM2".
   voxcpm:
     profiles: ["voxcpm"]
-    build: services/voxcpm
+    build: infrastructure/docker/services/voxcpm
     image: tufu-voxcpm:local
     environment:
       VOXCPM_MODEL_DIR: /data/models/VoxCPM2
@@ -99,7 +100,7 @@ services:
   # Start: docker compose --profile voiceclean up -d. Demucs weights (~80 MB) download on first use into data/models/torch.
   voiceclean:
     profiles: ["voiceclean"]
-    build: services/voiceclean
+    build: infrastructure/docker/services/voiceclean
     image: tufu-voiceclean:local
     environment:
       VOICECLEAN_ALLOW_DOWNLOAD: ${VOICECLEAN_ALLOW_DOWNLOAD:-true}
@@ -126,7 +127,7 @@ services:
 
   imagegen:
     profiles: ["imagegen"]
-    build: services/imagegen
+    build: infrastructure/docker/services/imagegen
     image: tufu-imagegen:local
     environment:
       IMAGEGEN_MODEL_DIR: ${IMAGEGEN_MODEL_DIR:-/data/models/LCM_Dreamshaper_v7}

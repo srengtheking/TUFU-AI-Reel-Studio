@@ -28,6 +28,7 @@ services:
     <<: *gpu
     build:
       context: .
+      dockerfile: infrastructure/docker/Dockerfile
       args:
         INSTALL_ML: ${INSTALL_ML:-false}
         INSTALL_CUDA_LIBS: "true"
@@ -46,6 +47,7 @@ services:
     image: tufu-reel-studio:gpu
     build:
       context: .
+      dockerfile: infrastructure/docker/Dockerfile
       args:
         INSTALL_ML: ${INSTALL_ML:-false}
         INSTALL_CUDA_LIBS: "true"
@@ -55,7 +57,7 @@ services:
   imagegen:
     <<: *gpu
     build:
-      context: services/imagegen
+      context: infrastructure/docker/services/imagegen
       args:
         TORCH_INDEX: https://download.pytorch.org/whl/cu128
     image: tufu-imagegen:gpu
@@ -69,7 +71,7 @@ services:
   voxcpm:
     <<: *gpu
     build:
-      context: services/voxcpm
+      context: infrastructure/docker/services/voxcpm
       args:
         TORCH_INDEX: https://download.pytorch.org/whl/cu128
     image: tufu-voxcpm:gpu
@@ -80,7 +82,7 @@ services:
   voiceclean:
     <<: *gpu
     build:
-      context: services/voiceclean
+      context: infrastructure/docker/services/voiceclean
       args:
         TORCH_INDEX: https://download.pytorch.org/whl/cu128
     image: tufu-voiceclean:gpu

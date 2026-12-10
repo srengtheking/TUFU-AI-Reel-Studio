@@ -1,7 +1,7 @@
 import { FiCheckCircle, FiCpu, FiFilm, FiImage, FiKey, FiSlash, FiXCircle } from "react-icons/fi";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, fmtDate, loadLocal, saveLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate, loadLocal, saveLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import { AssetPicker, AssetThumb, Empty, ErrorBox, Field, Select, Spinner, Toggle, useAssets, useToast } from "../components/ui.jsx";
 

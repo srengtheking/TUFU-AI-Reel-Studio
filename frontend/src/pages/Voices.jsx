@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FiPlay, FiTrash2 } from "react-icons/fi";
-import { api } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import VoiceCleaner from "../components/VoiceCleaner.jsx";
 import {
   AssetPicker,

@@ -94,7 +94,7 @@ Rules for this task:
 - Do not edit PROGRESS.md, TASKS.md, CLAUDE.md, AGENTS.md, .env or anything in data/, unless listed above.
 - Do not commit, push, reset, stash or checkout. Do not install packages or download models. No network access.
 - Do not start Docker, Ollama, Whisper, VoxCPM, ComfyUI or other heavy AI models. Fast unit tests are fine:
-  .\.venv\Scripts\python.exe -m pytest -q tests/<relevant file>   and   .\.venv\Scripts\ruff.exe check app tests
+  .\.venv\Scripts\python.exe -m pytest -q backend/tests/<relevant file>   and   .\.venv\Scripts\ruff.exe check backend scripts
 - Never print or read secrets (.env, tokens, auth files).
 - Keep the repo style (ruff line-length 160; do not reformat unrelated code).
 - If something blocks you, stop and explain instead of working around the rules.

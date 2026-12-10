@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, fmtBytes, fmtTime, loadLocal, saveLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtBytes, fmtTime, loadLocal, saveLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import {
   DEFAULT_BRAND,
   RenderSettings,

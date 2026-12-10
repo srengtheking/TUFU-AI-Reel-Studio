@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, waitJob } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, waitJob } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { ErrorBox, Field, Select, Spinner, useToast } from "./ui.jsx";
 
 const EMOTIONS = ["", "neutral", "happy", "sad", "angry", "fearful", "surprised", "calm", "excited"];

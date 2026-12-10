@@ -4,7 +4,7 @@ A Khmer two-character storm scene: Vannda (the owner's own cloned VoxCPM2 voice,
 original VoxCPM2-designed voice, no reference recording). Real VoxCPM2 speech, synthesised rain/wind/thunder/footsteps/
 door/score, automatic ducking, QC + repair. Exports every stem, the mix, a loudness-normalised master and a report.
 
-    docker compose cp scripts/sound_acceptance.py worker:/tmp/sound_acceptance.py
+    docker compose cp scripts/testing/sound_acceptance.py worker:/tmp/sound_acceptance.py
     docker compose exec worker python /tmp/sound_acceptance.py <vannda_preset_id> <designed_preset_id>
 """
 

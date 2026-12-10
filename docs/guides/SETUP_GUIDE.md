@@ -13,8 +13,8 @@ Open http://localhost:8090. The setup command validates Compose, copies the safe
 
 - Run `.\setup.ps1 -ValidateOnly` to validate the CPU Compose configuration without writing settings or starting services.
 - For an NVIDIA machine, verify Docker GPU access with `.\scripts\check-gpu.ps1` before using `.\setup.ps1 -Gpu`. See [NVIDIA setup](NVIDIA_GPU_SETUP_GUIDE.md).
-- Ollama and other AI model weights are opt-in. See [provider setup](PROVIDERS.md).
-- For a move with existing data, read the [migration guide](MIGRATION_GUIDE.md) before starting the new copy.
+- Ollama and other AI model weights are opt-in. See [provider setup](../architecture/PROVIDERS.md).
+- For a move with existing data, read the [migration guide](../migration/MIGRATION_GUIDE.md) before starting the new copy.
 
 ## HTTPS on your local network
 

@@ -1,7 +1,7 @@
 import { FiOctagon, FiPause, FiPlay } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
-import { api, fmtDate } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { ErrorBox, useToast } from "../components/ui.jsx";
 
 const CLS = { running: "done", paused: "queued", stopped: "failed" };

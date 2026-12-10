@@ -1,7 +1,7 @@
 import { FiBarChart2, FiCheck, FiExternalLink, FiLink, FiRefreshCw, FiSend, FiSettings, FiShare2, FiUsers } from "react-icons/fi";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, fmtDate } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { KeyField } from "./AIVideo.jsx";
 

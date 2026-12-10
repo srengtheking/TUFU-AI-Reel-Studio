@@ -77,7 +77,7 @@ Added 2026-12-06 at the user's request. The user talks only to Claude Code; Clau
 
 **Setup (verified 2026-12-06):** `codex-cli 0.174.0`, logged in with ChatGPT (no paid API key). Delegate with the wrapper, never raw flags:
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\codex_task.ps1 -Name <slug> -TaskFile <task.md> [-Sandbox workspace-write -Files a.py,tests/test_a.py] [-TimeoutMin 30]
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\codex_task.ps1 -Name <slug> -TaskFile <task.md> [-Sandbox workspace-write -Files backend/app/a.py,backend/tests/test_a.py] [-TimeoutMin 30]
 ```
 The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by default; `workspace-write` only with an explicit `-Files` allow-list (a trailing `/` allows a folder); refuses allowed files that already have uncommitted changes; hashes the tree before/after and flags edits outside the allow-list as `SCOPE VIOLATION` (reported, never auto-reverted); prepends the shared rules below; logs prompt/output/changes to `.codex-runs/<stamp>-<name>/` (gitignored). It never uses `--dangerously-bypass-approvals-and-sandbox`; the sandbox keeps network off.
 
@@ -88,11 +88,15 @@ The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by 
 - Never overwrite user changes: uncommitted files not made by the current agent belong to the user, so leave them alone and don't commit them unless asked. The user may also run the Codex VS Code extension in this folder; treat unexpected changes as user edits.
 - Only Claude edits `PROGRESS.md`, `TASKS.md`, `CLAUDE.md`, `AGENTS.md`, commits, and talks to the user. Codex reports through its final message.
 - No credentials in prompts, logs or output; never read `.env` or auth files. No paid APIs without user approval.
-- Only one heavy AI model at a time (Ollama, Whisper, VoxCPM, ComfyUI; see `app/heavy.py`). Codex never starts Docker or heavy models; Claude runs live/Docker tests itself.
+- Only one heavy AI model at a time (Ollama, Whisper, VoxCPM, ComfyUI; see `backend/app/heavy.py`). Codex never starts Docker or heavy models; Claude runs live/Docker tests itself.
 - Use `workspace-write` only when the task needs edits. No package installs, model downloads, git commit/push/reset/stash.
 
-**Codex (when you read this as Codex):** stay inside the allow-list in the task header; keep the repo style (ruff line-length 160, typed Python, no unrelated reformatting); run only fast relevant tests (`.\.venv\Scripts\python.exe -m pytest -q tests/<file>`, `.\.venv\Scripts\ruff.exe check app tests`); report exact commands/results; if blocked, stop and explain.
+**Codex (when you read this as Codex):** stay inside the allow-list in the task header; keep the repo style (ruff line-length 160, typed Python, no unrelated reformatting); run only fast relevant tests (`.\.venv\Scripts\python.exe -m pytest -q backend/tests/<file>`, `.\.venv\Scripts\ruff.exe check backend scripts`); report exact commands/results; if blocked, stop and explain.
 
 ## Migration release handoff
 
-Use [SETUP_GUIDE.md](SETUP_GUIDE.md), [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md), [TEST_REPORT.md](TEST_REPORT.md) and [NEXT_TASK.md](NEXT_TASK.md) for release verification and outstanding work. Use a separate Compose project with scratch storage and publishing disabled for release smoke tests.
+Use [SETUP_GUIDE.md](docs/guides/SETUP_GUIDE.md), [MIGRATION_GUIDE.md](docs/migration/MIGRATION_GUIDE.md), [TEST_REPORT.md](docs/testing/TEST_REPORT.md) and [NEXT_TASK.md](NEXT_TASK.md) for release verification and outstanding work. Use a separate Compose project with scratch storage and publishing disabled for release smoke tests.
+
+## Folder layout (2026-12-10)
+
+The backend lives in `backend/app/` (still the Python package `app`) with tests in `backend/tests/`; Dockerfiles are in `infrastructure/docker/`; docs are under `docs/`. Run commands from the repo root: `pytest -q`, `ruff check backend scripts`, native API `uvicorn app.main:app --app-dir backend`. Paths in the sections above that predate this (for example `app/main.py`, `Dockerfile`) refer to the same files at their new locations. Map: [docs/architecture/PROJECT_STRUCTURE.md](docs/architecture/PROJECT_STRUCTURE.md).

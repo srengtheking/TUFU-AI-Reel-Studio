@@ -1,5 +1,7 @@
 # Next task
 
+> **Folder layout changed (2026-12-10):** backend code is in `backend/app/`, tests in `backend/tests/`, docs under `docs/`, Dockerfiles under `infrastructure/docker/`. Doc names below (e.g. HARDWARE_BENCHMARK_REPORT.md) now live in `docs/testing/`, `docs/guides/` etc.; see [docs/architecture/PROJECT_STRUCTURE.md](docs/architecture/PROJECT_STRUCTURE.md).
+
 **Khmer video tutorials — owner review** (recorded 2026-12-08)
 
 Watch the 8 lessons in `data/tutorials/` (01-overview … 08-master-agent). Note any Khmer wording to change in

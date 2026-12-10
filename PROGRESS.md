@@ -1420,3 +1420,16 @@ D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REP
 Prepared an isolated merge of the movie-director workflow branch onto main. Main already has the newer fit-voice implementation, so the older Claude pacing commit was preserved on its branch. Added Windows setup and migration entry points, serialized SQLite schema upgrades, fixed a Thai-language test fixture, isolated backup writers and excluded additional private artifacts from Git and the Docker context.
 
 Passed candidate frontend build, Ruff, CPU and GPU Compose validation, native API health/UI, clean CPU Docker build and isolated service health. Scratch backup, encrypted migration and concurrent v24 to v27 SQLite upgrade passed. See TEST_REPORT.md for final suite evidence and scope.
+
+## 2026-12-10 project folder cleanup (organization only)
+
+Branch `chore/project-folder-cleanup` from `001e72d`. 273 tracked files moved with `git mv` (254 byte-identical):
+`app/` → `backend/app/`, `tests/` → `backend/tests/`, `Dockerfile` + `services/` → `infrastructure/docker/`,
+`frontend/src/api.js` → `services/`, i18n files → `frontend/src/i18n/`, developer scripts → `scripts/testing/` and
+`scripts/maintenance/`, 43 root guides/reports → `docs/{architecture,features,guides,migration,testing,tutorials}/`.
+Only path references changed (one line in `backend/app/main.py`; imports; Docker/Compose/CI/pyproject paths; script
+`sys.path`/root lines; Markdown links). Operator commands in `scripts\`, compose files, data locations unchanged.
+Evidence: baseline 575 passed / after 575 passed; ruff clean; frontend bundle byte-identical; image built and a
+scratch container was healthy; native start with `--app-dir backend` ok; 0 broken relative links.
+Details: [docs/testing/FOLDER_CLEANUP_REPORT.md](docs/testing/FOLDER_CLEANUP_REPORT.md),
+[docs/architecture/PROJECT_STRUCTURE.md](docs/architecture/PROJECT_STRUCTURE.md).

@@ -31,7 +31,7 @@ from .config import VERSION, get_settings
 from .db import migrate
 
 log = logging.getLogger("tufu")
-FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
 
 @asynccontextmanager

@@ -1,7 +1,7 @@
 import { FiCheck, FiCpu, FiImage, FiMessageSquare, FiRefreshCw, FiSend, FiTrash2, FiX, FiZap } from "react-icons/fi";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, loadLocal, saveLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, loadLocal, saveLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { JobPanel } from "../components/JobPanel.jsx";
 import { RightsTab } from "./Rights.jsx";

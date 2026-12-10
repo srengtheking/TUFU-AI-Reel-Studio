@@ -3,8 +3,8 @@ import {
   FiSmile, FiSun, FiUsers, FiVideo,
 } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
-import { api, fmtDate } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, useToast } from "../components/ui.jsx";
 
 const Pick = ({ options, ...rest }) => <Select {...rest} options={options.map(([value, label]) => ({ value, label }))} />;

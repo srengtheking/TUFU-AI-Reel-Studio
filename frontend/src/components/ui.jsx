@@ -7,8 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, fmtBytes, fmtTime, uploadAsset } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtBytes, fmtTime, uploadAsset } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 
 // ---------------------------------------------------------------- toasts
 const ToastCtx = createContext(() => {});

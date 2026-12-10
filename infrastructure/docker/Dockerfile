@@ -10,7 +10,7 @@ FROM python:3.12-slim-bookworm
 ARG INSTALL_ML=false
 # NVIDIA only (compose.gpu.yaml): CUDA 12 cuBLAS + cuDNN 9 wheels so faster-whisper can use the GPU (~1.5 GB).
 ARG INSTALL_CUDA_LIBS=false
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DATA_DIR=/data
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DATA_DIR=/data PYTHONPATH=/studio/backend
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg fonts-noto-core fonts-noto-cjk fontconfig libgl1 libglib2.0-0 \
  && rm -rf /var/lib/apt/lists/* && fc-cache -f
@@ -21,7 +21,7 @@ RUN python -m pip install --upgrade "pip==26.3" \
  && if [ "$INSTALL_ML" = "true" ]; then pip install -r requirements-ml.txt; fi  && if [ "$INSTALL_CUDA_LIBS" = "true" ]; then pip install "nvidia-cublas-cu12==12.*" "nvidia-cudnn-cu12==9.*"; fi
 # harmless when the CUDA wheels are absent
 ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib
-COPY app ./app
+COPY backend/app ./backend/app
 COPY --from=ui /ui/dist ./frontend/dist
 RUN useradd --create-home --uid 1000 studio && mkdir -p /data && chown studio:studio /data
 USER studio

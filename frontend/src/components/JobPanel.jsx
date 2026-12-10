@@ -1,7 +1,7 @@
 import { FiCheck } from "react-icons/fi";
 import { useEffect, useState } from "react";
-import { api, fmtDate, isActive } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate, isActive } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { ErrorBox, Progress, StatusChip, useToast } from "./ui.jsx";
 
 /** Poll a job until it finishes. Survives page reloads because the id lives in the URL/history. */

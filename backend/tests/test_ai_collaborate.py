@@ -14,7 +14,7 @@ import pytest
 if os.name != "nt":
     pytest.skip("The local CLI bridge targets Windows.", allow_module_level=True)
 
-spec = importlib.util.spec_from_file_location("ai_collaborate", Path(__file__).resolve().parents[1] / "scripts/ai_collaborate.py")
+spec = importlib.util.spec_from_file_location("ai_collaborate", Path(__file__).resolve().parents[2] / "scripts/ai_collaborate.py")
 bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
 

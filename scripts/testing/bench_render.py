@@ -1,7 +1,7 @@
 """Benchmark the story renderer (no network, no AI): where does render time go?
 
-    python scripts/bench_render.py OUT_DIR [--quality final|preview] [--repeat 1]
-    docker compose exec worker python scripts/bench_render.py /tmp/bench-render
+    python scripts/testing/bench_render.py OUT_DIR [--quality final|preview] [--repeat 1]
+    docker compose exec worker python scripts/testing/bench_render.py /tmp/bench-render
 
 Uses an isolated DATA_DIR inside OUT_DIR with generated media (two stills, one video clip, templates),
 6 scenes, transitions, word-highlight captions, colour grade and progress bar, voice "none" (silent narration
@@ -19,8 +19,8 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "backend"))
 
 
 def ff(*args: str) -> None:

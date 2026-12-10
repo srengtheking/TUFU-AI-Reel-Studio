@@ -1,7 +1,7 @@
 """Render sample reels end-to-end and extract preview frames for visual inspection.
 
 Usage (from repo root):
-    python scripts/sample_render.py OUT_DIR [--tts edge|none] [--lang en|km|both]
+    python scripts/testing/sample_render.py OUT_DIR [--tts edge|none] [--lang en|km|both]
 
 Uses an isolated DATA_DIR inside OUT_DIR. Generates its own test image; no user media is touched.
 """
@@ -14,8 +14,8 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "backend"))
 
 TEXT = {
     "en": "Welcome to TUFU AI Reel Studio. Create short videos on your own computer. Captions stay inside the safe area!",

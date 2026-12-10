@@ -1,8 +1,8 @@
 import { FiActivity, FiArrowLeft, FiCalendar, FiCheckCircle, FiCpu, FiFilm, FiHardDrive, FiSearch } from "react-icons/fi";
 import ModeCards from "../components/ModeCards.jsx";
 import { useCallback, useEffect, useState } from "react";
-import { api, fmtDate, isActive } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate, isActive } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { JobActions, JobPanel } from "../components/JobPanel.jsx";
 import {
   Empty,

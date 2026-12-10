@@ -8,7 +8,7 @@ video → quality and rights check → titles and hashtags → posts → daily r
 
 | Step | What you set | Notes |
 |---|---|---|
-| 1 Social accounts | Connect YouTube / Facebook Page / TikTok | See [SOCIAL_ACCOUNT_SETUP.md](SOCIAL_ACCOUNT_SETUP.md). Not required: without accounts the agent still makes videos and you post with the posting kit. |
+| 1 Social accounts | Connect YouTube / Facebook Page / TikTok | See [SOCIAL_ACCOUNT_SETUP.md](../guides/SOCIAL_ACCOUNT_SETUP.md). Not required: without accounts the agent still makes videos and you post with the posting kit. |
 | 2 Monetization & payouts | Links to **Monetization Center** and **Payout Center** | See [MONETIZATION_GUIDE.md](MONETIZATION_GUIDE.md). |
 | 3 Content preferences | Categories (Cambodian history, world history, education, technology, science, nature, facts, storytelling, custom) | Topics are never reused. |
 | 4 Languages | Khmer (default) and/or English | Khmer videos need your **Language check** approval before publishing. |

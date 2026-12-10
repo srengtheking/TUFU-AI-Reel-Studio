@@ -1,7 +1,7 @@
 import { FiBookOpen, FiCheck, FiClock, FiDownload, FiEdit3, FiPlay, FiSave, FiTrash2, FiUpload, FiX } from "react-icons/fi";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, fmtDate } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 
 const TABS = ["review", "proofread", "dictionary"];

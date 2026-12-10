@@ -26,7 +26,7 @@ docker compose --profile voiceclean up -d --build voiceclean
 curl.exe http://localhost:8090/api/voice-cleaner/status
 ```
 
-The service runs in its own container (`services/voiceclean`, internal port 8120, never published on the host). The
+The service runs in its own container (`infrastructure/docker/services/voiceclean`, internal port 8120, never published on the host). The
 VoxCPM2 service is unchanged. Without the service the studio falls back to FFmpeg only (energy-based speech detection,
 FFT denoiser, loudness): background **music cannot be removed** in that mode, and the result says so.
 

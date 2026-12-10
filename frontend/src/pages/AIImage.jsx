@@ -1,7 +1,7 @@
 import { FiImage } from "react-icons/fi";
 import { useEffect, useState } from "react";
-import { api, loadLocal, saveLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, loadLocal, saveLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import { AssetThumb, ErrorBox, Field, Select, Spinner, useToast } from "../components/ui.jsx";
 

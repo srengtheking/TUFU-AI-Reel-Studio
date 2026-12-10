@@ -1,6 +1,6 @@
 """Live regression against a running stack (Docker or native): every mode, providers, failure cases.
 
-    python scripts/regress_live.py OUT_DIR [--base http://localhost:8090] [--only name,name] [--offline]
+    python scripts/testing/regress_live.py OUT_DIR [--base http://localhost:8090] [--only name,name] [--offline]
                                            [--restart-cmd ...] [--kill-cmd ... --kill-cmd ...]
 
 Talks to the API over HTTP like the UI does, downloads every output and checks it with the local

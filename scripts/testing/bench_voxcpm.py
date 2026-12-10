@@ -1,7 +1,7 @@
 """Benchmark VoxCPM2 through the running service: load time, speed (RTF), RAM, and Khmer/English intelligibility.
 
     docker compose --profile voxcpm up -d
-    docker compose exec worker python scripts/bench_voxcpm.py [--steps 10] [--out data/bench/voxcpm]
+    docker compose exec worker python scripts/testing/bench_voxcpm.py [--steps 10] [--out data/bench/voxcpm]
 
 * Speed: real-time factor (RTF) = generation seconds / audio seconds, per sentence (first call includes model load).
 * RAM: the service's resident memory after each sentence (X-RSS-MB) plus the container limit.
@@ -18,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 import httpx  # noqa: E402
 

@@ -1,7 +1,7 @@
 import { FiArrowLeft, FiArrowRight, FiPlay, FiPlus, FiRefreshCw, FiX } from "react-icons/fi";
 import { useEffect, useRef, useState } from "react";
-import { api, fmtTime, loadLocal, saveLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtTime, loadLocal, saveLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import ReelsAuto from "./ReelsAuto.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import {

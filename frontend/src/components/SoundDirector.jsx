@@ -1,7 +1,7 @@
 import { FiMusic, FiRefreshCw, FiSave, FiSliders } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Field, Select, Toggle, useToast } from "./ui.jsx";
 
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");

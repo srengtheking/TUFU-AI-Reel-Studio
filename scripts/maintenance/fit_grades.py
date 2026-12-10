@@ -1,6 +1,6 @@
 """Refit the fast colour grades (app/media/render.py GRADE_FIT) to FFmpeg colorbalance output.
 
-    python scripts/fit_grades.py     # uses data/bench/imagegen/*.png and finished reels in data/jobs as samples
+    python scripts/maintenance/fit_grades.py     # uses data/bench/imagegen/*.png and finished reels in data/jobs as samples
 
 Model: per-channel cubic curves (lutrgb) followed by a 3x3 colour matrix (colorchannelmixer), fitted with
 alternating least squares on half the frames plus the whole colour cube (haldclutsrc); the other half is held

@@ -1,13 +1,13 @@
 """Transcribe Khmer clips through the app's own path (transcribe.transcribe, incl. dictionary corrections) and report CER.
 
-    python scripts/bench_khmer_app_asr.py <dir with NAME.wav + NAME.txt> <out.json> [dictionary.json]
+    python scripts/testing/bench_khmer_app_asr.py <dir with NAME.wav + NAME.txt> <out.json> [dictionary.json]
 
 Run where faster-whisper is installed (the INSTALL_ML Docker image) with DATA_DIR pointing at a scratch folder whose
 ``models`` holds the Khmer model and WHISPER_MODEL_KM set, so the test dictionary never touches your real database:
 
     docker run --rm --network none -e DATA_DIR=/work/d -e WHISPER_MODEL=base -e WHISPER_MODEL_KM=whisper-small-khmer-v2-ct2 \
       -v ./app:/src/app:ro -v ./scripts:/src/scripts:ro -v <scratch>:/work -v ./data/models:/work/d/models:ro \
-      -v ./data/bench/asr-real16:/bench:ro -w /src tufu-reel-studio:local python scripts/bench_khmer_app_asr.py /bench /work/out.json
+      -v ./data/bench/asr-real16:/bench:ro -w /src tufu-reel-studio:local python scripts/testing/bench_khmer_app_asr.py /bench /work/out.json
 
 dictionary.json: a list of {"lang", "term", "spoken", "variants", "kind"} entries added before transcribing.
 """
@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 from app import lexicon  # noqa: E402
 from app.config import get_settings  # noqa: E402

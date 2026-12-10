@@ -1,7 +1,7 @@
 import { FiCalendar, FiCheck, FiDownload, FiLink, FiList, FiPlay, FiUpload, FiVideo, FiZap } from "react-icons/fi";
 import { useEffect, useState } from "react";
-import { api, fmtDate, fmtTime, isActive, loadLocal, saveLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, fmtDate, fmtTime, isActive, loadLocal, saveLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { JobActions, JobPanel, useJob } from "../components/JobPanel.jsx";
 import { AssetPicker, ErrorBox, Field, Progress, Select, Spinner, StatusChip, Toggle, Uploader, useAssets, useToast } from "../components/ui.jsx";
 

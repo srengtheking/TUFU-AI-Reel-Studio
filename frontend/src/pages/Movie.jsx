@@ -1,7 +1,7 @@
 import { FiFilm, FiPlus, FiTrash2, FiVideo } from "react-icons/fi";
 import { useEffect, useState } from "react";
-import { api, loadLocal, saveLocal } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api, loadLocal, saveLocal } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { JobPanel } from "../components/JobPanel.jsx";
 import { RenderSettings, defaultOptions } from "../components/RenderSettings.jsx";
 import { AssetPicker, AssetThumb, ErrorBox, Field, Select, Spinner, useAssets, useToast } from "../components/ui.jsx";

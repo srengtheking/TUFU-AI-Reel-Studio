@@ -1,7 +1,7 @@
 import { FiCalendar, FiPause, FiPlay, FiPlus, FiTrash2 } from "react-icons/fi";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "../api.js";
-import { useI18n } from "../i18n.jsx";
+import { api } from "../services/api.js";
+import { useI18n } from "../i18n/i18n.jsx";
 import { Empty, ErrorBox, Field, Modal, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { PubStatus } from "./Publisher.jsx";
 import { AgentPanel } from "./Agent.jsx";

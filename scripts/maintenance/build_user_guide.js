@@ -1,10 +1,10 @@
-// Build docs/user-guide/TUFU_User_Guide_{EN,KM}.docx from USER_GUIDE.md / USER_GUIDE_KM.md.
+// Build docs/guides/user-guide/TUFU_User_Guide_{EN,KM}.docx from docs/guides/USER_GUIDE.md / USER_GUIDE_KM.md.
 //
 //   npm install --prefix <scratch folder> docx@9
 //   set NODE_PATH=<scratch folder>\node_modules   (PowerShell: $env:NODE_PATH = "...")
-//   node scripts/build_user_guide.js
+//   node scripts/maintenance/build_user_guide.js
 //
-// Then export the PDFs with Word (scripts/export_user_guide_pdf.ps1). Handles the Markdown the guides use:
+// Then export the PDFs with Word (scripts/maintenance/export_user_guide_pdf.ps1). Handles the Markdown the guides use:
 // headings, paragraphs, ---, fenced code, tables, numbered/bullet lists (one nested level), **bold**, *italic*,
 // `code` and [links](...).
 "use strict";
@@ -12,15 +12,15 @@ const fs = require("fs");
 const path = require("path");
 const d = require("docx");
 
-const ROOT = path.resolve(__dirname, "..");
-const OUT = path.join(ROOT, "docs", "user-guide");
+const ROOT = path.resolve(__dirname, "..", "..");
+const OUT = path.join(ROOT, "docs", "guides", "user-guide");
 const PAGE_W = 11906, MARGIN = 1134, TEXT_W = PAGE_W - 2 * MARGIN; // A4, 2 cm margins (same as before)
 const BLUE = "1F4E79";
 
 const GUIDES = [
-  { md: "USER_GUIDE.md", out: "TUFU_User_Guide_EN", km: false,
+  { md: "docs/guides/USER_GUIDE.md", out: "TUFU_User_Guide_EN", km: false,
     sub: "Updated 7 December 2026 · http://localhost:8090", other: "TUFU_User_Guide_KM" },
-  { md: "USER_GUIDE_KM.md", out: "TUFU_User_Guide_KM", km: true,
+  { md: "docs/guides/USER_GUIDE_KM.md", out: "TUFU_User_Guide_KM", km: true,
     sub: "កែសម្រួលថ្ងៃទី ៧ ខែធ្នូ ឆ្នាំ ២០២៦ · http://localhost:8090", other: "TUFU_User_Guide_EN" },
 ];
 

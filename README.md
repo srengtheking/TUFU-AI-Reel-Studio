@@ -14,17 +14,17 @@ Output: H.264 (yuv420p) MP4, AAC audio when audio exists, `+faststart`, 30 fps, 
 
 ## Honest capability notes
 
-- **Visuals.** Automatic visuals search licensed stock media per scene: **Openverse** (Creative Commons, no key; tested), **Wikimedia Commons** video clips (no key; CC0 / public domain / CC BY / CC BY-SA only; Wikimedia asks for your email or website in `WIKIMEDIA_CONTACT`, without it requests may be refused), **Pexels** and **Pixabay** (free API keys you add to `.env`; not tested live here). Results must match at least half of the scene keywords (and the title, when there is one); searches broaden automatically, low-resolution clips are skipped, and long clips start a little way in. Safe search is on by default (`STOCK_SAFE_SEARCH`): provider safe-search where it exists (Pixabay, Openverse) plus a local word filter on titles, tags and Commons categories that drops sexual, slur and gore results before they reach the UI or job notes (a word list, so it can miss untagged content; review what you publish). Unrelated results are skipped; downloads store author, licence and attribution, and every render writes `CREDITS.txt`. Without any provider, your media library and designed templates are used. Stills are animated (zoom, pan, Ken Burns) — this is not generative motion. **AI images** (optional, explicit choice "AI images"): a bundled local service (compose profile `imagegen`, diffusers on CPU, default model `SimianLuo/LCM_Dreamshaper_v7`, MIT per its model card, ~4.3 GB opt-in download, 4 steps at 512x896; measured ~46–56 s per image and ~4.4 GB RAM on a 4-vCPU laptop; a 4-scene one-click reel took ~4 min; scenes, food and rooms look good, people's faces/hands and any text in the image are often distorted), or your own **ComfyUI** server (`COMFYUI_URL`, used first when ready; tested only against a simulated server). AI images are labelled AI-generated with model and seed, and stills are only animated with zoom/pan. Labels are honest: stock, uploads and templates are never called AI-generated. Optional image-to-video generation runs through the [Realistic AI Video Engine](REALISTIC_VIDEO_ENGINE_GUIDE.md) when a compatible provider is available.
+- **Visuals.** Automatic visuals search licensed stock media per scene: **Openverse** (Creative Commons, no key; tested), **Wikimedia Commons** video clips (no key; CC0 / public domain / CC BY / CC BY-SA only; Wikimedia asks for your email or website in `WIKIMEDIA_CONTACT`, without it requests may be refused), **Pexels** and **Pixabay** (free API keys you add to `.env`; not tested live here). Results must match at least half of the scene keywords (and the title, when there is one); searches broaden automatically, low-resolution clips are skipped, and long clips start a little way in. Safe search is on by default (`STOCK_SAFE_SEARCH`): provider safe-search where it exists (Pixabay, Openverse) plus a local word filter on titles, tags and Commons categories that drops sexual, slur and gore results before they reach the UI or job notes (a word list, so it can miss untagged content; review what you publish). Unrelated results are skipped; downloads store author, licence and attribution, and every render writes `CREDITS.txt`. Without any provider, your media library and designed templates are used. Stills are animated (zoom, pan, Ken Burns) — this is not generative motion. **AI images** (optional, explicit choice "AI images"): a bundled local service (compose profile `imagegen`, diffusers on CPU, default model `SimianLuo/LCM_Dreamshaper_v7`, MIT per its model card, ~4.3 GB opt-in download, 4 steps at 512x896; measured ~46–56 s per image and ~4.4 GB RAM on a 4-vCPU laptop; a 4-scene one-click reel took ~4 min; scenes, food and rooms look good, people's faces/hands and any text in the image are often distorted), or your own **ComfyUI** server (`COMFYUI_URL`, used first when ready; tested only against a simulated server). AI images are labelled AI-generated with model and seed, and stills are only animated with zoom/pan. Labels are honest: stock, uploads and templates are never called AI-generated. Optional image-to-video generation runs through the [Realistic AI Video Engine](docs/features/REALISTIC_VIDEO_ENGINE_GUIDE.md) when a compatible provider is available.
 - **Voice:** Edge TTS is an *unofficial online* Microsoft service (internet required, may change or stop). English and Khmer voices were tested on 2026-12-04. Alternatives: upload your own narration audio, or no voice. **VoxCPM2** (OpenBMB, Apache-2.0) is integrated as an *optional local* engine with voice design, emotion and consented voice cloning; measured here on CPU: English is clear (Whisper transcribed it almost word for word), Khmer is understandable but some words are dropped or mispronounced (roughly Edge-level on 2 of 3 test sentences, worse on 1), and it is slow (~12× real time, ~4.7 GB RAM in low-memory mode). Edge TTS stays the default and the fallback. See "VoxCPM2 (optional local voice)" below.
 - **Captions:** with Edge TTS, cues follow the voice's word boundaries (English word-level, Khmer phrase-level), with optional animations: fade, pop, slide up, karaoke, and word-level **highlight spoken word**, **typewriter** and **word pop** (one subtitle event per word; Khmer, which has no spaces, uses groups of 3 grapheme clusters, never splitting a cluster). Effects: colour grades, vignette, grain, cinema bars and a **progress bar** in the brand accent colour. With uploaded narration, timing is approximate per scene. You can type exact cues or import SRT/VTT per scene. Khmer is wrapped on grapheme-cluster boundaries (subscript consonants/vowels are never split) and rendered with libass + HarfBuzz using Noto Sans Khmer.
 - **Script AI:** needs Ollama with the model pulled (≈2 GB, not downloaded automatically). For **Khmer**, the studio uses `gemma3:4b` when it is installed (`OLLAMA_MODEL_KM`, ≈3.3 GB, optional pull) with Khmer-only decoding: in our 3-topic test it stayed on topic and wrote only Khmer script, but still produced some odd or invented words, so treat it as a draft. qwen2.5:3b wrote incoherent Khmer. Writing your own Khmer script is still the most reliable option. Without Ollama, use your own script or the offline template draft (a generic outline you should edit). Tested live with `qwen2.5:3b` on CPU: English storyboards were coherent (~40 s); **Khmer output was valid Khmer script but repetitive and often off-topic** (~80–100 s), so the editor shows a warning on AI-written Khmer — treat it as a rough draft or write the Khmer script yourself.
-- **Transcription** (long mode) needs the optional `faster-whisper` build and a model you choose to download. Without it, highlight scoring uses audio energy + scene changes only. For Khmer, set `WHISPER_MODEL_KM` to a Khmer fine-tuned model in CTranslate2 format (we converted [seanghay/whisper-small-khmer-v2](https://huggingface.co/seanghay/whisper-small-khmer-v2), Apache-2.0, to int8 ≈250 MB; `scripts/convert_khmer_whisper.sh`). On clean synthetic Khmer speech it wrote Khmer script with about 18 % character errors (Whisper base: 100 %, Latin romanization); real recordings are untested, so always review the transcript. Tested with Whisper `base` (CPU int8): English transcript matched the spoken text word for word; Khmer speech was correctly detected as Khmer but **transcribed as Latin romanization, not Khmer script** — the analysis shows a note, and you should edit the transcript (Whisper `small` was also tested and was worse: it invented English/Chinese text; `medium`/`large` are untested) before using it as captions.
+- **Transcription** (long mode) needs the optional `faster-whisper` build and a model you choose to download. Without it, highlight scoring uses audio energy + scene changes only. For Khmer, set `WHISPER_MODEL_KM` to a Khmer fine-tuned model in CTranslate2 format (we converted [seanghay/whisper-small-khmer-v2](https://huggingface.co/seanghay/whisper-small-khmer-v2), Apache-2.0, to int8 ≈250 MB; `scripts/maintenance/convert_khmer_whisper.sh`). On clean synthetic Khmer speech it wrote Khmer script with about 18 % character errors (Whisper base: 100 %, Latin romanization); real recordings are untested, so always review the transcript. Tested with Whisper `base` (CPU int8): English transcript matched the spoken text word for word; Khmer speech was correctly detected as Khmer but **transcribed as Latin romanization, not Khmer script** — the analysis shows a note, and you should edit the transcript (Whisper `small` was also tested and was worse: it invented English/Chinese text; `medium`/`large` are untested) before using it as captions.
 - **Highlight scores** are heuristics, not predictions of views or virality.
-- Single local user, no authentication. HTTP binds to `127.0.0.1` by default. For private LAN access over HTTPS, follow the [Windows setup guide](SETUP_GUIDE.md#https-on-your-local-network). Keep the studio off the public internet.
+- Single local user, no authentication. HTTP binds to `127.0.0.1` by default. For private LAN access over HTTPS, follow the [Windows setup guide](docs/guides/SETUP_GUIDE.md#https-on-your-local-network). Keep the studio off the public internet.
 
 ## Quick start (Docker Desktop, PowerShell)
 
-See [Windows setup](SETUP_GUIDE.md) and [migration](MIGRATION_GUIDE.md) for prerequisites and data transfer.
+See [Windows setup](docs/guides/SETUP_GUIDE.md) and [migration](docs/migration/MIGRATION_GUIDE.md) for prerequisites and data transfer.
 
 ```powershell
 .\setup.ps1
@@ -66,7 +66,7 @@ Optional Khmer models (large downloads, opt-in):
 ```powershell
 docker compose exec ollama ollama pull gemma3:4b      # Khmer scripts (OLLAMA_MODEL_KM)
 # Khmer transcription (INSTALL_ML image): download + convert the Khmer Whisper fine-tune into data\models
-docker compose run --rm --no-deps -v ./scripts:/job:ro -v ./data/models:/models --entrypoint sh worker /job/convert_khmer_whisper.sh
+docker compose run --rm --no-deps -v ./scripts/maintenance:/job:ro -v ./data/models:/models --entrypoint sh worker /job/convert_khmer_whisper.sh
 # then in .env: WHISPER_MODEL_KM=whisper-small-khmer-v2-ct2   and: docker compose up -d
 ```
 
@@ -90,7 +90,7 @@ Data lives in `.\data` (database `studio.db`, `assets\`, `jobs\<id>\out\`). Medi
 
 ### VoxCPM2 (optional local voice)
 
-[VoxCPM2](https://github.com/OpenBMB/VoxCPM) runs in its own container (`services/voxcpm`, official `voxcpm` package, CPU PyTorch), only when you start the `voxcpm` profile. The studio talks to it over the internal network (`VOXCPM_URL`); it is never published on a host port.
+[VoxCPM2](https://github.com/OpenBMB/VoxCPM) runs in its own container (`infrastructure/docker/services/voxcpm`, official `voxcpm` package, CPU PyTorch), only when you start the `voxcpm` profile. The studio talks to it over the internal network (`VOXCPM_URL`); it is never published on a host port.
 
 ```powershell
 docker compose --profile voxcpm up -d --build voxcpm
@@ -104,7 +104,7 @@ curl.exe http://localhost:8090/api/voices/status
 - **Memory:** the official loader needs more than 10 GB of RAM while loading, so the service uses an experimental **low-memory loader** by default (`VOXCPM_LOWMEM=int8-lm`: language models in int8, audio decoder in bf16, streaming audio decode): ~4.7 GB while loaded, ~51 s to load, ~12× slower than real time on 4 vCPUs. Quality was checked by transcribing the output, not against the official bf16 model (which cannot load on 16 GB with other apps). `VOXCPM_FP32_SCOPES=feat_decoder.` is ~20 % faster for +0.75 GB. A fully int8 decoder produced noise and is not offered as default. The model loads on first use and unloads after `VOXCPM_IDLE_UNLOAD` seconds (default 600) or with *Free memory* on the Voices page. Before synthesis, Ollama models are unloaded (`VOXCPM_UNLOAD_OLLAMA`). Whisper, Ollama, ComfyUI, the local image model and VoxCPM2 share one "heavy AI" lock (`data/locks/heavy-ai.lock`), so only one runs at a time across the API and the worker. With the default 8 GB Docker Desktop memory, avoid running other large containers during VoxCPM2 synthesis.
 - **Fallback:** if VoxCPM2 is missing or fails, the whole video uses Edge TTS (never a mix of voices) and the job notes why. Untick *Use Edge TTS … if VoxCPM2 fails* to make the job fail instead.
 - **Captions** follow per-sentence VoxCPM2 audio lengths (each sentence is synthesised and cached separately).
-- **Benchmark** (speed, RAM, Whisper-based CER for EN/KM): `docker compose run --rm -v ${PWD}/scripts:/studio/scripts:ro worker python scripts/bench_voxcpm.py`
+- **Benchmark** (speed, RAM, Whisper-based CER for EN/KM): `docker compose run --rm -v ${PWD}/scripts:/studio/scripts:ro worker python scripts/testing/bench_voxcpm.py`
 - **Intel GPU:** not used. Docker Desktop exposes no GPU device to Linux containers here (`/dev/dxg` and `/dev/dri` absent), `torch.xpu.is_available()` is false in the container, and VoxCPM documents CPU/CUDA/MPS only. Inference is CPU-only.
 
 ### AI Voice Cleaner (optional, before voice cloning)
@@ -145,7 +145,23 @@ powershell -ExecutionPolicy Bypass -File scripts\restore.ps1 -Archive backups\tu
 
 Resource limits (compose): studio 2 GB, worker 6 GB / 4 CPUs, ollama 6 GB — override with `WORKER_MEM_LIMIT`, `WORKER_CPUS`, `OLLAMA_MEM_LIMIT`. See `.env.example` for upload limits, disk quota, job timeout and retention.
 
-Render speed (measured in the Docker worker, 4 vCPUs, 24 s reel with 6 scenes, transitions, warm grade, word captions and progress bar): **~16 s at 1080x1920, ~7.5 s for the 720x1280 preview** (was ~28–33 s / ~14 s before v0.4.5). Scene clips render two at a time (`RENDER_PARALLEL`, default 2) and colour grades are applied once per still instead of on every frame. Each finished job lists its step timings (`result.timings`: script, visuals, narration, every clip, final encode), and one-click reports show seconds per scene for visual search. In a full one-click reel the slow parts are usually the local AI script (~30 s with qwen2.5:3b on CPU, ~13 tokens/s) and stock search/downloads (network-dependent). Benchmark: `docker compose run --rm -v ${PWD}/scripts:/studio/scripts:ro worker python scripts/bench_render.py /tmp/bench`.
+Render speed (measured in the Docker worker, 4 vCPUs, 24 s reel with 6 scenes, transitions, warm grade, word captions and progress bar): **~16 s at 1080x1920, ~7.5 s for the 720x1280 preview** (was ~28–33 s / ~14 s before v0.4.5). Scene clips render two at a time (`RENDER_PARALLEL`, default 2) and colour grades are applied once per still instead of on every frame. Each finished job lists its step timings (`result.timings`: script, visuals, narration, every clip, final encode), and one-click reports show seconds per scene for visual search. In a full one-click reel the slow parts are usually the local AI script (~30 s with qwen2.5:3b on CPU, ~13 tokens/s) and stock search/downloads (network-dependent). Benchmark: `docker compose run --rm -v ${PWD}/scripts:/studio/scripts:ro worker python scripts/testing/bench_render.py /tmp/bench`.
+
+## Project layout
+
+```
+backend/app/            FastAPI application (Python package "app")
+backend/tests/          pytest suite (run from the repo root)
+frontend/src/           React UI: components/, pages/, services/api.js, i18n/ (English + Khmer)
+infrastructure/docker/  Dockerfile and optional sidecar images (services/imagegen, voiceclean, voxcpm)
+scripts/                operator commands (start-studio, backup, restore, migration, check-gpu, ...),
+                        scripts/testing/ (benchmarks, regression), scripts/maintenance/ (guide build, tools)
+docs/                   architecture/, features/, guides/, migration/, testing/, tutorials/
+compose*.yaml, setup.ps1, .env.example   root entry points
+data/                   runtime data (gitignored)
+```
+
+Details and the data-location map: [docs/architecture/PROJECT_STRUCTURE.md](docs/architecture/PROJECT_STRUCTURE.md).
 
 ## Native development (without Docker)
 
@@ -156,22 +172,22 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 cd frontend; npm install; npm run build; cd ..
 $env:DATA_DIR="data-dev"; $env:WORKER_MODE="embedded"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8090
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --port 8090
 ```
 
 Tests and lint:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m ruff check app tests scripts
-.\.venv\Scripts\python.exe scripts\sample_render.py out --tts edge   # renders EN+KM samples and extracts frames to inspect
+.\.venv\Scripts\python.exe -m ruff check backend scripts
+.\.venv\Scripts\python.exe scripts\testing\sample_render.py out --tts edge   # renders EN+KM samples and extracts frames to inspect
 ```
 
 Live regression against the running stack (all modes, providers, invalid uploads, cancel, worker restart and crash recovery; every MP4 checked with ffprobe, caption frames saved for inspection). It restarts and kills the `worker` container during the run. `--offline` skips Ollama, online voices, VoxCPM, AI images, Whisper and stock search:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\regress_live.py data\regress
-.\.venv\Scripts\python.exe scripts\regress_live.py data\regress --offline
+.\.venv\Scripts\python.exe scripts\testing\regress_live.py data\regress
+.\.venv\Scripts\python.exe scripts\testing\regress_live.py data\regress --offline
 ```
 
 ## Claude Code and Codex collaboration on Windows
@@ -188,7 +204,7 @@ Claude writes a short task Markdown file under `.ai-bridge/` and uses the follow
 
 ```powershell
 ./.venv/Scripts/python.exe scripts/ai_collaborate.py run codex --task-file .ai-bridge/task.md
-./.venv/Scripts/python.exe scripts/ai_collaborate.py run codex --task-file .ai-bridge/task.md --files app/example.py
+./.venv/Scripts/python.exe scripts/ai_collaborate.py run codex --task-file .ai-bridge/task.md --files backend/app/example.py
 ./.venv/Scripts/python.exe scripts/ai_collaborate.py run claude --task-file .ai-bridge/review.md
 ./.venv/Scripts/python.exe scripts/ai_collaborate.py status
 ```
@@ -219,7 +235,7 @@ Task history and reports live in the Git-ignored `.ai-bridge/` and `.codex-runs/
 | `POST /api/transcript/realign` | Replace transcript text with a corrected script, keeping speech timing |
 | `POST /api/jobs` (multipart) | **Original MVP endpoint, still supported** (`mode`, `topic`, `lang`, `seconds`, `generate`, `narrate`, `images`, `video`, `music`) |
 
-Social publishing is optional and goes through the platforms' official APIs only (**Auto Publisher**: YouTube, Facebook Pages, TikTok). Accounts are connected with OAuth from the app; nothing is posted until you approve each post (`REQUIRE_PUBLISH_APPROVAL=true`, `AUTO_PUBLISH_ENABLED=false` by default). YouTube uploads were live-tested (private); Facebook and TikTok are implemented but not live-tested. Setup: [SOCIAL_MEDIA_SETUP.md](SOCIAL_MEDIA_SETUP.md). The content calendar also works without any account, for local planning and CSV export. Routes: `/api/publish/*`.
+Social publishing is optional and goes through the platforms' official APIs only (**Auto Publisher**: YouTube, Facebook Pages, TikTok). Accounts are connected with OAuth from the app; nothing is posted until you approve each post (`REQUIRE_PUBLISH_APPROVAL=true`, `AUTO_PUBLISH_ENABLED=false` by default). YouTube uploads were live-tested (private); Facebook and TikTok are implemented but not live-tested. Setup: [SOCIAL_MEDIA_SETUP.md](docs/guides/SOCIAL_MEDIA_SETUP.md). The content calendar also works without any account, for local planning and CSV export. Routes: `/api/publish/*`.
 
 ## Media rights
 
@@ -239,11 +255,11 @@ See `PROGRESS.md` for test evidence, known limitations and next steps.
 
 Clips can be previewed and downloaded (MP4/SRT/ZIP), or scheduled to the 07:00/12:00/19:00 Asia/Phnom_Penh slots. Scheduled posts wait for your approval.
 
-Private, login-only, paid, live and DRM-protected videos are refused; upload your authorized copy instead. Links to local or private networks are blocked. Platform downloads (yt-dlp) are not live-tested; direct links, Khmer audio and 30-minute sources are. Details, limits and the API: [URL_IMPORT.md](URL_IMPORT.md).
+Private, login-only, paid, live and DRM-protected videos are refused; upload your authorized copy instead. Links to local or private networks are blocked. Platform downloads (yt-dlp) are not live-tested; direct links, Khmer audio and 30-minute sources are. Details, limits and the API: [URL_IMPORT.md](docs/features/URL_IMPORT.md).
 
 ## AI Social Media Assistant
 
-**AI Assistant** (page + a chat button on every page) works on finished reels: verified technical review and an estimated 0–100 quality score (not a view prediction), titles/descriptions/hashtags per platform in 10 languages, hook analysis with a new trimmed/overlaid revision, cover frames with Khmer/English text, simulated Facebook/TikTok/YouTube previews, and "Save for my approval" into Auto Publisher. **AI Video Translator** makes a new version with translated subtitles and an Edge TTS dub. **Organic Boost** uses official analytics only (missing metrics stay missing) and plans content; **Paid Promotion** is off by default (`PAID_BOOST_ENABLED=false`) and only prepares plans you approve and create yourself in the official ads tools — the app never spends money. Text AI: local Ollama (or your Gemini key if saved); transcripts are passed as quoted data, never as instructions. Routes: `/api/assistant/*` (see `app/api_assistant.py`). Guide: USER_GUIDE.md → *AI Assistant*.
+**AI Assistant** (page + a chat button on every page) works on finished reels: verified technical review and an estimated 0–100 quality score (not a view prediction), titles/descriptions/hashtags per platform in 10 languages, hook analysis with a new trimmed/overlaid revision, cover frames with Khmer/English text, simulated Facebook/TikTok/YouTube previews, and "Save for my approval" into Auto Publisher. **AI Video Translator** makes a new version with translated subtitles and an Edge TTS dub. **Organic Boost** uses official analytics only (missing metrics stay missing) and plans content; **Paid Promotion** is off by default (`PAID_BOOST_ENABLED=false`) and only prepares plans you approve and create yourself in the official ads tools — the app never spends money. Text AI: local Ollama (or your Gemini key if saved); transcripts are passed as quoted data, never as instructions. Routes: `/api/assistant/*` (see `backend/app/api_assistant.py`). Guide: USER_GUIDE.md → *AI Assistant*.
 
 ## Creator business tools
 
@@ -260,7 +276,7 @@ All free, local-first and approval-based; nothing here guarantees views, followe
 - **Language check** (Assistant & publishing): caption editor for finished videos (text, timing, **Fix timing**, original-language lines for translations; the first save keeps `<name>.orig.srt`), offline Khmer/English proofreading with optional labelled AI suggestions, and a dictionary of names/words with pronunciation for the voice and wrong forms corrected in transcripts. Khmer videos need a person's check before publish approval or a posting kit (`REQUIRE_KHMER_REVIEW=true`). Measured on 6 real Khmer recordings (Google FLEURS): the Khmer Whisper model got about half of the characters wrong, so check Khmer transcripts.
 - **Monetization & revenue** (Grow): each program's official requirements (YouTube Partner Program and its lower tier, TikTok Creator Rewards, Facebook in-stream ads, Subscriptions, Content Monetization), each with its source link and the date it was checked, compared with numbers you copy from the platforms. Unknown numbers stay unknown, and "numbers met" still means the platform reviews you. The revenue ledger records payouts, ads, affiliate, sponsorship income and costs as **actual**, **platform-reported** or **estimate** (never added together), per currency, with filters, grouping, CSV export and CSV report import with preview.
 
-Routes: `/api/trends/*`, `/api/research/*`, `/api/plans`, `/api/plan-items/*`, `/api/comments/*`, `/api/assistant/rights*`, `/api/money/*`, `/api/reports/weekly*`. Test evidence and what is not yet live-tested: [TEST_REPORT.md](TEST_REPORT.md) and `PROGRESS.md`.
+Routes: `/api/trends/*`, `/api/research/*`, `/api/plans`, `/api/plan-items/*`, `/api/comments/*`, `/api/assistant/rights*`, `/api/money/*`, `/api/reports/weekly*`. Test evidence and what is not yet live-tested: [TEST_REPORT.md](docs/testing/TEST_REPORT.md) and `PROGRESS.md`.
 
 ## AI Master Agent, Payout Center, reports and backups
 
@@ -274,8 +290,8 @@ agent. Without a text AI the agent makes no filler videos and asks for your scri
 notifications only. **Payout Center** links each platform's official payout settings and thresholds and records
 payouts you enter (last 4 characters only; no withdrawals, no bank credentials). **Business reports** keeps the
 daily reports; **Backup** makes SQLite backups in `data/backups` (newest 20 kept). Guides:
-[AI_AGENT_GUIDE.md](AI_AGENT_GUIDE.md), [MONETIZATION_GUIDE.md](MONETIZATION_GUIDE.md),
-[SOCIAL_ACCOUNT_SETUP.md](SOCIAL_ACCOUNT_SETUP.md). Routes: `/api/master/*`, `/api/notifications*`,
+[AI_AGENT_GUIDE.md](docs/features/AI_AGENT_GUIDE.md), [MONETIZATION_GUIDE.md](docs/features/MONETIZATION_GUIDE.md),
+[SOCIAL_ACCOUNT_SETUP.md](docs/guides/SOCIAL_ACCOUNT_SETUP.md). Routes: `/api/master/*`, `/api/notifications*`,
 `/api/reports/daily`, `/api/payouts*`, `/api/backups`.
 
 ## Telegram bot and mandatory publishing approval
@@ -290,13 +306,13 @@ plain words map to a fixed list of actions and are confirmed before anything cha
 `/report`, `/agent`, `/pause`, `/resume`, `/stop`, `/settings`, `/help`. Daily report at 22:00 (Asia/Phnom_Penh) and
 deduplicated notifications from real events.
 
-Every post is now bound to an approval record (`app/approvals.py`): video revision + content hash + metadata revision +
+Every post is now bound to an approval record (`backend/app/approvals.py`): video revision + content hash + metadata revision +
 account + settings + who approved. The publishing worker re-checks it right before each upload; any change, expiry,
 rejection or regeneration blocks the upload and asks again. `TELEGRAM_REQUIRE_APPROVAL=true` (default) means a person
 approves every post (web or Telegram); automatic approval is blocked. Pairing uses a one-time code; the token is
 encrypted, masked and redacted from logs. Live-tested with the real Telegram (pairing, notification, video card,
 commands); card buttons so far by automated tests only: see
-[TELEGRAM_BOT_SETUP.md](TELEGRAM_BOT_SETUP.md) and [TELEGRAM_BOT_TEST_REPORT.md](TELEGRAM_BOT_TEST_REPORT.md).
+[TELEGRAM_BOT_SETUP.md](docs/guides/TELEGRAM_BOT_SETUP.md) and [TELEGRAM_BOT_TEST_REPORT.md](docs/testing/TELEGRAM_BOT_TEST_REPORT.md).
 Routes: `/api/telegram*`, `/api/approvals*`.
 
 ## Production autopilot: quality control, automatic repair, supervisor, trial
@@ -304,16 +320,16 @@ Routes: `/api/telegram*`, `/api/approvals*`.
 - **Approval channel** (`APPROVAL_CHANNEL` or System → Telegram Bot): `TELEGRAM_ONLY` (recommended), `WEB_ONLY`,
   `TELEGRAM_OR_WEB` (default when unset). With Telegram only, the web cannot approve, the publishing worker rejects any
   non-Telegram approval and no upload starts while the bot cannot reach Telegram.
-- **Quality control** (`app/qc.py`): container, codecs, duration, resolution, aspect, frame rate, audio presence,
+- **Quality control** (`backend/app/qc.py`): container, codecs, duration, resolution, aspect, frame rate, audio presence,
   silence, EBU R128 loudness (LUFS) and true peak, audio/video length, black/frozen frames, subtitles, Khmer font,
   title, licences, identical videos. Only passing videos get a Telegram approval card; failed ones cannot be approved.
-  Details: [QUALITY_CONTROL_GUIDE.md](QUALITY_CONTROL_GUIDE.md).
+  Details: [QUALITY_CONTROL_GUIDE.md](docs/features/QUALITY_CONTROL_GUIDE.md).
 - **Automatic repair** (Master Agent, max 3 per video, originals kept): re-render, loudness normalisation, audio
   fitting, re-encode, title.
-- **Supervisor** (`app/supervisor.py`, every 5 min): database, worker, Telegram, Ollama, disk, memory, CPU, failed
+- **Supervisor** (`backend/app/supervisor.py`, every 5 min): database, worker, Telegram, Ollama, disk, memory, CPU, failed
   jobs, accounts, stuck work; bounded safe recovery; Telegram alerts. `/health` in Telegram.
-- **Seven-day production trial**: counted daily scoreboard ([SEVEN_DAY_PRODUCTION_GUIDE.md](SEVEN_DAY_PRODUCTION_GUIDE.md)).
-- Guides: [PRODUCTION_AUTOPILOT_GUIDE.md](PRODUCTION_AUTOPILOT_GUIDE.md), [LIVE_INTEGRATION_STATUS.md](LIVE_INTEGRATION_STATUS.md).
+- **Seven-day production trial**: counted daily scoreboard ([SEVEN_DAY_PRODUCTION_GUIDE.md](docs/guides/SEVEN_DAY_PRODUCTION_GUIDE.md)).
+- Guides: [PRODUCTION_AUTOPILOT_GUIDE.md](docs/features/PRODUCTION_AUTOPILOT_GUIDE.md), [LIVE_INTEGRATION_STATUS.md](docs/testing/LIVE_INTEGRATION_STATUS.md).
   Routes: `/api/qc/{job_id}`, `/api/supervisor`, `/api/supervisor/check`, `/api/trial`, `/api/trial/start|stop`.
 
 ## AI Movie Studio (in progress)
@@ -332,7 +348,7 @@ English subtitle files. **Check quality** measures the finished movie (streams, 
 picture, silences, subtitles, Khmer lines, stale scenes) and makes only safe repairs. After a check that did not
 fail, **Trailer, posters and reels** cuts a 15–60 s trailer (ending kept out), 9:16 and 1:1 posters and up to 3
 short reels from the movie — nothing is published. Each piece can be sent for the owner's review (Telegram or web); series are not built yet —
-see [AI_MOVIE_STUDIO_GUIDE.md](AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
+see [AI_MOVIE_STUDIO_GUIDE.md](docs/features/AI_MOVIE_STUDIO_GUIDE.md) and [NEXT_TASK.md](NEXT_TASK.md).
 
 ## Realistic AI Video Engine
 
@@ -381,16 +397,16 @@ list, how to re-record, and the limitations.
 - **Storage guard**: heavy jobs pause (not fail) when free disk is below `MIN_FREE_DISK_GB` (30 by default);
   cleanup removes only old temp/cache files, never approved movies, published content, originals or character
   references.
-- **NVIDIA**: `compose.gpu.yaml` (opt-in) — see [NVIDIA_GPU_SETUP_GUIDE.md](NVIDIA_GPU_SETUP_GUIDE.md). Not tested yet
-  on NVIDIA hardware; [HARDWARE_OPTIMIZATION_STATUS.md](HARDWARE_OPTIMIZATION_STATUS.md) lists what is verified.
+- **NVIDIA**: `compose.gpu.yaml` (opt-in) — see [NVIDIA_GPU_SETUP_GUIDE.md](docs/guides/NVIDIA_GPU_SETUP_GUIDE.md). Not tested yet
+  on NVIDIA hardware; [HARDWARE_OPTIMIZATION_STATUS.md](docs/testing/HARDWARE_OPTIMIZATION_STATUS.md) lists what is verified.
 - **Scripts** (PowerShell): `scripts\check-hardware.ps1`, `check-gpu.ps1`, `benchmark-hardware.ps1`,
   `start-studio.ps1`, `stop-studio.ps1`, `restart-studio.ps1`, `install-autostart.ps1` / `remove-autostart.ps1`
   (Task Scheduler at logon, no stored password), `export-migration.ps1` / `import-migration.ps1` (encrypted archive
   with SHA-256 checksums; the old PC is marked migrated so both machines never publish) — see
-  [NEW_COMPUTER_MIGRATION_GUIDE.md](NEW_COMPUTER_MIGRATION_GUIDE.md).
+  [NEW_COMPUTER_MIGRATION_GUIDE.md](docs/migration/NEW_COMPUTER_MIGRATION_GUIDE.md).
 
 ## Languages
 
 Content: Khmer (default) and English. AI Video Translator: also Vietnamese, Chinese, Japanese, Korean, French,
 Spanish, Indonesian. **Thai is not supported** (refused by the API, assistant, Master Agent, planner, Telegram and
-Whisper). Rules: `app/languages.py`, `GET /api/languages`, [LANGUAGE_SUPPORT_GUIDE.md](LANGUAGE_SUPPORT_GUIDE.md).
+Whisper). Rules: `backend/app/languages.py`, `GET /api/languages`, [LANGUAGE_SUPPORT_GUIDE.md](docs/features/LANGUAGE_SUPPORT_GUIDE.md).

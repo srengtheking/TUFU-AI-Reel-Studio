@@ -1,6 +1,6 @@
 """Compare Whisper models on Khmer speech with a known reference text (character error rate).
 
-    python scripts/bench_khmer_asr.py <dir with NAME.wav + NAME.txt pairs> MODEL [MODEL ...]
+    python scripts/testing/bench_khmer_asr.py <dir with NAME.wav + NAME.txt pairs> MODEL [MODEL ...]
 
 MODEL is a faster-whisper size name (base, small), a local CTranslate2 folder, or a folder name
 under data/models. WAV files must be 16 kHz mono 16-bit. Run where faster-whisper is installed
@@ -16,7 +16,7 @@ import unicodedata
 from dataclasses import replace
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 from app.config import get_settings  # noqa: E402
 from app.providers.transcribe import _load, _read_wav16k, khmer_ratio  # noqa: E402
