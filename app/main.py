@@ -31,6 +31,7 @@ from .api_video import router as video_router
 from .api_voiceclean import router as voiceclean_router
 from .api_sound import router as sound_router
 from .config import VERSION, get_settings
+from .logging_setup import configure as configure_logging, request_id_var
 from .db import migrate
 
 log = logging.getLogger("tufu")
@@ -61,14 +62,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    configure_logging("api")
     app = FastAPI(title="TUFU AI Reel Studio", version=VERSION, lifespan=lifespan)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
         request.state.request_id = uuid.uuid4().hex
+        rid_token = request_id_var.set(request.state.request_id)  # every log line of this request carries it
         started = time.monotonic()
         token = get_settings().access_token  # optional LAN password (app/access.py); empty = off
         if request.url.path == "/access":
@@ -92,6 +92,7 @@ def create_app() -> FastAPI:
             request.state.request_id, request.method, route, resp.status_code,
             (time.monotonic() - started) * 1000,
         )
+        request_id_var.reset(rid_token)
         return resp
 
     @app.exception_handler(Exception)

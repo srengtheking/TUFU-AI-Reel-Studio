@@ -23,6 +23,7 @@ from .context import ClaimLost, JobContext, TimedOut, WorkerShutdown
 from . import storage
 from .db import migrate
 from .errors import classify
+from .logging_setup import configure as configure_logging, log_context
 from .job_handlers import handle
 from .media.ffmpeg import Cancelled
 from .providers import ProviderError
@@ -54,6 +55,10 @@ class Worker:
         return True
 
     def process(self, job: dict) -> None:
+        with log_context(job_id=job["id"], feature=job["kind"]):  # job id + kind on every log line of this job
+            self._process(job)
+
+    def _process(self, job: dict) -> None:
         self.current = job["id"]
         jid = job["id"]
         # Fence every state write on the claim when this worker claimed the job, so a worker that was
@@ -231,9 +236,7 @@ class Worker:
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    configure_logging("worker")
     s = get_settings()
     migrate(s)
     from .agent import apply_restore_hold
