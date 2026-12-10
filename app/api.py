@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
 
 from . import assets as asset_svc
-from . import music, presets
+from . import languages, music, presets
 from .config import VERSION, get_settings
 from .media import captions as cap
 from .media import ffmpeg, khmer_words
@@ -159,7 +159,7 @@ def capabilities() -> dict:
     except ImportError:
         edge_installed = False
     return {
-        "languages": ["en", "km"],
+        "languages": languages.content_languages(),  # registry in app/languages.py (Thai disabled)
         "voices": tts.VOICES,
         "tts": {
             "edge": {

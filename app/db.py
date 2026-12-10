@@ -853,6 +853,10 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (project_id, version, seq)
     )
     """,
+    # v28: failure category per job (app/errors.py) so the UI and logs can tell a missing model from a full disk
+    """
+    ALTER TABLE jobs ADD COLUMN error_category TEXT NOT NULL DEFAULT ''
+    """,
 ]
 
 

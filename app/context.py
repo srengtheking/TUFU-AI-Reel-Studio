@@ -72,7 +72,7 @@ class JobContext:
         last_t, last_p = self._last_progress
         if int(pct) != last_p or now - last_t > 2:
             self._last_progress = (now, int(pct))
-            self.repo.progress(self.id, int(pct), message)
+            self.repo.progress(self.id, int(pct), message, worker_id=self.job.get("worker_id"))
         self.check()
 
     def span(self, lo: float, hi: float, message: str) -> Callable[[float], None]:
@@ -81,7 +81,7 @@ class JobContext:
             now = time.monotonic()
             if now - self._last_progress[0] > 1.0:
                 self._last_progress = (now, int(pct))
-                self.repo.progress(self.id, int(pct), message)
+                self.repo.progress(self.id, int(pct), message, worker_id=self.job.get("worker_id"))
 
         return cb
 

@@ -142,50 +142,76 @@ class JobRepo:
                 (time.time(), jid, worker_id),
             )
 
-    def progress(self, jid: str, progress: int, message: str) -> None:
+    @staticmethod
+    def _fence(worker_id: str | None) -> tuple[str, tuple]:
+        """Claim fencing: a worker that lost its claim (stale recovery re-queued the job, another worker took it)
+        must not overwrite the new attempt. Callers outside the worker pass ``worker_id=None`` (no fence)."""
+        if worker_id is None:
+            return "", ()
+        return " AND worker_id=? AND status='running'", (worker_id,)
+
+    def progress(self, jid: str, progress: int, message: str, worker_id: str | None = None) -> bool:
+        fence, fargs = self._fence(worker_id)
         with session(self.s) as c:
-            c.execute(
-                "UPDATE jobs SET progress=?, message=?, updated_at=?, heartbeat_at=? WHERE id=? AND status='running'",
+            cur = c.execute(
+                "UPDATE jobs SET progress=?, message=?, updated_at=?, heartbeat_at=? WHERE id=? AND status='running'" + fence,
                 (
                     max(0, min(99, int(progress))),
                     message[:500],
                     time.time(),
                     time.time(),
                     jid,
+                    *fargs,
                 ),
             )
+            return cur.rowcount == 1
 
-    def finish(self, jid: str, outputs: list[str], result: dict) -> None:
+    def finish(self, jid: str, outputs: list[str], result: dict, worker_id: str | None = None) -> bool:
+        """Mark a job done. Returns False (nothing written) when ``worker_id`` no longer owns the running job."""
         now = time.time()
+        fence, fargs = self._fence(worker_id)
         with session(self.s) as c:
-            c.execute(
-                "UPDATE jobs SET status='done', progress=100, message='Ready', outputs=?, result=?, error='',"
-                " finished_at=?, updated_at=? WHERE id=?",
-                (json.dumps(outputs), json.dumps(result), now, now, jid),
+            cur = c.execute(
+                "UPDATE jobs SET status='done', progress=100, message='Ready', outputs=?, result=?, error='', error_category='',"
+                " finished_at=?, updated_at=? WHERE id=?" + fence,
+                (json.dumps(outputs), json.dumps(result), now, now, jid, *fargs),
             )
+            return cur.rowcount == 1
 
     def fail(
-        self, jid: str, error: str, status: str = "failed", result: dict | None = None
-    ) -> None:
+        self,
+        jid: str,
+        error: str,
+        status: str = "failed",
+        result: dict | None = None,
+        *,
+        category: str = "",
+        worker_id: str | None = None,
+    ) -> bool:
         now = time.time()
         msg = (
             "Cancelled"
             if status == "cancelled"
             else error.strip().splitlines()[-1][:300] if error.strip() else "Failed"
         )
+        fence, fargs = self._fence(worker_id)
         with session(self.s) as c:
-            c.execute(
-                "UPDATE jobs SET status=?, message=?, error=?, finished_at=?, updated_at=?, result=COALESCE(?, result) WHERE id=?",
+            cur = c.execute(
+                "UPDATE jobs SET status=?, message=?, error=?, error_category=?, finished_at=?, updated_at=?,"
+                " result=COALESCE(?, result) WHERE id=?" + fence,
                 (
                     status,
                     msg,
                     error[-4000:],
+                    category or ("cancelled" if status == "cancelled" else ""),
                     now,
                     now,
                     json.dumps(result) if result is not None else None,
                     jid,
+                    *fargs,
                 ),
             )
+            return cur.rowcount == 1
 
     def request_cancel(self, jid: str) -> dict | None:
         now = time.time()

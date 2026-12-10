@@ -31,6 +31,8 @@ from .api_voiceclean import router as voiceclean_router
 from .api_sound import router as sound_router
 from .config import VERSION, get_settings
 from .db import migrate
+from .errors import categorize
+from .logging_setup import configure as configure_logging, request_id_var
 
 log = logging.getLogger("tufu")
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "dist"
@@ -56,16 +58,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    configure_logging("api")
     app = FastAPI(title="TUFU AI Reel Studio", version=VERSION, lifespan=lifespan)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
         request.state.request_id = uuid.uuid4().hex
+        token = request_id_var.set(request.state.request_id)
         started = time.monotonic()
-        resp = await call_next(request)
+        try:
+            resp = await call_next(request)
+        finally:
+            request_id_var.reset(token)
         resp.headers["X-Request-ID"] = request.state.request_id
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
@@ -82,7 +86,8 @@ def create_app() -> FastAPI:
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
         request_id = getattr(request.state, "request_id", uuid.uuid4().hex)
         route = getattr(request.scope.get("route"), "path", "unmatched")
-        log.error("request id=%s route=%s error_category=%s", request_id, route, type(exc).__name__)
+        log.error("request id=%s route=%s error_category=%s exception=%s", request_id, route,
+                  categorize(exc).value, type(exc).__name__, exc_info=exc)
         return JSONResponse(
             {"detail": "Internal server error"}, status_code=500, headers={"X-Request-ID": request_id}
         )

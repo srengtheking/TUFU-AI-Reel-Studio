@@ -22,6 +22,8 @@ from .config import Settings, get_settings
 from .context import JobContext, TimedOut, WorkerShutdown
 from . import storage
 from .db import migrate
+from .errors import ErrorCategory, categorize
+from .logging_setup import configure as configure_logging, log_context
 from .job_handlers import handle
 from .media.ffmpeg import Cancelled
 from .providers import ProviderError
@@ -67,6 +69,10 @@ class Worker:
         hb = threading.Thread(target=beat, name="tufu-job-heartbeat", daemon=True)
         hb.start()
         ctx = JobContext(job, self.s, self.repo, stop_event=self.stop)
+        logctx = log_context(job_id=job["id"], feature=job["kind"])
+        logctx.__enter__()
+        wid = job.get("worker_id") or self.id  # fence every final write to this claim
+        started = time.monotonic()
         log.info(
             "job %s (%s) started attempt %s", job["id"], job["kind"], job["attempts"]
         )
@@ -74,17 +80,20 @@ class Worker:
             if job["kind"] in storage.HEAVY_KINDS:
                 storage.guard(self.s, job["kind"])  # low disk: pause and resume later instead of failing midway
             outputs, result = handle(ctx)
-            self.repo.finish(job["id"], outputs, result)
-            shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
-            log.info("job %s done: %s", job["id"], outputs)
+            if self.repo.finish(job["id"], outputs, result, worker_id=wid):
+                shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
+                log.info("job %s done in %.1fs: %s", job["id"], time.monotonic() - started, outputs)
+            else:
+                log.warning("job %s finished but this worker no longer owns the claim; result not recorded", job["id"])
         except WorkerShutdown:
             self.repo.requeue(job["id"])
             shutil.rmtree(ctx.work, ignore_errors=True)
             log.info("job %s re-queued because the worker is stopping", job["id"])
         except TimedOut as e:
-            self.repo.fail(job["id"], str(e))
+            self.repo.fail(job["id"], str(e), category=ErrorCategory.TIMEOUT.value, worker_id=wid)
+            log.warning("job %s timed out after %.1fs", job["id"], time.monotonic() - started)
         except Cancelled:
-            self.repo.fail(job["id"], "Cancelled by user", status="cancelled")
+            self.repo.fail(job["id"], "Cancelled by user", status="cancelled", category=ErrorCategory.CANCELLED.value, worker_id=wid)
             shutil.rmtree(ctx.dir, ignore_errors=True)
         except QuotaPaused as e:
             from .videogen.quota import fmt_time
@@ -100,13 +109,17 @@ class Worker:
             shutil.rmtree(ctx.work, ignore_errors=True)
             log.info("job %s held for the owner: %s", job["id"], e)
         except (ProviderError, ValueError, ValidationError) as e:
-            self.repo.fail(job["id"], str(e))
+            cat = categorize(e).value
+            self.repo.fail(job["id"], str(e), category=cat, worker_id=wid)
+            log.warning("job %s failed error_category=%s attempt=%s: %s", job["id"], cat, job.get("attempts"), str(e)[:300])
         except Exception as e:  # noqa: BLE001 - report any failure on the job
-            log.exception("job %s failed", job["id"])
-            self.repo.fail(job["id"], f"{e}\n\n{traceback.format_exc(limit=3)}")
+            cat = categorize(e).value
+            log.exception("job %s failed error_category=%s attempt=%s", job["id"], cat, job.get("attempts"))
+            self.repo.fail(job["id"], f"{e}\n\n{traceback.format_exc(limit=3)}", category=cat, worker_id=wid)
         finally:
             beat_stop.set()
             self.current = None
+            logctx.__exit__(None, None, None)
 
     def cleanup(self) -> None:
         """Remove stale temp uploads and, if configured, old failed/cancelled job folders."""
@@ -214,9 +227,7 @@ class Worker:
 
 
 def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    configure_logging("worker")
     s = get_settings()
     migrate(s)
     w = Worker(s)

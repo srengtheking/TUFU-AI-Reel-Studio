@@ -116,3 +116,17 @@ class CleanupIn(BaseModel):
 def storage_cleanup(b: CleanupIn) -> dict:
     """Only temporary files (> 24 h) and caches (> 14 days). Videos, uploads, characters, backups and models are kept."""
     return storage.cleanup(get_settings(), dry_run=b.dry_run)
+
+
+@router.get("/api/ai/providers")
+def ai_providers(capability: str | None = None) -> dict:
+    """Every AI provider in one shape: capabilities, languages, hardware needs, licence, actual availability, reason.
+
+    Checks reuse each provider's own status (no model loading or downloads) and run in parallel.
+    """
+    from .ai import registry
+
+    if capability is not None and capability not in registry.CAPABILITIES:
+        raise HTTPException(422, f"Unknown capability {capability!r}; use one of: {', '.join(registry.CAPABILITIES)}")
+    rows = registry.report(get_settings(), capability=capability)
+    return {"providers": rows, **registry.summary(rows)}

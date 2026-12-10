@@ -212,8 +212,9 @@ class Runner:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx logs request URLs, which contain the bot token
+    from ..logging_setup import configure as configure_logging
+
+    configure_logging("telegram")  # also quiets httpx, whose request URLs contain the bot token
     s = get_settings()
     migrate(s)
     r = Runner(s)
