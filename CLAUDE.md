@@ -95,9 +95,9 @@ The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by 
 
 ## Migration release handoff
 
-Use [SETUP_GUIDE.md](SETUP_GUIDE.md), [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md), [TEST_REPORT.md](TEST_REPORT.md) and [NEXT_TASK.md](NEXT_TASK.md) for release verification and outstanding work. Use a separate Compose project with scratch storage and publishing disabled for release smoke tests.
+Use [SETUP_GUIDE.md](docs/guides/SETUP_GUIDE.md), [MIGRATION_GUIDE.md](docs/migration/MIGRATION_GUIDE.md), [TEST_REPORT.md](docs/testing/TEST_REPORT.md) and [NEXT_TASK.md](NEXT_TASK.md) for release verification and outstanding work. Use a separate Compose project with scratch storage and publishing disabled for release smoke tests.
 
 
 ## Architecture refactor (2026-12-10)
 
-Use [architecture](ARCHITECTURE.md), [project structure](PROJECT_STRUCTURE.md) and [coding standards](CODING_STANDARDS.md) before adding a new feature boundary. Preserve public routes and job kinds, use existing providers, and keep storage and deployment changes compatible with the [migration guide](MIGRATION_GUIDE.md). Follow the [development guide](DEVELOPMENT_GUIDE.md) for verification.
+Use [architecture](docs/architecture/ARCHITECTURE.md), [project structure](docs/architecture/PROJECT_STRUCTURE.md) and [coding standards](docs/guides/CODING_STANDARDS.md) before adding a new feature boundary. Preserve public routes and job kinds, use existing providers, and keep storage and deployment changes compatible with the [migration guide](docs/migration/MIGRATION_GUIDE.md). Follow the [development guide](docs/guides/DEVELOPMENT_GUIDE.md) for verification.

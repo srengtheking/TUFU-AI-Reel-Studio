@@ -1,4 +1,4 @@
-// Build docs/user-guide/TUFU_User_Guide_{EN,KM}.docx from USER_GUIDE.md / USER_GUIDE_KM.md.
+// Build docs/user-guide/TUFU_User_Guide_{EN,KM}.docx from docs/guides/USER_GUIDE.md / docs/guides/USER_GUIDE_KM.md.
 //
 //   npm install --prefix <scratch folder> docx@9
 //   set NODE_PATH=<scratch folder>\node_modules   (PowerShell: $env:NODE_PATH = "...")
@@ -18,9 +18,9 @@ const PAGE_W = 11906, MARGIN = 1134, TEXT_W = PAGE_W - 2 * MARGIN; // A4, 2 cm m
 const BLUE = "1F4E79";
 
 const GUIDES = [
-  { md: "USER_GUIDE.md", out: "TUFU_User_Guide_EN", km: false,
+  { md: "docs/guides/USER_GUIDE.md", out: "TUFU_User_Guide_EN", km: false,
     sub: "Updated 7 December 2026 · http://localhost:8090", other: "TUFU_User_Guide_KM" },
-  { md: "USER_GUIDE_KM.md", out: "TUFU_User_Guide_KM", km: true,
+  { md: "docs/guides/USER_GUIDE_KM.md", out: "TUFU_User_Guide_KM", km: true,
     sub: "កែសម្រួលថ្ងៃទី ៧ ខែធ្នូ ឆ្នាំ ២០២៦ · http://localhost:8090", other: "TUFU_User_Guide_EN" },
 ];
 

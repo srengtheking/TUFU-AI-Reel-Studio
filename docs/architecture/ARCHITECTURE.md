@@ -27,4 +27,4 @@ flowchart LR
 | `frontend/src/`                                                                | React feature pages, shared widgets and one API client. Main currently owns rendering, route selection and sidebar navigation. Navigation can move independently of feature screens and hash paths.                                                                               |
 | `setup.ps1`, `scripts/`, Compose and CI                                        | Existing installation, encrypted transfer, backup and optional GPU/TLS support. HTTPS currently binds all interfaces by default even though the UI has no login. CI tests and builds but lacks Compose configuration and secret checks.                                           |
 
-The [production-status audit](FINAL_PRODUCTION_STATUS.md) covers provider and feature availability. The [refactoring report](REFACTORING_REPORT.md) records implemented changes, verification and remaining work.
+The [production-status audit](../testing/FINAL_PRODUCTION_STATUS.md) covers provider and feature availability. The [refactoring report](REFACTORING_REPORT.md) records implemented changes, verification and remaining work.

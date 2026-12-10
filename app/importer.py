@@ -1,6 +1,6 @@
 """Import a video from a link (direct file, public Google Drive share, or a supported platform via yt-dlp).
 
-Safety rules (see URL_IMPORT.md):
+Safety rules (see docs/features/URL_IMPORT.md):
 * http/https only, ports 80/443, no credentials in the URL; every hop (redirects included) must resolve to a public
   address, and the address actually connected to is checked again (DNS-rebinding protection) for direct downloads.
 * Platform links go through yt-dlp restricted to a small allow-list of extractors (no generic extractor, so no

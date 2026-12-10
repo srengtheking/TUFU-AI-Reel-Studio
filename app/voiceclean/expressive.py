@@ -23,7 +23,7 @@ GENRE_STYLES = ("natural conversation", "storytelling", "cinematic dialogue", "d
 
 # measured-acoustics rules. Thresholds are estimates placed outside the values measured on 8 normal-pace narrations
 # (2026-12-08: onset rate 4.7-5.0/s, pitch variation 3.2-4.3 st, voiced fraction 0.71-0.85, effort -12.9…-20.2 dB);
-# not validated on whispered/shouted/fast/slow speech yet (VOICE_EMOTION_STYLE_TEST_REPORT.md).
+# not validated on whispered/shouted/fast/slow speech yet (docs/testing/VOICE_EMOTION_STYLE_TEST_REPORT.md).
 RULES = {
     "fast speech": ("onset_rate_per_s", ">", 6.0),
     "slow speech": ("onset_rate_per_s", "<", 3.0),

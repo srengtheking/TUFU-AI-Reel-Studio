@@ -1,6 +1,6 @@
 # Development guide
 
-Use a dedicated branch and isolated data storage. For the Windows installation, see [setup](SETUP_GUIDE.md). Native development uses the existing Python 3.12+ requirements and Node package lock. The dependency installation and provider prerequisites are in [README](README.md).
+Use a dedicated branch and isolated data storage. For the Windows installation, see [setup](SETUP_GUIDE.md). Native development uses the existing Python 3.12+ requirements and Node package lock. The dependency installation and provider prerequisites are in [README](../../README.md).
 
 Run the same checks used by CI:
 

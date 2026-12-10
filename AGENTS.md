@@ -95,9 +95,9 @@ The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by 
 
 ## Windows release verification
 
-Use [SETUP_GUIDE.md](SETUP_GUIDE.md) for a fresh checkout and [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md) for an existing installation. Use a separate Compose project, localhost port and data directory when checking a release. Record exact results in TEST_REPORT.md and keep provider and account checks distinct from simulated tests.
+Use [SETUP_GUIDE.md](docs/guides/SETUP_GUIDE.md) for a fresh checkout and [MIGRATION_GUIDE.md](docs/migration/MIGRATION_GUIDE.md) for an existing installation. Use a separate Compose project, localhost port and data directory when checking a release. Record exact results in TEST_REPORT.md and keep provider and account checks distinct from simulated tests.
 
 
 ## Architecture refactor (2026-12-10)
 
-Use [architecture](ARCHITECTURE.md), [project structure](PROJECT_STRUCTURE.md) and [coding standards](CODING_STANDARDS.md) before adding a new feature boundary. Preserve public routes and job kinds, use existing providers, and keep storage and deployment changes compatible with the [migration guide](MIGRATION_GUIDE.md). Follow the [development guide](DEVELOPMENT_GUIDE.md) for verification.
+Use [architecture](docs/architecture/ARCHITECTURE.md), [project structure](docs/architecture/PROJECT_STRUCTURE.md) and [coding standards](docs/guides/CODING_STANDARDS.md) before adding a new feature boundary. Preserve public routes and job kinds, use existing providers, and keep storage and deployment changes compatible with the [migration guide](docs/migration/MIGRATION_GUIDE.md). Follow the [development guide](docs/guides/DEVELOPMENT_GUIDE.md) for verification.

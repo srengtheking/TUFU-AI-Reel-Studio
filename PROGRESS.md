@@ -1424,4 +1424,4 @@ Passed candidate frontend build, Ruff, CPU and GPU Compose validation, native AP
 
 ## Architecture refactor (2026-12-10)
 
-Architecture audit at `001e72d` completed. Extracted worker dispatch and sidebar navigation. Fixed worker health during renders, returned HTTPS to loopback by default, improved setup and added a root ZIP backup entry point. No schema or media paths changed. See [refactoring](REFACTORING_REPORT.md) and [tests](TEST_REPORT.md).
+Architecture audit at `001e72d` completed. Extracted worker dispatch and sidebar navigation. Fixed worker health during renders, returned HTTPS to loopback by default, improved setup and added a root ZIP backup entry point. No schema or media paths changed. See [refactoring](docs/architecture/REFACTORING_REPORT.md) and [tests](docs/testing/TEST_REPORT.md).

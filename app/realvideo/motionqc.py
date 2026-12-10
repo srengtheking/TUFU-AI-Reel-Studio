@@ -12,7 +12,7 @@ similarity transform (zoom + pan + rotation) with RANSAC.
   leaves, rain, bodies, faces).
 * ``static`` — frames do not change; ``corrupt`` — the file cannot be decoded.
 
-Calibration on clips of this project (VIDEO_GENERATION_BENCHMARK.md): stills, fast pan, fast zoom and Ken Burns
+Calibration on clips of this project (docs/testing/VIDEO_GENERATION_BENCHMARK.md): stills, fast pan, fast zoom and Ken Burns
 0.000 points outside one transform; parallax 0.24 outside one but 0.02 outside two layers; LTX-Video and Wan 2.2
 clips 0.14–0.23 outside one and 0.07–0.14 outside two.
 

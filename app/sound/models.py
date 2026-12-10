@@ -157,5 +157,5 @@ def lipsync(settings: Settings, video: Path, audio: Path, out: Path) -> Path:
     if not gpu()["present"]:
         raise ProviderError(f"{info['name']} needs an NVIDIA GPU; none is visible on this computer")
     if not installed(settings, key):
-        raise ProviderError(f"{info['name']} is not installed and tested yet (see AI_SOUND_DIRECTOR_GUIDE.md, Lip sync)")
+        raise ProviderError(f"{info['name']} is not installed and tested yet (see docs/features/AI_SOUND_DIRECTOR_GUIDE.md, Lip sync)")
     raise ProviderError(f"{info['name']} adapter is prepared but has not been run on real video yet; it stays disabled until tested")

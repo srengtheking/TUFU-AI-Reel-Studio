@@ -59,7 +59,7 @@ class Settings:
     voxcpm_steps: int = 10
     voxcpm_unload_ollama: bool = True  # free Ollama's RAM before VoxCPM loads
     heavy_wait: int = 1800  # seconds a heavy AI call waits for another one to finish
-    # Hardware (see app/hardware.py and HARDWARE_OPTIMIZATION_STATUS.md)
+    # Hardware (see app/hardware.py and docs/testing/HARDWARE_OPTIMIZATION_STATUS.md)
     hardware_profile: str = "AUTO"  # AUTO | CPU_ONLY | NVIDIA_LOW_VRAM (GPU_LOW_VRAM) | NVIDIA_STANDARD | NVIDIA_HIGH_VRAM | GPU_ADVANCED
     gpu_enabled: str = "AUTO"  # AUTO | true | false
     nvenc_enabled: str = "AUTO"  # AUTO (use only after a real test encode) | true | false
@@ -150,7 +150,7 @@ class Settings:
     import_timeout_s: int = 1800
     import_max_height: int = 1080
     stock_safe_search: bool = True  # provider safe-search + local explicit-content filter on results
-    # Generative AI video (cloud APIs; see PROVIDERS.md). FREE_ONLY blocks anything not verified free.
+    # Generative AI video (cloud APIs; see docs/architecture/PROVIDERS.md). FREE_ONLY blocks anything not verified free.
     free_only: bool = True
     # Realistic video engine: REALISTIC_VIDEO | ANIMATED_VIDEO | HYBRID_VIDEO | IMAGE_MOTION (animated stills)
     default_movie_mode: str = "REALISTIC_VIDEO"
