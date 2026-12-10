@@ -82,7 +82,11 @@ def create_app() -> FastAPI:
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
         request_id = getattr(request.state, "request_id", uuid.uuid4().hex)
         route = getattr(request.scope.get("route"), "path", "unmatched")
-        log.error("request id=%s route=%s error_category=%s", request_id, route, type(exc).__name__)
+        from .errors import classify
+
+        # traceback stays in the server log (needed to fix bugs); the client only gets the generic message + request id
+        log.error("request id=%s route=%s error_category=%s exception=%s", request_id, route, classify(exc),
+                  type(exc).__name__, exc_info=exc)
         return JSONResponse(
             {"detail": "Internal server error"}, status_code=500, headers={"X-Request-ID": request_id}
         )

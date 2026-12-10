@@ -19,9 +19,10 @@ import uuid
 from pydantic import ValidationError
 
 from .config import Settings, get_settings
-from .context import JobContext, TimedOut, WorkerShutdown
+from .context import ClaimLost, JobContext, TimedOut, WorkerShutdown
 from . import storage
 from .db import migrate
+from .errors import classify
 from .job_handlers import handle
 from .media.ffmpeg import Cancelled
 from .providers import ProviderError
@@ -54,56 +55,72 @@ class Worker:
 
     def process(self, job: dict) -> None:
         self.current = job["id"]
+        jid = job["id"]
+        # Fence every state write on the claim when this worker claimed the job, so a worker that was
+        # presumed dead (and whose job was recovered and re-claimed) can no longer overwrite the new attempt.
+        owner = self.id if job.get("worker_id") == self.id else None
         beat_stop = threading.Event()
+        ctx = JobContext(job, self.s, self.repo, stop_event=self.stop)
 
         def beat() -> None:
             while not beat_stop.wait(5):
                 try:
-                    self.repo.heartbeat(job["id"], self.id)
+                    if not self.repo.heartbeat(jid, self.id) and owner:
+                        ctx.claim_lost.set()
                     self._write_health()
                 except (OSError, sqlite3.Error):
-                    log.warning("job %s heartbeat update failed", job["id"])
+                    log.warning("job %s heartbeat update failed", jid)
 
         hb = threading.Thread(target=beat, name="tufu-job-heartbeat", daemon=True)
         hb.start()
-        ctx = JobContext(job, self.s, self.repo, stop_event=self.stop)
-        log.info(
-            "job %s (%s) started attempt %s", job["id"], job["kind"], job["attempts"]
-        )
+        started = time.monotonic()
+        log.info("job %s (%s) started attempt %s", jid, job["kind"], job["attempts"])
+
+        def failed(error: str, exc: BaseException, status: str = "failed") -> None:
+            category = classify(exc)
+            if not self.repo.fail(jid, error, status=status, worker_id=owner, category=category):
+                log.warning("job %s result discarded: claim lost (category=%s)", jid, category)
+            log.info("job %s %s category=%s kind=%s attempt=%s duration_s=%.1f", jid, status, category, job["kind"],
+                     job["attempts"], time.monotonic() - started)
+
         try:
             if job["kind"] in storage.HEAVY_KINDS:
                 storage.guard(self.s, job["kind"])  # low disk: pause and resume later instead of failing midway
             outputs, result = handle(ctx)
-            self.repo.finish(job["id"], outputs, result)
-            shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
-            log.info("job %s done: %s", job["id"], outputs)
+            if self.repo.finish(jid, outputs, result, worker_id=owner):
+                shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
+                log.info("job %s done kind=%s duration_s=%.1f outputs=%s", jid, job["kind"], time.monotonic() - started, outputs)
+            else:
+                log.warning("job %s finished but the claim was lost; result not recorded", jid)
+        except ClaimLost:
+            log.warning("job %s stopped: another worker owns it now", jid)
         except WorkerShutdown:
-            self.repo.requeue(job["id"])
+            self.repo.requeue(jid, worker_id=owner)
             shutil.rmtree(ctx.work, ignore_errors=True)
-            log.info("job %s re-queued because the worker is stopping", job["id"])
+            log.info("job %s re-queued because the worker is stopping", jid)
         except TimedOut as e:
-            self.repo.fail(job["id"], str(e))
-        except Cancelled:
-            self.repo.fail(job["id"], "Cancelled by user", status="cancelled")
+            failed(str(e), e)
+        except Cancelled as e:
+            failed("Cancelled by user", e, status="cancelled")
             shutil.rmtree(ctx.dir, ignore_errors=True)
         except QuotaPaused as e:
             from .videogen.quota import fmt_time
 
             when = fmt_time(self.s, e.resume_at)
             why = "low disk space" if getattr(e, "kind", "") == "disk" else "free AI quotas are used up"
-            self.repo.pause(job["id"], e.resume_at, f"Paused: {why}; resumes automatically about {when}. {e}")
+            self.repo.pause(jid, e.resume_at, f"Paused: {why}; resumes automatically about {when}. {e}", worker_id=owner)
             shutil.rmtree(ctx.work, ignore_errors=True)
-            log.info("job %s paused until %s (free quotas used up)", job["id"], when)
+            log.info("job %s paused until %s (%s)", jid, when, why)
         except NeedsOwner as e:
             # realistic video cannot continue without the owner: hold the job (Resume re-checks), never fall back
-            self.repo.pause(job["id"], self.repo.HOLD_UNTIL, f"On hold — owner decision needed. {e}")
+            self.repo.pause(jid, self.repo.HOLD_UNTIL, f"On hold — owner decision needed. {e}", worker_id=owner)
             shutil.rmtree(ctx.work, ignore_errors=True)
-            log.info("job %s held for the owner: %s", job["id"], e)
+            log.info("job %s held for the owner: %s", jid, e)
         except (ProviderError, ValueError, ValidationError) as e:
-            self.repo.fail(job["id"], str(e))
+            failed(str(e), e)
         except Exception as e:  # noqa: BLE001 - report any failure on the job
-            log.exception("job %s failed", job["id"])
-            self.repo.fail(job["id"], f"{e}\n\n{traceback.format_exc(limit=3)}")
+            log.exception("job %s failed", jid)
+            failed(f"{e}\n\n{traceback.format_exc(limit=3)}", e)
         finally:
             beat_stop.set()
             self.current = None
