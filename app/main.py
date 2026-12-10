@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import access
 from .api import media_router, router
 from .api_publish import router as publish_router
 from .api_assistant import router as assistant_router
@@ -65,7 +66,18 @@ def create_app() -> FastAPI:
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
         request.state.request_id = uuid.uuid4().hex
         started = time.monotonic()
-        resp = await call_next(request)
+        token = get_settings().access_token  # optional LAN password (app/access.py); empty = off
+        if request.url.path == "/access":
+            if not token:
+                resp = RedirectResponse("/", status_code=303)
+            elif request.method == "POST":
+                resp = await access.login(request, token)
+            else:
+                resp = access.page()
+        elif token and not access.allowed(request, token):
+            resp = access.denied(request)
+        else:
+            resp = await call_next(request)
         resp.headers["X-Request-ID"] = request.state.request_id
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
