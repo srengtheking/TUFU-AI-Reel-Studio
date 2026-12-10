@@ -1,0 +1,25 @@
+services:
+  studio:
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8090"
+      - --ssl-certfile
+      - /run/tufu-tls/cert.pem
+      - --ssl-keyfile
+      - /run/tufu-tls/key.pem
+    ports: !override
+      - "${STUDIO_BIND:-0.0.0.0}:${STUDIO_PORT:-8090}:8090"
+    volumes:
+      - type: bind
+        source: ${STUDIO_TLS_DIR:-./tls}
+        target: /run/tufu-tls
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # This loopback probe checks service readiness. Clients validate the certificate.
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://127.0.0.1:8090/api/health', context=ssl._create_unverified_context(), timeout=4).close()"]

@@ -27,3 +27,6 @@ release
 *.db
 *.db-wal
 *.db-shm
+**/tls
+*.pem
+*.key

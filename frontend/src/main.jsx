@@ -33,7 +33,6 @@ import {
   FiMenu,
   FiMonitor,
   FiMoon,
-  FiPlay,
   FiSun,
   FiZap,
   FiPlusSquare,
@@ -441,10 +440,7 @@ function Shell() {
       <aside className={`sidebar ${menu ? "open" : ""}`}>
         <div className="brand-row">
           <a href="#/dashboard" className="logo" aria-label={t("app")}>
-            <span className="logo-mark" aria-hidden="true">
-              <FiPlay />
-            </span>
-            <span className="logo-name">{t("app")}</span>
+            <img src="/logo_tufu_ai_reel_studio.jpeg" alt="" width="160" height="112" />
           </a>
           <button
             className="ghost menu-btn"

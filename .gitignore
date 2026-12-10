@@ -40,3 +40,6 @@ data-before-restore-*/
 *.db
 *.db-wal
 *.db-shm
+tls/
+*.pem
+*.key

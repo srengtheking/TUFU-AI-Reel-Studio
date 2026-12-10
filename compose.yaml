@@ -29,7 +29,7 @@ services:
       <<: *env
       WORKER_MODE: external
     ports:
-      - "127.0.0.1:${STUDIO_PORT:-8090}:8090"
+      - "${STUDIO_BIND:-127.0.0.1}:${STUDIO_PORT:-8090}:8090"
     mem_limit: 2g
 
   worker:
