@@ -236,6 +236,9 @@ def main() -> None:
     )
     s = get_settings()
     migrate(s)
+    from .agent import apply_restore_hold
+
+    apply_restore_hold(s)
     w = Worker(s)
     signal.signal(signal.SIGTERM, lambda *_: w.stop.set())
     signal.signal(signal.SIGINT, lambda *_: w.stop.set())

@@ -41,6 +41,10 @@ FRONTEND = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     s = get_settings()
     migrate(s)
+    from .agent import apply_restore_hold
+
+    if apply_restore_hold(s):
+        log.warning("restored from a backup: agent held until the owner resumes it")
     worker = None
     if s.worker_mode == "embedded":
         from .worker import Worker

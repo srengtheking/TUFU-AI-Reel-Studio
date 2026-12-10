@@ -216,6 +216,9 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # httpx logs request URLs, which contain the bot token
     s = get_settings()
     migrate(s)
+    from ..agent import apply_restore_hold
+
+    apply_restore_hold(s)
     r = Runner(s)
     signal.signal(signal.SIGTERM, lambda *_: r.stop.set())
     signal.signal(signal.SIGINT, lambda *_: r.stop.set())
