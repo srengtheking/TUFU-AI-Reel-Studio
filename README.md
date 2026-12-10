@@ -24,7 +24,7 @@ Output: H.264 (yuv420p) MP4, AAC audio when audio exists, `+faststart`, 30 fps, 
 
 ## Quick start (Docker Desktop, PowerShell)
 
-See [Windows setup](SETUP_GUIDE.md) and [migration](MIGRATION_GUIDE.md) for prerequisites and data transfer.
+See [Windows setup](SETUP_GUIDE.md) and [migration](MIGRATION_GUIDE.md) for prerequisites and data transfer. For development, see the [architecture audit](ARCHITECTURE.md) and [development guide](DEVELOPMENT_GUIDE.md).
 
 ```powershell
 .\setup.ps1

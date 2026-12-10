@@ -9,9 +9,9 @@ cd TUFU-AI-Reel-Studio
 curl.exe --fail http://localhost:8090/api/health
 ```
 
-Open http://localhost:8090. The setup command validates Compose, copies the safe configuration template on first run, and builds and starts the CPU stack. It uses your existing configuration on later runs. Allow network access for the first base-image and dependency downloads. Manual rendering can use your own script and media with narration disabled.
+Setup validates Compose, copies the safe configuration template on first run, builds and starts the studio, and opens it after the health check. Fresh installs use CPU. Setup uses the saved GPU verification on later runs. Use `-Cpu` to force CPU or `-NoBrowser` for unattended startup. Allow network access for the first base-image and dependency downloads.
 
-- Run `.\setup.ps1 -ValidateOnly` to validate the CPU Compose configuration without writing settings or starting services.
+- Run `.\setup.ps1 -Cpu -ValidateOnly` to validate the CPU Compose configuration without writing settings or starting services.
 - For an NVIDIA machine, verify Docker GPU access with `.\scripts\check-gpu.ps1` before using `.\setup.ps1 -Gpu`. See [NVIDIA setup](NVIDIA_GPU_SETUP_GUIDE.md).
 - Ollama and other AI model weights are opt-in. See [provider setup](PROVIDERS.md).
 - For a move with existing data, read the [migration guide](MIGRATION_GUIDE.md) before starting the new copy.
@@ -24,6 +24,6 @@ Place a PEM certificate chain at `tls/cert.pem` and its unencrypted private key 
 .\setup.ps1 -Https
 ```
 
-HTTPS listens on all interfaces (`0.0.0.0`) on port 8090 by default. Open `https://<studio-hostname-or-LAN-IP>:8090`. Set `STUDIO_BIND=127.0.0.1` in `.env` for HTTPS on this computer only. For later starts, use `.\scripts\start-studio.ps1 -Https`. Add `-Gpu` when using the NVIDIA configuration.
+HTTPS defaults to `https://localhost:8090` with a certificate for `localhost`. For later starts, use `.\scripts\start-studio.ps1 -Https`. Add `-Gpu` when using the NVIDIA configuration.
 
-The studio has no login. Limit access to a trusted private network using the host firewall and keep the port off the public internet. If using OAuth callbacks, configure `PUBLIC_BASE_URL` and the provider’s registered redirect URI for the address you use.
+The studio has no login. For remote access, keep the studio bound to loopback and put an authenticated HTTPS reverse proxy on the same host. Restrict the firewall to the proxy or a private VPN. The `STUDIO_BIND=0.0.0.0` override is available for controlled deployments with access enforced before traffic reaches the studio. See [security](SECURITY_GUIDE.md) for the boundary, including OAuth callbacks.

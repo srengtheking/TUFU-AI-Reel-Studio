@@ -112,3 +112,8 @@ garbled-Khmer topic fix is tested with fakes but not yet observed live.
 ## Migration handoff for 2026-12-10
 
 Use TEST_REPORT.md for the candidate verification record. Before resuming live automation, validate an encrypted transfer on the destination computer, compare the restored projects and approval history, and check GPU access only if an NVIDIA device is available. Keep the original instance stopped during the handoff. Resume realistic movie quality, Khmer subtitle visual acceptance and live account integrations separately.
+
+
+## Architecture refactor (2026-12-10)
+
+Add claim fencing and attempt-specific output staging before increasing worker concurrency. Exercise stale recovery, late writes and legacy output paths with isolated SQLite fixtures. Then extract legacy API routes with a registered route contract test. Validate restored production media and live NVIDIA quality separately.

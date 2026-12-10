@@ -1420,3 +1420,8 @@ D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REP
 Prepared an isolated merge of the movie-director workflow branch onto main. Main already has the newer fit-voice implementation, so the older Claude pacing commit was preserved on its branch. Added Windows setup and migration entry points, serialized SQLite schema upgrades, fixed a Thai-language test fixture, isolated backup writers and excluded additional private artifacts from Git and the Docker context.
 
 Passed candidate frontend build, Ruff, CPU and GPU Compose validation, native API health/UI, clean CPU Docker build and isolated service health. Scratch backup, encrypted migration and concurrent v24 to v27 SQLite upgrade passed. See TEST_REPORT.md for final suite evidence and scope.
+
+
+## Architecture refactor (2026-12-10)
+
+Architecture audit at `001e72d` completed. Extracted worker dispatch and sidebar navigation. Fixed worker health during renders, returned HTTPS to loopback by default, improved setup and added a root ZIP backup entry point. No schema or media paths changed. See [refactoring](REFACTORING_REPORT.md) and [tests](TEST_REPORT.md).
