@@ -33,13 +33,6 @@ def _int(name: str, default: int) -> int:
         return default
 
 
-def _access_token() -> str:
-    token = os.getenv("STUDIO_ACCESS_TOKEN", "").strip()
-    if token and len(token) < 12:
-        raise ValueError("STUDIO_ACCESS_TOKEN must be at least 12 characters (or empty to disable the LAN login).")
-    return token
-
-
 CHANNELS = ("TELEGRAM_ONLY", "WEB_ONLY", "TELEGRAM_OR_WEB")
 
 
@@ -86,8 +79,6 @@ class Settings:
     max_attempts: int = 2
     heartbeat_stale_s: int = 45
     worker_mode: str = "embedded"  # embedded | external | off
-    # Optional shared access password for LAN use (STUDIO_ACCESS_TOKEN). Empty = no login (localhost-only default).
-    access_token: str = field(default="", repr=False)
     ffmpeg_threads: int = 2
     render_parallel: int = 2  # scene clips rendered at the same time (each ffmpeg uses ffmpeg_threads)
     retention_days: int = (
@@ -307,7 +298,6 @@ def get_settings() -> Settings:
         job_timeout_s=_int("JOB_TIMEOUT_S", 3600),
         max_attempts=_int("MAX_ATTEMPTS", 2),
         worker_mode=os.getenv("WORKER_MODE", "embedded"),
-        access_token=_access_token(),
         ffmpeg_threads=_int("FFMPEG_THREADS", 2),
         render_parallel=max(1, min(8, _int("RENDER_PARALLEL", 2))),
         retention_days=_int("RETENTION_DAYS", 0),

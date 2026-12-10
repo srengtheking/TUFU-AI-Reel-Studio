@@ -111,20 +111,14 @@ class JobRepo:
                 c.execute("SELECT * FROM jobs WHERE id=?", (row["id"],)).fetchone()
             )
 
-    @staticmethod
-    def _owned(worker_id: str | None) -> tuple[str, tuple]:
-        """Fencing clause: a worker may only change a job it still owns (a recovered job may belong to another worker)."""
-        return (" AND worker_id=? AND status='running'", (worker_id,)) if worker_id else ("", ())
-
-    def pause(self, jid: str, resume_at: float, message: str, worker_id: str | None = None) -> bool:
+    def pause(self, jid: str, resume_at: float, message: str) -> None:
         """Quota pause: back to the queue, not claimable before ``resume_at``; the attempt is not counted."""
-        own, args = self._owned(worker_id)
         with session(self.s) as c:
-            return c.execute(
+            c.execute(
                 "UPDATE jobs SET status='queued', worker_id=NULL, not_before=?, attempts=MAX(0, attempts-1), message=?,"
-                " updated_at=? WHERE id=? AND status='running'" + own,
-                (resume_at, message[:500], time.time(), jid, *args),
-            ).rowcount > 0
+                " updated_at=? WHERE id=? AND status='running'",
+                (resume_at, message[:500], time.time(), jid),
+            )
 
     HOLD_UNTIL = 4102444800.0  # 2100-01-01: "paused by the user" (resume clears it)
 
@@ -141,13 +135,12 @@ class JobRepo:
                           "WHERE id=? AND status='queued'", (time.time(), jid)).rowcount
         return self.get(jid) if n else None
 
-    def heartbeat(self, jid: str, worker_id: str) -> bool:
-        """Refresh the claim. False means this worker no longer owns the job (recovered, cancelled or finished)."""
+    def heartbeat(self, jid: str, worker_id: str) -> None:
         with session(self.s) as c:
-            return c.execute(
+            c.execute(
                 "UPDATE jobs SET heartbeat_at=? WHERE id=? AND worker_id=? AND status='running'",
                 (time.time(), jid, worker_id),
-            ).rowcount > 0
+            )
 
     def progress(self, jid: str, progress: int, message: str) -> None:
         with session(self.s) as c:
@@ -162,46 +155,37 @@ class JobRepo:
                 ),
             )
 
-    def finish(self, jid: str, outputs: list[str], result: dict, worker_id: str | None = None) -> bool:
+    def finish(self, jid: str, outputs: list[str], result: dict) -> None:
         now = time.time()
-        own, args = self._owned(worker_id)
         with session(self.s) as c:
-            return c.execute(
+            c.execute(
                 "UPDATE jobs SET status='done', progress=100, message='Ready', outputs=?, result=?, error='',"
-                " finished_at=?, updated_at=? WHERE id=?" + own,
-                (json.dumps(outputs), json.dumps(result), now, now, jid, *args),
-            ).rowcount > 0
+                " finished_at=?, updated_at=? WHERE id=?",
+                (json.dumps(outputs), json.dumps(result), now, now, jid),
+            )
 
     def fail(
-        self, jid: str, error: str, status: str = "failed", result: dict | None = None,
-        worker_id: str | None = None, category: str | None = None,
-    ) -> bool:
+        self, jid: str, error: str, status: str = "failed", result: dict | None = None
+    ) -> None:
         now = time.time()
         msg = (
             "Cancelled"
             if status == "cancelled"
             else error.strip().splitlines()[-1][:300] if error.strip() else "Failed"
         )
-        own, args = self._owned(worker_id)
-        # the failure category is merged into the existing result so partial results stay visible
         with session(self.s) as c:
-            return c.execute(
-                "UPDATE jobs SET status=?, message=?, error=?, finished_at=?, updated_at=?, result=CASE WHEN ? IS NULL "
-                "THEN COALESCE(?, result) ELSE json_set(CASE WHEN json_valid(COALESCE(?, result)) THEN COALESCE(?, result) "
-                "ELSE '{}' END, '$.error_category', ?) END WHERE id=?" + own,
+            c.execute(
+                "UPDATE jobs SET status=?, message=?, error=?, finished_at=?, updated_at=?, result=COALESCE(?, result) WHERE id=?",
                 (
                     status,
                     msg,
                     error[-4000:],
                     now,
                     now,
-                    category,
-                    *([json.dumps(result) if result is not None else None] * 3),
-                    category,
+                    json.dumps(result) if result is not None else None,
                     jid,
-                    *args,
                 ),
-            ).rowcount > 0
+            )
 
     def request_cancel(self, jid: str) -> dict | None:
         now = time.time()
@@ -254,15 +238,14 @@ class JobRepo:
                 return None
         return self.get(jid)
 
-    def requeue(self, jid: str, message: str = "Re-queued (worker stopped)", worker_id: str | None = None) -> bool:
+    def requeue(self, jid: str, message: str = "Re-queued (worker stopped)") -> None:
         """Put a running job back in the queue without counting the interrupted attempt."""
-        own, args = self._owned(worker_id)
         with session(self.s) as c:
-            return c.execute(
+            c.execute(
                 "UPDATE jobs SET status='queued', worker_id=NULL, progress=0, message=?, attempts=MAX(0, attempts-1), updated_at=? "
-                "WHERE id=? AND status='running'" + own,
-                (message, time.time(), jid, *args),
-            ).rowcount > 0
+                "WHERE id=? AND status='running'",
+                (message, time.time(), jid),
+            )
 
     def recover_stale(self, stale_after: float) -> list[str]:
         """Requeue (or fail) running jobs whose worker stopped heart-beating."""

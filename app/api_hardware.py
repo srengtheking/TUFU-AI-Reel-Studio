@@ -12,16 +12,6 @@ from .repository import JobRepo
 router = APIRouter()
 
 
-@router.get("/api/ai/providers")
-def ai_providers(capability: str | None = None) -> dict:
-    """Normalized inventory of every AI provider: capabilities, languages, hardware, licence and actual state."""
-    from .ai import registry
-
-    if capability is not None and capability not in registry.CAPABILITIES:
-        raise HTTPException(422, f"Unknown capability '{capability}'. Use one of: {', '.join(registry.CAPABILITIES)}")
-    return registry.inventory(get_settings(), capability)
-
-
 @router.get("/api/hardware")
 def hardware_report(deep: bool = False) -> dict:
     """CPU, RAM, GPU, CUDA (``deep=true`` runs the real CUDA test once), NVENC, disk, profile and AI queue."""

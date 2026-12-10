@@ -10,7 +10,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core
       - run: pip install -r requirements-dev.txt
       - run: ruff check app tests scripts
-      - run: pytest -q -m "not online and not ollama"
+      - run: pytest -q
   frontend:
     runs-on: ubuntu-24.04
     steps:
@@ -23,18 +23,4 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          docker compose config --quiet
-          docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
-          docker compose -f compose.yaml -f compose.https.yaml config --quiet
-          docker compose -f compose.yaml -f compose.gpu.yaml -f compose.https.yaml config --quiet
       - run: docker build -t tufu-reel-studio:ci .
-  secrets:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check tracked files for private keys and token patterns
-        run: |
-          result=0
-          git grep -lI -E -e '-----BEGIN ([A-Z ]+ )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|[0-9]{8,12}:[A-Za-z0-9_-]{34,}|AIza[A-Za-z0-9_-]{35}|hf_[A-Za-z0-9]{25,}' -- . ':!.github/workflows/ci.yml' || result=$?
-          if [ "$result" -ne 1 ]; then exit 1; fi

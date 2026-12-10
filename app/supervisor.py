@@ -25,13 +25,25 @@ MAX_RECOVERIES_PER_DAY = 6
 
 
 def _mem() -> dict:
-    """Memory of this container/host from the shared hardware manager; never guessed (empty when unknown)."""
-    from . import hardware
+    """Memory of this container/host from /proc (Linux) or psutil when available; never guessed."""
+    try:
+        info = {}
+        with open("/proc/meminfo", encoding="ascii") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                info[k] = int(v.strip().split()[0]) * 1024
+        tot, avail = info.get("MemTotal"), info.get("MemAvailable")
+        if tot and avail is not None:
+            return {"total_gb": round(tot / 1024**3, 1), "available_gb": round(avail / 1024**3, 1), "used_pct": round(100 * (1 - avail / tot))}
+    except (OSError, ValueError):
+        pass
+    try:
+        import psutil  # type: ignore[import-not-found]
 
-    m = hardware.memory()
-    if m.get("total_gb") is None:
+        vm = psutil.virtual_memory()
+        return {"total_gb": round(vm.total / 1024**3, 1), "available_gb": round(vm.available / 1024**3, 1), "used_pct": round(vm.percent)}
+    except Exception:  # noqa: BLE001
         return {}
-    return {**m, "used_pct": round(m["used_pct"])}
 
 
 def _cpu() -> dict:

@@ -71,7 +71,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
               "TELEGRAM_ADMIN_USER_IDS", "TELEGRAM_ADMIN_CHAT_ID", "TELEGRAM_REQUIRE_APPROVAL", "TELEGRAM_APPROVAL_TIMEOUT_HOURS",
               "TELEGRAM_LANGUAGE", "TELEGRAM_TIMEZONE", "TELEGRAM_DAILY_REPORT_TIME", "TELEGRAM_POLLING_ENABLED",
               "DEFAULT_MOVIE_MODE", "REQUIRE_GENERATIVE_VIDEO", "ALLOW_STATIC_IMAGE_FALLBACK", "ALLOW_SLIDESHOW_FALLBACK",
-              "VIDEO_REPAIR_ATTEMPTS", "VIDEO_SUBJECT_CHECK", "STUDIO_ACCESS_TOKEN"):
+              "VIDEO_REPAIR_ATTEMPTS", "VIDEO_SUBJECT_CHECK"):
         monkeypatch.delenv(k, raising=False)  # defaults
     monkeypatch.setenv("OPENVERSE_ENABLED", "false")
     monkeypatch.setenv("WIKIMEDIA_ENABLED", "false")

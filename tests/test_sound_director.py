@@ -292,10 +292,10 @@ def test_assemble_accepts_director_sound_option(client):
 def test_worker_dispatches_sound_design():
     import inspect
 
-    from app import job_handlers, storage
+    from app import storage, worker
 
     assert "sound_design" in storage.HEAVY_KINDS
-    assert '"sound_design"' in inspect.getsource(job_handlers)
+    assert '"sound_design"' in inspect.getsource(worker)
     assert time.time() > 0
 
 

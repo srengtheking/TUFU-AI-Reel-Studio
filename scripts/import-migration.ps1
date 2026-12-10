@@ -34,7 +34,7 @@ try {
     $tar = Join-Path $tmp $p.name
     Unprotect-TufuFile (Join-Path $pkgDir $p.file) $tar $pass
     if ((Get-Sha256 $tar) -ne $p.tar_sha256) { throw "Checksum mismatch after decryption: $($p.name)" }
-    $entries = (& (Get-TufuTar) -tf $tar | Measure-Object).Count
+    $entries = (& tar.exe -tf $tar | Measure-Object).Count
     if ($entries -ne $p.entries) { throw "$($p.name): $entries entries, expected $($p.entries)" }
     Write-Host "$($p.name): decrypted and verified ($entries entries)."
   }
@@ -47,7 +47,7 @@ try {
     Write-Host "Existing folder kept as $old"
   }
   New-Item -ItemType Directory -Force -Path $Target | Out-Null
-  & (Get-TufuTar) -xf (Join-Path $tmp "payload.tar") -C $Target
+  & tar.exe -xf (Join-Path $tmp "payload.tar") -C $Target
   if ($LASTEXITCODE -ne 0) { throw "Unpacking failed ($LASTEXITCODE)" }
   Remove-Item -LiteralPath (Join-Path $Target "data\MIGRATED_AWAY.txt") -ErrorAction SilentlyContinue
   foreach ($d in "tmp", "cache", "locks", "logs", "hardware") { New-Item -ItemType Directory -Force -Path (Join-Path $Target "data\$d") | Out-Null }

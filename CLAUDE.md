@@ -96,29 +96,3 @@ The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by 
 ## Migration release handoff
 
 Use [SETUP_GUIDE.md](SETUP_GUIDE.md), [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md), [TEST_REPORT.md](TEST_REPORT.md) and [NEXT_TASK.md](NEXT_TASK.md) for release verification and outstanding work. Use a separate Compose project with scratch storage and publishing disabled for release smoke tests.
-
-
-## Shared architecture rules (Claude and Codex, since 2026-12-10)
-
-Read before changing structure: [architecture + feature map](ARCHITECTURE.md), [project structure](PROJECT_STRUCTURE.md),
-[coding standards](CODING_STANDARDS.md), [AI engine](AI_ENGINE_GUIDE.md), [security](SECURITY_GUIDE.md),
-[migration](MIGRATION_GUIDE.md), [development/tests](DEVELOPMENT_GUIDE.md), documentation index [docs/README.md](docs/README.md).
-
-- **Modular monolith, no duplicates.** One `app/` package, one SQLite DB, one worker queue (`app/worker.py` +
-  `app/job_handlers.py`), one hardware authority (`app/hardware.py`), one heavy-model lock (`app/heavy.py`), one
-  settings source (`app/config.py`), one language registry (`app/languages.py`), one provider inventory
-  (`app/ai/registry.py`), one failure vocabulary (`app/errors.py`). Extend these; never add a parallel queue,
-  hardware probe, config loader or provider framework. Check the feature map before building a "new" feature:
-  most already exist.
-- **Compatibility.** Keep API paths, response fields, status codes, job kinds, hash routes, data paths and record ids.
-  Add fields instead of renaming. Schema changes are appended migrations tested against an older schema.
-- **Honesty.** Provider states come from real checks; unavailable or hardware-blocked features say why. Animated
-  stills / stock are never labelled as generative video. Simulated tests are never reported as live results.
-- **Safety.** Localhost by default; LAN only with `STUDIO_ACCESS_TOKEN`. No publishing without approval, no voice
-  cloning without consent, no paid APIs or model downloads without the owner's approval, no secrets in Git/logs.
-  Tests never publish and never start a Telegram poller.
-- **Working folder.** One agent per working folder. A parallel agent uses its own git worktree and never checks out
-  another branch in, stashes, resets or cleans a folder someone else is using. Commit small steps on a branch.
-- **Definition of done.** Focused tests + `ruff check app tests scripts` + full `pytest -m "not online and not ollama"`
-  + `npm.cmd --prefix frontend run build` + `setup.ps1 -ValidateOnly -NoRestore` pass; evidence in `TEST_REPORT.md`,
-  progress in `PROGRESS.md`, the next concrete step in `NEXT_TASK.md`; docs match behaviour.
