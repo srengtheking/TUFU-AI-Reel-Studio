@@ -108,6 +108,26 @@ function Assert-SafeBinding {
   }
 }
 
+# Newest encrypted backup (.\backup.ps1) in <project>\backups, the folder next to the project (tufu-backups) or
+# X:\tufu-backups on any local or removable drive. Returns the manifest FileInfo or $null.
+function Find-TufuBackup {
+  $root = Get-TufuRoot
+  $dirs = @((Join-Path $root "backups"), (Join-Path (Split-Path -Parent $root) "tufu-backups"))
+  foreach ($d in (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) { $dirs += (Join-Path $d.Root "tufu-backups") }
+  $found = @()
+  foreach ($d in ($dirs | Select-Object -Unique)) {
+    if (Test-Path -LiteralPath $d) { $found += @(Get-ChildItem -LiteralPath $d -Filter "tufu-backup-*.json" -File -ErrorAction SilentlyContinue) }
+  }
+  return ($found | Sort-Object Name -Descending | Select-Object -First 1)
+}
+
+# Windows' own bsdtar (handles C:\ paths and large files). A GNU tar earlier on PATH (Git Bash) would read "C:" as a host.
+function Get-TufuTar {
+  $sys = Join-Path $env:SystemRoot "System32\tar.exe"
+  if (Test-Path -LiteralPath $sys) { return $sys }
+  return "tar.exe"
+}
+
 function Get-ComposeFiles([switch]$Gpu) {
   $files = @("-f", "compose.yaml")
   if ($Gpu) { $files += @("-f", "compose.gpu.yaml") }
