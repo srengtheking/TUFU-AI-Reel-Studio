@@ -7,3 +7,5 @@ The UI has no login. For access from another device, run a reverse proxy on the 
 Treat uploads, imported URLs, captions and provider errors as untrusted. Use generated local paths, signature and ffprobe validation, and the existing URL import checks. Third-party downloader egress and DNS behavior warrant further hardening. Keep Telegram paired-owner controls and approval checks enabled. Keep publisher tokens in the existing vault and store encrypted migration archives and passphrases separately.
 
 CI checks common credential signatures and private-key markers. Review new credentials and sensitive artifacts separately because a pattern scan cannot establish their absence.
+
+HTTP responses include a server-generated `X-Request-ID`. Debug-level request diagnostics use the route template, method, status and elapsed time. The Docker and development startup commands disable Uvicorn's raw access log so query values such as OAuth codes stay out of normal access logs.

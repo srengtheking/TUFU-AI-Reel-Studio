@@ -7,6 +7,7 @@ Baseline `001e72d`. See [architecture](ARCHITECTURE.md) for the audit and respon
 - Fixed the worker’s service heartbeat during active jobs and added a regression check. The SQLite schema and all data directories retain their existing layout.
 - Changed the HTTPS default to loopback, retaining explicit private-network configuration. Documented access controls for wider use and added a tracked credential-pattern check to CI.
 - Added a root backup entry point for the existing data ZIP and reused verified GPU selection and readiness checks in setup. The encrypted import/export workflow still uses the migration scripts.
+- Added request IDs and route-template diagnostics, and disabled raw access logs in the standard startup commands.
 
 The initial focused baseline passed 57 tests, lint and the frontend build. See [test results](TEST_REPORT.md) for final verification. No performance optimization or model benchmark is claimed for these changes.
 

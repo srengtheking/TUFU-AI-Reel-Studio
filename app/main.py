@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator
@@ -61,16 +63,29 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+        request.state.request_id = uuid.uuid4().hex
+        started = time.monotonic()
         resp = await call_next(request)
+        resp.headers["X-Request-ID"] = request.state.request_id
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
         resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        log.debug(
+            "request id=%s method=%s route=%s status=%s duration_ms=%.1f",
+            request.state.request_id, request.method, route, resp.status_code,
+            (time.monotonic() - started) * 1000,
+        )
         return resp
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception) -> JSONResponse:
-        log.exception("unhandled error on %s", request.url.path)
-        return JSONResponse({"detail": "Internal server error"}, status_code=500)
+        request_id = getattr(request.state, "request_id", uuid.uuid4().hex)
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        log.error("request id=%s route=%s error_category=%s", request_id, route, type(exc).__name__)
+        return JSONResponse(
+            {"detail": "Internal server error"}, status_code=500, headers={"X-Request-ID": request_id}
+        )
 
     app.include_router(router)
     app.include_router(video_router)

@@ -7,5 +7,5 @@ try {
   .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
   Push-Location frontend; npm install; npm run build; Pop-Location
   $env:DATA_DIR = "data-dev"; $env:WORKER_MODE = "embedded"
-  .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8090
+  .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8090 --no-access-log
 } finally { Pop-Location }
