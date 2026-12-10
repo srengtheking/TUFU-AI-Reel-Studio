@@ -16,7 +16,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* && fc-cache -f
 WORKDIR /studio
 COPY requirements.txt requirements-ml.txt ./
-RUN pip install -r requirements.txt \
+RUN python -m pip install --upgrade "pip==26.3" \
+ && pip install -r requirements.txt \
  && if [ "$INSTALL_ML" = "true" ]; then pip install -r requirements-ml.txt; fi  && if [ "$INSTALL_CUDA_LIBS" = "true" ]; then pip install "nvidia-cublas-cu12==12.*" "nvidia-cudnn-cu12==9.*"; fi
 # harmless when the CUDA wheels are absent
 ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib:/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib
