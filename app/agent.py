@@ -50,6 +50,26 @@ def _put(settings: Settings, mode: str, reason: str) -> None:
         )
 
 
+RESTORE_MARKER = "RESTORED_FROM_BACKUP.txt"
+
+
+def apply_restore_hold(settings: Settings) -> bool:
+    """After scripts/restore-backup.ps1: hold the agent (no new work, no publishing) until the owner checks and resumes.
+
+    Unlike an emergency stop, nothing is cancelled: pending jobs, approvals and schedules stay as they were.
+    Runs once (the marker is renamed); safe when the API, worker and Telegram processes start together.
+    """
+    marker = settings.data_dir / RESTORE_MARKER
+    if not marker.exists():
+        return False
+    _put(settings, "stopped", "Restored from a backup on this computer: check projects and approvals, then resume.")
+    try:
+        marker.replace(marker.with_suffix(".applied.txt"))
+    except OSError:
+        pass  # another process applied it at the same moment
+    return True
+
+
 def can_generate(settings: Settings) -> bool:
     return state(settings)["mode"] == "running"
 

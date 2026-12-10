@@ -58,7 +58,7 @@ try {
   foreach ($e in $exclude) { $tarArgs += "--exclude=$e" }
   $tarArgs += @("-C", $Root, ".")
   Write-TufuLog "Packing project and data (models included: $IncludeModels)" "migration"
-  & tar.exe @tarArgs
+  & (Get-TufuTar) @tarArgs
   if ($LASTEXITCODE -ne 0) { throw "tar failed ($LASTEXITCODE)" }
 
   if ($IncludeOllama) {
@@ -76,7 +76,7 @@ try {
   foreach ($f in $files) {
     $enc = Join-Path $Destination ("tufu-$stamp-" + $f.BaseName + ".enc")
     $sha = Get-Sha256 $f.FullName
-    $entries = (& tar.exe -tf $f.FullName | Measure-Object).Count
+    $entries = (& (Get-TufuTar) -tf $f.FullName | Measure-Object).Count
     Write-TufuLog "Encrypting $($f.Name) ($([math]::Round($f.Length/1MB,1)) MB, $entries entries)" "migration"
     Protect-TufuFile $f.FullName $enc $pass
     $manifest.parts += [ordered]@{ name = $f.Name; file = (Split-Path -Leaf $enc); tar_sha256 = $sha; tar_bytes = $f.Length; entries = $entries

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -21,6 +22,10 @@ class WorkerShutdown(Cancelled):
     """The worker is stopping (e.g. container restart); the job is re-queued, not failed."""
 
 
+class ClaimLost(Cancelled):
+    """Another worker took over this job after it was recovered as stale: stop without writing its state."""
+
+
 class JobContext:
     def __init__(self, job: dict, settings: Settings, repo: JobRepo | None = None, stop_event=None):  # type: ignore[no-untyped-def]
         self.job = job
@@ -38,6 +43,7 @@ class JobContext:
         self._last_poll = 0.0
         self._last_progress = (0.0, -1)
         self.stop_event = stop_event
+        self.claim_lost = threading.Event()  # set by the worker heartbeat when the claim is no longer ours
         self._range = (0.0, 100.0)  # nested stages map their 0-100 % into this window
         self.timings: list[dict] = []  # wall-clock seconds per ffmpeg step (reported in job results)
 
@@ -59,6 +65,8 @@ class JobContext:
         now = time.monotonic()
         if self.stop_event is not None and self.stop_event.is_set():
             raise WorkerShutdown("Worker is shutting down")
+        if self.claim_lost.is_set():
+            raise ClaimLost("This worker no longer owns the job")
         if now > self.deadline:
             raise TimedOut(f"Job exceeded the {self.settings.job_timeout_s}s timeout")
         if now - self._last_poll >= 1.0:

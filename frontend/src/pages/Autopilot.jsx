@@ -1,15 +1,13 @@
 import { FiActivity, FiPlay, FiRefreshCw, FiSquare } from "react-icons/fi";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
+import { usePolling } from "../hooks/usePolling.js";
 import { Empty, ErrorBox, Spinner, useToast } from "../components/ui.jsx";
 
 function useLoad(path) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const load = useCallback(() => api(path).then((d) => { setData(d); setError(null); }).catch(setError), [path]);
-  useEffect(() => { load(); const id = setInterval(load, 30000); return () => clearInterval(id); }, [load]);
-  return [data, error, load];
+  const { data, error, reload } = usePolling(path, 30000);
+  return [data, error, reload];
 }
 
 const BAD = ["down", "corrupt", "error", "low", "action", "warn"];

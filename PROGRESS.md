@@ -1420,3 +1420,16 @@ D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REP
 Prepared an isolated merge of the movie-director workflow branch onto main. Main already has the newer fit-voice implementation, so the older Claude pacing commit was preserved on its branch. Added Windows setup and migration entry points, serialized SQLite schema upgrades, fixed a Thai-language test fixture, isolated backup writers and excluded additional private artifacts from Git and the Docker context.
 
 Passed candidate frontend build, Ruff, CPU and GPU Compose validation, native API health/UI, clean CPU Docker build and isolated service health. Scratch backup, encrypted migration and concurrent v24 to v27 SQLite upgrade passed. See TEST_REPORT.md for final suite evidence and scope.
+
+
+## Architecture refactor (2026-12-10)
+
+Architecture audit at `001e72d`. Codex (branch `codex/architecture-refactor`): job dispatch moved to
+`app/job_handlers.py`, sidebar to `SideNav.jsx`, worker health during renders, HTTPS on loopback, setup GPU
+selection, request ids, CI secret scan and Compose checks. Claude (branch `refactor/architecture-standardization`,
+built on it): `app/ai/registry.py` + `GET /api/ai/providers`, `app/errors.py` failure categories on jobs and logs,
+claim fencing (`ClaimLost`), API tracebacks back in server logs, optional LAN password (`app/access.py`,
+`setup.ps1 -Lan`), supervisor uses `hardware.memory()`, encrypted `backup.ps1` + `scripts/restore-backup.ps1` +
+backup discovery in `setup.ps1`, agent hold after restore, Windows tar in all scripts, shared `usePolling` hook,
+architecture/structure/AI engine/security/migration/development docs, shared agent rules. No schema or data path
+changed. Evidence: [tests](TEST_REPORT.md); details and remaining debt: [refactoring](REFACTORING_REPORT.md).

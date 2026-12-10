@@ -1,5 +1,24 @@
 # TUFU AI Reel Studio test report
 
+## Architecture refactor, 2026-12-10
+
+Branch `refactor/architecture-standardization`. Details of the changes are in [REFACTORING_REPORT.md](REFACTORING_REPORT.md).
+
+| Check | Result |
+| --- | --- |
+| Baseline on `main` (001e72d) before any change | 575 passed in 18 min 6 s. Ruff clean. |
+| Fresh clone of the branch at e2bb86a: Ruff (`app tests scripts`) | Passed. |
+| Same clone: `npm.cmd ci` and `npm.cmd run build` | Passed. |
+| Same clone: `setup.ps1 -Cpu -ValidateOnly -NoRestore` and `-Gpu -Https -ValidateOnly -NoRestore` | Both exited 0. |
+| Same clone: `pytest -q -p no:cacheprovider -m "not online and not ollama"` | 613 passed, 1 failed in 17 min 28 s. The failure was a source-text test that still looked for `sound_design` dispatch in `app/worker.py` after dispatch moved to `app/job_handlers.py`. The test was corrected in b6df0f5 and `tests/test_sound_director.py` then passed 16 of 16. |
+| `docker compose config` for base, GPU, HTTPS and GPU plus HTTPS overlays | All valid. `STUDIO_BIND` override honoured. |
+| Isolated Docker image `tufu-reel-studio:refactor-smoke`, 127.0.0.1:8098, scratch volume | Health ok, UI 200, `X-Request-ID` present, `/api/ai/providers` listed 18 providers. A Khmer text reel (8 s) rendered as H.264 1080x1920 yuv420p, 8.000 s. Container and volume removed. |
+| Native dev server on 8097, browser | `/api/ai/providers` answered in 2269 ms. Publisher and Control pages using the new polling hook showed no console errors. |
+| Backup and restore round trip in scratch folders | Work folders excluded, wrong passphrase refused, existing `.env` kept, TLS restored, second restore refused without `-Force`, `Find-TufuBackup` found the manifest. |
+| Secret scan | Clean. |
+
+Not tested in this pass: live Ollama generation, online Edge TTS, NVIDIA GPU rendering, a restore onto the real production data folder, and a native Khmer speaker's review of captions.
+
 ## Collaboration bridge
 
 Live tests used Claude Code 2.1.337 and Codex CLI 0.174.0 on Windows with the existing sign-ins.

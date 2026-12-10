@@ -20,11 +20,11 @@ Output: H.264 (yuv420p) MP4, AAC audio when audio exists, `+faststart`, 30 fps, 
 - **Script AI:** needs Ollama with the model pulled (≈2 GB, not downloaded automatically). For **Khmer**, the studio uses `gemma3:4b` when it is installed (`OLLAMA_MODEL_KM`, ≈3.3 GB, optional pull) with Khmer-only decoding: in our 3-topic test it stayed on topic and wrote only Khmer script, but still produced some odd or invented words, so treat it as a draft. qwen2.5:3b wrote incoherent Khmer. Writing your own Khmer script is still the most reliable option. Without Ollama, use your own script or the offline template draft (a generic outline you should edit). Tested live with `qwen2.5:3b` on CPU: English storyboards were coherent (~40 s); **Khmer output was valid Khmer script but repetitive and often off-topic** (~80–100 s), so the editor shows a warning on AI-written Khmer — treat it as a rough draft or write the Khmer script yourself.
 - **Transcription** (long mode) needs the optional `faster-whisper` build and a model you choose to download. Without it, highlight scoring uses audio energy + scene changes only. For Khmer, set `WHISPER_MODEL_KM` to a Khmer fine-tuned model in CTranslate2 format (we converted [seanghay/whisper-small-khmer-v2](https://huggingface.co/seanghay/whisper-small-khmer-v2), Apache-2.0, to int8 ≈250 MB; `scripts/convert_khmer_whisper.sh`). On clean synthetic Khmer speech it wrote Khmer script with about 18 % character errors (Whisper base: 100 %, Latin romanization); real recordings are untested, so always review the transcript. Tested with Whisper `base` (CPU int8): English transcript matched the spoken text word for word; Khmer speech was correctly detected as Khmer but **transcribed as Latin romanization, not Khmer script** — the analysis shows a note, and you should edit the transcript (Whisper `small` was also tested and was worse: it invented English/Chinese text; `medium`/`large` are untested) before using it as captions.
 - **Highlight scores** are heuristics, not predictions of views or virality.
-- Single local user, no authentication. HTTP binds to `127.0.0.1` by default. For private LAN access over HTTPS, follow the [Windows setup guide](SETUP_GUIDE.md#https-on-your-local-network). Keep the studio off the public internet.
+- Single local user, no accounts. HTTP and HTTPS bind to `127.0.0.1` by default. For your private network, `.\setup.ps1 -Https -Lan` adds a shared access password ([Windows setup guide](SETUP_GUIDE.md#https-on-your-local-network), [security](SECURITY_GUIDE.md)). Keep the studio off the public internet.
 
 ## Quick start (Docker Desktop, PowerShell)
 
-See [Windows setup](SETUP_GUIDE.md) and [migration](MIGRATION_GUIDE.md) for prerequisites and data transfer.
+See [Windows setup](SETUP_GUIDE.md) and [migration](MIGRATION_GUIDE.md) for prerequisites and data transfer. For development, see the [architecture audit](ARCHITECTURE.md) and [development guide](DEVELOPMENT_GUIDE.md).
 
 ```powershell
 .\setup.ps1
@@ -139,8 +139,9 @@ VOXCPM2_AUTO_CLONE_GUIDE.md, VOICE_EMOTION_STYLE_TEST_REPORT.md.
 docker compose logs -f worker           # rendering logs
 docker compose ps                       # health status
 docker compose down                     # stop (data is kept)
-powershell -ExecutionPolicy Bypass -File scripts\backup.ps1      # zip of data\ into backups\
-powershell -ExecutionPolicy Bypass -File scripts\restore.ps1 -Archive backups\tufu-data-YYYYMMDD-HHMMSS.zip
+.\backup.ps1 -Destination E:\tufu-backups   # encrypted: data, settings, TLS, models (see MIGRATION_GUIDE.md)
+.\setup.ps1                                  # on a fresh clone: finds that backup and offers to restore it
+powershell -ExecutionPolicy Bypass -File scripts\restore.ps1 -Archive backups\tufu-data-YYYYMMDD-HHMMSS.zip  # older ZIPs
 ```
 
 Resource limits (compose): studio 2 GB, worker 6 GB / 4 CPUs, ollama 6 GB — override with `WORKER_MEM_LIMIT`, `WORKER_CPUS`, `OLLAMA_MEM_LIMIT`. See `.env.example` for upload limits, disk quota, job timeout and retention.
