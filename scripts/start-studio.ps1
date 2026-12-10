@@ -4,13 +4,16 @@
 # - refuses to start on a PC that was migrated away (data\MIGRATED_AWAY.txt) unless -Force
 # Jobs, scene renders, approvals and the publishing queue resume by themselves; an agent you paused or stopped
 # stays paused/stopped.
-param([switch]$Gpu, [switch]$Cpu, [switch]$Force, [switch]$Build, [switch]$Https, [switch]$OpenBrowser, [int]$DockerWaitSec = 600)
+# -Lan opens it to your private network with an access password (see SECURITY_GUIDE.md); HTTPS is recommended with it.
+param([switch]$Gpu, [switch]$Cpu, [switch]$Force, [switch]$Build, [switch]$Https, [switch]$Lan, [switch]$OpenBrowser, [int]$DockerWaitSec = 600)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\lib\tufu-common.ps1"
 $root = Get-TufuRoot
 if ((Test-Path (Join-Path $root "data\MIGRATED_AWAY.txt")) -and -not $Force) {
   Write-TufuLog "Not starting: this PC was migrated away (data\MIGRATED_AWAY.txt). Use -Force only to roll back." "startup"; exit 2
 }
+if ($Lan) { Enable-TufuLan }
+Assert-SafeBinding
 if (-not (Wait-Docker -TimeoutSec $DockerWaitSec -StartDesktop)) { Write-TufuLog "Docker is not running after $DockerWaitSec s" "startup"; exit 1 }
 $useGpu = $Gpu -or ((-not $Cpu) -and (Test-GpuVerified))
 $files = Get-ComposeFiles -Gpu:$useGpu

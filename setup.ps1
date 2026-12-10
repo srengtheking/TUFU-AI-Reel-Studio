@@ -1,6 +1,6 @@
 # Build and start a fresh Windows checkout after Docker Desktop is installed.
 [CmdletBinding()]
-param([switch]$Gpu, [switch]$Cpu, [switch]$Https, [switch]$ValidateOnly, [switch]$NoBrowser)
+param([switch]$Gpu, [switch]$Cpu, [switch]$Https, [switch]$Lan, [switch]$ValidateOnly, [switch]$NoBrowser)
 
 $ErrorActionPreference = "Stop"
 Get-Command docker -ErrorAction Stop | Out-Null
@@ -20,7 +20,7 @@ try {
     if (-not (Test-Path -LiteralPath $envFile)) {
         [IO.File]::Copy((Join-Path $PSScriptRoot ".env.example"), $envFile, $false)
     }
-    & ".\scripts\start-studio.ps1" -Build -Cpu:(-not $useGpu) -Gpu:$useGpu -Https:$Https -OpenBrowser:(-not $NoBrowser)
+    & ".\scripts\start-studio.ps1" -Build -Cpu:(-not $useGpu) -Gpu:$useGpu -Https:$Https -Lan:$Lan -OpenBrowser:(-not $NoBrowser)
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     Pop-Location
