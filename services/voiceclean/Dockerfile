@@ -8,7 +8,8 @@ ARG TORCH_VERSION=2.9.1
 # cpu (default) or e.g. https://download.pytorch.org/whl/cu128 for NVIDIA (compose.gpu.yaml sets it)
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
 ARG VOXCPM_VERSION=
-RUN pip install --index-url ${TORCH_INDEX} "torch==${TORCH_VERSION}" "torchaudio==${TORCH_VERSION}"
+RUN python -m pip install --upgrade "pip==26.3" \
+ && pip install --index-url ${TORCH_INDEX} "torch==${TORCH_VERSION}" "torchaudio==${TORCH_VERSION}"
 # MIT: demucs, silero-vad. Versions checked for Python 3.12 before installing (pip download, 2026-12-08).
 RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu "demucs==4.1.0" "silero-vad==6.3" "soundfile==0.13.*" \
     "librosa==0.11.*" "fastapi==0.115.*" "uvicorn==0.34.*" psutil

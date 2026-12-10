@@ -7,7 +7,8 @@ ARG TORCH_VERSION=2.9.1
 # cpu (default) or e.g. https://download.pytorch.org/whl/cu128 for NVIDIA (compose.gpu.yaml sets it)
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
 ARG VOXCPM_VERSION=
-RUN pip install --index-url ${TORCH_INDEX} "torch==${TORCH_VERSION}" "torchaudio==${TORCH_VERSION}"
+RUN python -m pip install --upgrade "pip==26.3" \
+ && pip install --index-url ${TORCH_INDEX} "torch==${TORCH_VERSION}" "torchaudio==${TORCH_VERSION}"
 RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu "voxcpm${VOXCPM_VERSION:+==${VOXCPM_VERSION}}" "fastapi==0.115.*" "uvicorn==0.34.*" psutil
 RUN useradd -m -u 1000 tts
 WORKDIR /svc

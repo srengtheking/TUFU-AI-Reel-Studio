@@ -260,3 +260,8 @@ Additional native results: 111 passed in the focused movie, sound, voice, hardwa
 
 
 The first full Windows run returned 573 passed and one error in the Thai chat fixture (19 min 26 s). That specific test passed in both corrected focused runs. The final clean-clone Python 3.12 Docker rerun of render API plus migration passed 29 tests (56.99 s), with one dependency deprecation warning. The committed clone contained the required setup, backup, migration, build and dependency files and built its CPU image successfully. The npm lockfile advisory audit reported zero vulnerabilities.
+
+
+The full Linux Docker run using Python 3.12 and pytest 9.2.0 returned 564 passed, one skipped, zero failures in 940.96 s (`pytest -q -p no:cacheprovider -m "not online and not ollama"`). The skipped case is the Windows-only CLI bridge. The sole warning is a FastAPI dependency's OpenTelemetry deprecation. The Windows-focused release and render reruns cover the source fixes made during the earlier full Windows run.
+
+OSV reported no matches for the 19 Python manifest pins. Scanning the clean image found 12 advisory records against its inherited pip 25.0.1. OSV reported zero matches for pip 26.3, which is now pinned in the studio, image generation, VoxCPM and voice cleaner Dockerfiles. Docker's build checks passed for the three optional images. Their heavy runtimes and weights were left untested.
