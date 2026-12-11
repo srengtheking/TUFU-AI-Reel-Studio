@@ -321,6 +321,29 @@ def preflight(settings: Settings, pr: dict) -> None:
             f"pictures or a slideshow). Reason: {e}. Hardware: {_hardware_line(settings)}") from e
 
 
+def _image_to_video_possible(settings: Settings, st: dict) -> bool:
+    """False only when image-to-video is refused by policy while text-to-video is allowed (e.g. only a local
+    text-to-video model is installed). A paused quota or no provider at all keeps the image (the usual hold applies)."""
+    from .. import videogen
+    from ..videogen.base import VideoRequest
+
+    dur = int(min(5, max(2, round(st.get("clip_seconds") or 4))))
+    try:
+        videogen.choose(settings, VideoRequest(mode="image", prompt="check", duration=dur, aspect=st["aspect"]),
+                        st.get("provider") or "auto")
+        return True
+    except videogen.QuotaPaused:
+        return True
+    except videogen.PolicyError:
+        pass
+    try:
+        videogen.choose(settings, VideoRequest(mode="text", prompt="check", duration=dur, aspect=st["aspect"]),
+                        st.get("provider") or "auto")
+        return False
+    except videogen.PolicyError:
+        return True
+
+
 def _hardware_line(settings: Settings) -> str:
     from .catalog import gpu_info
 
@@ -339,6 +362,10 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
     st = pr["settings"]
     budget = max(1, int(st.get("repair_attempts") or s.video_repair_attempts or 1))
     image = _start_image(ctx, pr, shots, i, notes)
+    if image is not None and not _image_to_video_possible(s, st):
+        notes.append(f"{shot['id']}: no permitted provider does image-to-video here (the local Wan 2.1 1.3B is text-to-video "
+                     "only), so it is generated from text; character continuity relies on the prompt")
+        image = None
     rnd = int(shot.get("retry_round") or 0)
     tried = [a for a in shot["attempts"] if int(a.get("round", 0)) == rnd]
     need_subject = any(a.get("rejected_for") == "subject_missing" for a in tried)

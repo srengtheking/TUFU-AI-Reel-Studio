@@ -188,6 +188,27 @@ def test_production_repairs_camera_only_clips_and_cuts_the_accepted_shots(client
     assert client.get(f"/api/realvideo/productions/{pr['id']}/files/..%2F..%2Fapp.db").status_code == 404
 
 
+def test_text_only_local_model_generates_follow_up_shots_from_text(client, run_jobs, fake_video, monkeypatch):
+    """Only a text-to-video model is permitted (local Wan 2.1 1.3B): shots that would start from a picture are
+    generated from text with a note, instead of putting the whole production on hold."""
+    from app import videogen
+
+    def choose(settings, req, name="auto", *a, **k):  # noqa: ANN001
+        if req.mode == "image":
+            raise videogen.PolicyError("Wan 2.1 T2V 1.3B does not support image-to-video")
+        return [("fake", "fake-t2v")]
+
+    monkeypatch.setattr(videogen, "choose", choose)
+    fake_video["script"]["sequence"] = ["generative"]
+    pr = _create(client)
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    assert out["status"] == "cut_ready", out["notes"]
+    assert [c.mode for c in fake_video["calls"]] == ["text", "text"]
+    assert any("text-to-video only" in n and "continuity relies on the prompt" in n for n in out["notes"])
+
+
 def test_shot_goes_to_owner_review_after_the_repair_budget(client, run_jobs, fake_video, monkeypatch):
     monkeypatch.setenv("VIDEO_REPAIR_ATTEMPTS", "2")
     from app import config
