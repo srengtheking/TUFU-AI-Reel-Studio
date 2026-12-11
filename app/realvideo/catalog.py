@@ -137,16 +137,41 @@ def gpu_info() -> dict:
             "reason": g.get("reason", "")}
 
 
-def verdict(m: VideoModel, profile: str, gpu: dict, providers: dict[str, bool]) -> dict:
-    """Can this model be used here, now? Remote routes are separate from local inference."""
+def measured_runs(settings: Settings) -> dict[str, dict]:
+    """Latest successful local video benchmark per ComfyUI template on this PC (scripts/bench_local_video.py)."""
+    import platform
+
+    from .. import hardware
+
+    out: dict[str, dict] = {}
+    for row in hardware.benchmarks(settings, limit=500):
+        task = str(row.get("task", ""))
+        if task.startswith("video_") and row.get("host") == platform.node():
+            out[task.removeprefix("video_")] = row
+    return out
+
+
+def _measured_line(row: dict) -> str:
+    vram = f", peak VRAM {row['vram_peak_mb'] / 1024:.1f} GB" if row.get("vram_peak_mb") else ""
+    return (f"measured on this PC: {row.get('clip_seconds')} s {row.get('width')}x{row.get('height')} clip in "
+            f"{float(row.get('seconds') or 0) / 60:.1f} min at {row.get('steps')} steps{vram}; motion check: {row.get('motion')}")
+
+
+def verdict(m: VideoModel, profile: str, gpu: dict, providers: dict[str, bool], measured: dict[str, dict] | None = None) -> dict:
+    """Can this model be used here, now? Remote routes are separate from local inference. A run measured on this PC
+    (``measured``: template id -> benchmark row) outranks the model card's VRAM figure."""
     remote = [r for r in m.route.split(" / ") if r.startswith("hfspace:")]
     local = [r for r in m.route.split(" / ") if r.startswith("comfyui:")]
     out: dict = {"local": "", "remote": ""}
+    run = next(((measured or {}).get(r.split(":", 1)[1]) for r in local if (measured or {}).get(r.split(":", 1)[1])), None)
     if remote:
         out["remote"] = ("ready: free Hugging Face Space (ZeroGPU quota applies)" if providers.get("hfspace")
                          else "available after turning on Hugging Face Spaces (AI Providers page)")
     if profile == "CPU_ONLY" or not gpu["present"]:
         out["local"] = "needs an NVIDIA GPU: none is visible here (" + (gpu.get("reason") or "CPU_ONLY") + ")"
+    elif run:
+        out["local"] = _measured_line(run) + (" — ComfyUI server ready" if providers.get("comfyui")
+                                             else " — start ComfyUI (scripts\\start-local-ai.ps1) to use it")
     elif m.vram_min_gb is not None and gpu["vram_gb"] + 0.01 < m.vram_min_gb:
         out["local"] = f"card states {m.vram_min_gb:g} GB; this GPU has {gpu['vram_gb']:g} GB — not expected to fit"
     elif local and providers.get("comfyui"):
@@ -154,7 +179,8 @@ def verdict(m: VideoModel, profile: str, gpu: dict, providers: dict[str, bool]) 
     else:
         out["local"] = ("may fit (card gives no number): benchmark a short clip first" if m.vram_min_gb is None
                         else f"fits the stated {m.vram_min_gb:g} GB: install (owner approval) and benchmark first")
-    out["usable_now"] = out["remote"].startswith("ready") or out["local"].startswith("ComfyUI server ready")
+    out["usable_now"] = out["remote"].startswith("ready") or out["local"].startswith("ComfyUI server ready") or (
+        bool(run) and bool(providers.get("comfyui")))
     return out
 
 
@@ -164,7 +190,8 @@ def report(settings: Settings) -> dict:
     prof = hardware.profile(settings)
     gpu = gpu_info()
     provs = {p["name"]: bool(p.get("ready")) for p in videogen.status(settings)}
-    models = [asdict(m) | {"verdict": verdict(m, prof["name"], gpu, provs)} for m in MODELS]
+    runs = measured_runs(settings)
+    models = [asdict(m) | {"verdict": verdict(m, prof["name"], gpu, provs, runs)} for m in MODELS]
     return {"profile": prof["name"], "profile_reason": prof["reason"], "gpu": gpu, "providers": provs, "models": models,
             "motions": MOTIONS, "voices": VOICE_ABILITIES,
             "usable_now": [m["id"] for m in models if m["verdict"]["usable_now"]]}

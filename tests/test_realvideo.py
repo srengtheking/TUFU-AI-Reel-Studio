@@ -107,6 +107,16 @@ def test_model_verdicts_follow_the_hardware():
     assert "not expected to fit" in catalog.verdict(by["wan22-ti2v-5b"], "GPU_LOW_VRAM", small, {})["local"]
     ltx = catalog.verdict(by["ltx-video-2b"], "CPU_ONLY", none, {"hfspace": True})
     assert ltx["usable_now"] and ltx["remote"].startswith("ready")
+    # a run measured on this PC outranks the card's 8.19 GB figure
+    wan = by["wan21-t2v-1.3b"]
+    assert "not expected to fit" in catalog.verdict(wan, "GPU_LOW_VRAM", small, {"comfyui": True})["local"]
+    run = {"wan21-1.3b": {"seconds": 600, "clip_seconds": 2, "width": 480, "height": 832, "steps": 30, "vram_peak_mb": 3900,
+                          "motion": "generative_motion"}}
+    v = catalog.verdict(wan, "GPU_LOW_VRAM", small, {"comfyui": True}, run)
+    assert v["local"].startswith("measured on this PC: 2 s 480x832 clip in 10.0 min") and "3.8 GB" in v["local"] and v["usable_now"]
+    v = catalog.verdict(wan, "GPU_LOW_VRAM", small, {}, run)
+    assert "start ComfyUI" in v["local"] and not v["usable_now"]
+    assert catalog.verdict(wan, "CPU_ONLY", none, {"comfyui": True}, run)["local"].startswith("needs an NVIDIA GPU")
 
 
 def test_hardware_profile_aliases():
