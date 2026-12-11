@@ -70,6 +70,11 @@ def test_proofread_khmer_and_english(client, settings):
     assert "ំំ" not in r["corrected"] and r["corrected"].endswith("ាំ។") and r["counts"]["error"] >= 2
     assert any(i["kind"] == "coeng" for i in textcheck.proofread("ក្ ", "km")["issues"])
     assert any(i["kind"] == "broken" for i in textcheck.proofread("ក�ខ", "km")["issues"])
+    # live gemma3:4b slips (2026-12-11): Korean inside a Khmer word is an error, Latin words only a warning (names)
+    mixed = textcheck.proofread("ភ្លៀងរហ강យ៉ាង ព្យុះ menjelang bencana។ José មកដល់។", "km")["issues"]
+    assert [(i["kind"], i["text"], i["severity"]) for i in mixed if i["kind"] in ("script", "latin")] == [
+        ("script", "강", "error"), ("latin", "menjelang bencana", "warn"), ("latin", "José", "warn")]
+    assert not [i for i in textcheck.proofread("ខ្ញុំទៅសាលា ១២ ថ្ងៃ។", "km")["issues"] if i["kind"] in ("script", "latin")]
     e = textcheck.proofread("This is is a test .  the end", "en")
     assert e["corrected"].startswith("This is a test.") and any(i["kind"] == "case" and i["fix"] is None for i in e["issues"])
     client.post("/api/lexicon", json={"lang": "en", "term": "Angkor", "variants": ["Ankor"]})

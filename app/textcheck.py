@@ -48,6 +48,15 @@ def _khmer_rules(text: str) -> list[dict]:
         out.append(_issue(m.start(), m.end(), m.group(0), "orphan", "Vowel sign without a letter before it", None, "error"))
     for m in re.finditer(rf"([{KM_VOWEL}{KM_SIGNS}])\1+", text):
         out.append(_issue(m.start(), m.end(), m.group(0), "double_sign", "The same vowel or sign typed twice", m.group(1), "error"))
+    # AI-written Khmer slips into other scripts (seen live with gemma3:4b on 2026-12-11: Korean "강" inside a Khmer
+    # word, Indonesian and English words in a Khmer sentence). Other scripts are errors; Latin words are flagged as a
+    # warning only, because names and brands may legitimately stay in Latin letters.
+    for m in re.finditer(r"[^\W\d_ក-៿᧠-᧿A-Za-zÀ-ɏ]+", text):
+        out.append(_issue(m.start(), m.end(), m.group(0), "script", "Letters from another writing system inside Khmer text",
+                          "", "error"))
+    for m in re.finditer(r"[A-Za-zÀ-ɏ]{2,}(?:\s+[A-Za-zÀ-ɏ]{2,})*", text):
+        out.append(_issue(m.start(), m.end(), m.group(0), "latin",
+                          "Latin-letter word inside Khmer text (fine for a name; otherwise use the Khmer word)", None, "warn"))
     for m in re.finditer(r"(?<=[ក-៿])\.(?=\s*$|\s+[ក-៿])", text):
         out.append(_issue(m.start(), m.end(), ".", "punct", "Khmer sentences end with ។ (khan), not a full stop", "។", "info"))
     try:
