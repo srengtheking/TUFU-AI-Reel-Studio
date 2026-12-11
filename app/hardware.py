@@ -401,6 +401,14 @@ def nvenc(settings: Settings) -> dict:
 
     r = dict(_cached("nvenc", 10**9, detect))
     r["use"] = bool(r["working"])
+    if r["use"] and want not in ("TRUE", "1", "YES", "ON"):
+        # AUTO: a working NVENC is not always faster. On a laptop RTX 2050 (2026-12-11) a full 1080x1920 reel took
+        # 21.2 s with h264_nvenc and 12.3 s with libx264, so follow this machine's own measured encode benchmark.
+        speed = encode_speeds(settings)
+        if "libx264" in speed and "h264_nvenc" in speed and speed["h264_nvenc"] < speed["libx264"]:
+            r["use"] = False
+            r["reason"] = (f"NVENC works but measured slower here ({speed['h264_nvenc']}x vs libx264 {speed['libx264']}x "
+                           "real time): using libx264. Set NVENC_ENABLED=true to force it.")
     if want in ("TRUE", "1", "YES", "ON") and not r["working"]:
         r["reason"] = (
             r.get("reason") or ""
@@ -521,6 +529,7 @@ def record_benchmark(
         "task": task,
         "seconds": round(seconds, 2),
         "profile": profile(settings)["name"],
+        "host": platform.node(),
     } | info
     with _bench_path(settings).open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -538,6 +547,17 @@ def benchmarks(settings: Settings, limit: int = 200) -> list[dict]:
         except ValueError:
             continue
     return rows
+
+
+def encode_speeds(settings: Settings) -> dict[str, float]:
+    """Latest measured real-time factor per encoder on *this* machine (rows from another PC are ignored)."""
+    out: dict[str, float] = {}
+    host = platform.node()
+    for row in benchmarks(settings, limit=500):
+        task = str(row.get("task", ""))
+        if row.get("host") == host and task.startswith("encode_") and row.get("realtime_x"):
+            out[task.removeprefix("encode_")] = float(row["realtime_x"])  # type: ignore[arg-type]
+    return out
 
 
 def benchmark_encode(settings: Settings, seconds: int = 5) -> list[dict]:

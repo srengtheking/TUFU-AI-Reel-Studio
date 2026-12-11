@@ -53,7 +53,10 @@ MODELS: tuple[VideoModel, ...] = (
     VideoModel(
         "wan21-t2v-1.3b", "Wan 2.1 T2V 1.3B", ("t2v",), "Apache-2.0", "Apache-2.0 (no separate commercial note)",
         "'requires only 8.19 GB VRAM'; 5 s 480p in about 4 min on an RTX 4090", 8.19,
-        "480p (720p 'less stable'); examples 81 frames, 16 fps", "not stated", "https://github.com/Wan-Video/Wan2.1"),
+        "480p (720p 'less stable'); examples 81 frames, 16 fps", "not stated", "https://github.com/Wan-Video/Wan2.1",
+        route="comfyui:wan21-1.3b",
+        notes=("ComfyUI offloads weights and the text encoder to RAM, so it can run below the stated 8.19 GB; "
+               "see VIDEO_GENERATION_BENCHMARK.md for what was measured on this PC.",)),
     VideoModel(
         "wan22-ti2v-5b", "Wan 2.2 TI2V 5B", ("t2v", "i2v"), "Apache-2.0", "Apache-2.0 + content-use terms",
         "'at least 24GB VRAM (e.g. RTX 4090)'; 5 s 720p in under 9 min on one consumer GPU", 24.0,

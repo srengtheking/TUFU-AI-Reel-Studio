@@ -4,6 +4,10 @@ Transcribed from the official ComfyUI examples (downloaded and read 2026-12-06):
 * Wan 2.2 TI2V 5B: https://comfyanonymous.github.io/ComfyUI_examples/wan22/ (text_to_video_wan22_5B.json,
   image_to_video_wan22_5B.json). Files: diffusion_models/wan2.2_ti2v_5B_fp16.safetensors,
   text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors, vae/wan2.2_vae.safetensors. Optimal 1280x704, length 121.
+* Wan 2.1 T2V 1.3B: https://comfyanonymous.github.io/ComfyUI_examples/wan/ (text_to_video_wan.json). Files:
+  diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors, text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors,
+  vae/wan_2.1_vae.safetensors (Comfy-Org/Wan_2.1_ComfyUI_repackaged, Apache-2.0). 480p, 16 fps, text-to-video only.
+  The only template meant for a 4 GB card (RTX 2050 class): ComfyUI offloads the text encoder and weights to RAM.
 * LTX-Video 2B 0.9.5: https://comfyanonymous.github.io/ComfyUI_examples/ltxv/ (ltxv_text_to_video_0.9.5.json,
   ltxv_image_to_video_simple.0.9.5.json). Files: checkpoints/ltx-video-2b-v0.9.5.safetensors,
   text_encoders/t5xxl_fp16.safetensors.
@@ -32,6 +36,10 @@ class Template:
     frame_step: int  # length must be k*step + 1
     source: str
     license_note: str
+    fps: int = FPS
+    modes: tuple[str, ...] = ("text", "image")
+    min_vram_gb: float = 8.0  # ordering hint only: templates above the local card's VRAM are tried last
+    steps: int = 30
 
 
 TEMPLATES = {
@@ -39,25 +47,55 @@ TEMPLATES = {
         "wan22-5b", "Wan 2.2 TI2V 5B (ComfyUI template)", {"9:16": (704, 1280), "16:9": (1280, 704), "1:1": (960, 960)},
         {"diffusion_models": "wan2.2_ti2v_5B_fp16.safetensors", "text_encoders": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
          "vae": "wan2.2_vae.safetensors"}, 4, "https://comfyanonymous.github.io/ComfyUI_examples/wan22/",
-        "Wan 2.2 weights: Apache-2.0 (Wan-AI model card)"),
+        "Wan 2.2 weights: Apache-2.0 (Wan-AI model card)", min_vram_gb=24.0),
     "ltxv-2b": Template(
         "ltxv-2b", "LTX-Video 2B 0.9.5 (ComfyUI template)", {"9:16": (512, 768), "16:9": (768, 512), "1:1": (640, 640)},
         {"checkpoints": "ltx-video-2b-v0.9.5.safetensors", "text_encoders": "t5xxl_fp16.safetensors"}, 8,
         "https://comfyanonymous.github.io/ComfyUI_examples/ltxv/", "LTX-Video open-weights licence (Lightricks model card)"),
+    "wan21-1.3b": Template(
+        "wan21-1.3b", "Wan 2.1 T2V 1.3B (ComfyUI template, 4 GB GPUs)", {"9:16": (480, 832), "16:9": (832, 480), "1:1": (624, 624)},
+        {"diffusion_models": "wan2.1_t2v_1.3B_fp16.safetensors", "text_encoders": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+         "vae": "wan_2.1_vae.safetensors"}, 4, "https://comfyanonymous.github.io/ComfyUI_examples/wan/",
+        "Wan 2.1 weights: Apache-2.0 (Wan-AI model card)", fps=16, modes=("text",), min_vram_gb=4.0),
 }
 
 
+def ordered(vram_gb: float) -> list[Template]:
+    """Templates in try order: those whose VRAM hint exceeds the local card go last (stable otherwise)."""
+    return sorted(TEMPLATES.values(), key=lambda t: vram_gb > 0 and t.min_vram_gb > vram_gb + 0.01)
+
+
 def length_for(t: Template, seconds: float) -> int:
-    n = max(t.frame_step + 1, int(round(seconds * FPS)))
+    n = max(t.frame_step + 1, int(round(seconds * t.fps)))
     return (n - 1 + t.frame_step // 2) // t.frame_step * t.frame_step + 1
 
 
-def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, seconds: float, image: str = "") -> dict:
-    """API-format prompt graph. ``image`` = file name returned by ComfyUI /upload/image (image-to-video)."""
+def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, seconds: float, image: str = "",
+          steps: int = 0) -> dict:
+    """API-format prompt graph. ``image`` = file name returned by ComfyUI /upload/image (image-to-video).
+    ``steps`` 0 = the template's default (official example value)."""
     t = TEMPLATES[tid]
     w, h = t.sizes.get(aspect, t.sizes["9:16"])
     length = length_for(t, seconds)
-    save = {"class_type": "SaveWEBM", "inputs": {"filename_prefix": "tufu", "codec": "vp9", "fps": FPS, "crf": 16, "images": ["8", 0]}}
+    steps = steps or t.steps
+    save = {"class_type": "SaveWEBM", "inputs": {"filename_prefix": "tufu", "codec": "vp9", "fps": t.fps, "crf": 16, "images": ["8", 0]}}
+    if tid == "wan21-1.3b":
+        if image:
+            raise ValueError("Wan 2.1 T2V 1.3B is text-to-video only")
+        return {
+            "37": {"class_type": "UNETLoader", "inputs": {"unet_name": t.files["diffusion_models"], "weight_dtype": "default"}},
+            "38": {"class_type": "CLIPLoader", "inputs": {"clip_name": t.files["text_encoders"], "type": "wan", "device": "default"}},
+            "39": {"class_type": "VAELoader", "inputs": {"vae_name": t.files["vae"]}},
+            "48": {"class_type": "ModelSamplingSD3", "inputs": {"shift": 8.0, "model": ["37", 0]}},
+            "6": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["38", 0]}},
+            "7": {"class_type": "CLIPTextEncode", "inputs": {"text": negative or WAN_NEG, "clip": ["38", 0]}},
+            "40": {"class_type": "EmptyHunyuanLatentVideo", "inputs": {"width": w, "height": h, "length": length, "batch_size": 1}},
+            "3": {"class_type": "KSampler", "inputs": {"seed": seed, "steps": steps, "cfg": 6.0, "sampler_name": "uni_pc",
+                                                       "scheduler": "simple", "denoise": 1.0, "model": ["48", 0],
+                                                       "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["40", 0]}},
+            "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["39", 0]}},
+            "47": save,
+        }
     if tid == "wan22-5b":
         g: dict = {
             "37": {"class_type": "UNETLoader", "inputs": {"unet_name": t.files["diffusion_models"], "weight_dtype": "default"}},
@@ -68,7 +106,7 @@ def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, secon
             "7": {"class_type": "CLIPTextEncode", "inputs": {"text": negative or WAN_NEG, "clip": ["38", 0]}},
             "55": {"class_type": "Wan22ImageToVideoLatent", "inputs": {"width": w, "height": h, "length": length, "batch_size": 1,
                                                                        "vae": ["39", 0]}},
-            "3": {"class_type": "KSampler", "inputs": {"seed": seed, "steps": 30, "cfg": 5.0, "sampler_name": "uni_pc",
+            "3": {"class_type": "KSampler", "inputs": {"seed": seed, "steps": steps, "cfg": 5.0, "sampler_name": "uni_pc",
                                                        "scheduler": "simple", "denoise": 1.0, "model": ["48", 0],
                                                        "positive": ["6", 0], "negative": ["7", 0], "latent_image": ["55", 0]}},
             "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["39", 0]}},
@@ -98,7 +136,7 @@ def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, secon
         g["70"] = {"class_type": "EmptyLTXVLatentVideo", "inputs": {"width": w, "height": h, "length": length, "batch_size": 1}}
         pos, neg, latent = ["6", 0], ["7", 0], ["70", 0]
     g["69"] = {"class_type": "LTXVConditioning", "inputs": {"frame_rate": float(FPS), "positive": pos, "negative": neg}}
-    g["71"] = {"class_type": "LTXVScheduler", "inputs": {"steps": 30, "max_shift": 2.05, "base_shift": 0.95, "stretch": True,
+    g["71"] = {"class_type": "LTXVScheduler", "inputs": {"steps": steps, "max_shift": 2.05, "base_shift": 0.95, "stretch": True,
                                                          "terminal": 0.1, "latent": latent}}
     g["72"] = {"class_type": "SamplerCustom", "inputs": {"add_noise": True, "noise_seed": seed, "cfg": 3.0, "model": ["44", 0],
                                                          "positive": ["69", 0], "negative": ["69", 1], "sampler": ["73", 0],

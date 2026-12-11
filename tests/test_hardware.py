@@ -78,6 +78,35 @@ def test_encoder_uses_nvenc_only_after_a_working_test_encode(hw, settings, monke
     assert args[:2] == ["-c:v", "h264_nvenc"] and "yuv420p" in args
 
 
+def test_auto_skips_nvenc_measured_slower_on_this_machine(hw, monkeypatch):
+    import dataclasses
+    import json
+
+    from app.config import get_settings
+
+    monkeypatch.setenv("NVENC_ENABLED", "auto")
+    get_settings.cache_clear()
+    s = get_settings()
+    monkeypatch.setattr(hw, "_run", lambda cmd, timeout=10: (0, "h264_nvenc hevc_nvenc"))
+    monkeypatch.setattr(hw.shutil, "which", lambda x: "/usr/bin/" + x)
+    monkeypatch.setattr(hw.platform, "node", lambda: "THIS-PC")
+    bench = s.data_dir / "hardware" / "benchmarks.jsonl"
+    bench.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{"task": "encode_libx264", "realtime_x": 8.0, "host": "OTHER-PC"},
+            {"task": "encode_h264_nvenc", "realtime_x": 4.0, "host": "OTHER-PC"}]
+    bench.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert hw.encoder(s) == "h264_nvenc"  # another computer's numbers do not count
+    rows += [{"task": "encode_libx264", "realtime_x": 8.0, "host": "THIS-PC"},
+             {"task": "encode_h264_nvenc", "realtime_x": 5.5, "host": "THIS-PC"}]
+    bench.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    r = hw.nvenc(s)
+    assert r["working"] and not r["use"] and "slower" in r["reason"] and hw.encoder(s) == "libx264"
+    assert hw.encoder(dataclasses.replace(s, nvenc_enabled="TRUE")) == "h264_nvenc"  # forcing still works
+    with bench.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"task": "encode_h264_nvenc", "realtime_x": 12.0, "host": "THIS-PC"}) + "\n")
+    assert hw.encoder(s) == "h264_nvenc"  # latest measurement wins
+
+
 def test_storage_guard_pauses_and_cleanup_is_limited(settings, monkeypatch):
     from app import storage
 

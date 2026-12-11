@@ -8,7 +8,7 @@ import pytest
 
 NODES = ["UNETLoader", "CLIPLoader", "VAELoader", "ModelSamplingSD3", "CLIPTextEncode", "Wan22ImageToVideoLatent", "KSampler",
          "VAEDecode", "SaveWEBM", "LoadImage", "CheckpointLoaderSimple", "KSamplerSelect", "LTXVPreprocess", "LTXVImgToVideo",
-         "EmptyLTXVLatentVideo", "LTXVConditioning", "LTXVScheduler", "SamplerCustom"]
+         "EmptyLTXVLatentVideo", "LTXVConditioning", "LTXVScheduler", "SamplerCustom", "EmptyHunyuanLatentVideo"]
 
 
 def object_info(missing_file: bool = False, extra_required: bool = False) -> dict:
@@ -39,6 +39,34 @@ def test_graphs_follow_official_examples():
                     assert v[0] in graph
 
 
+def test_wan21_low_vram_template_follows_official_example():
+    from app.videogen import comfy_templates as ct
+
+    g = ct.build("wan21-1.3b", prompt="p", negative="", seed=7, aspect="9:16", seconds=3)
+    lat = g["40"]["inputs"]
+    assert g["40"]["class_type"] == "EmptyHunyuanLatentVideo" and (lat["width"], lat["height"]) == (480, 832)
+    assert lat["length"] == 49 and (lat["length"] - 1) % 4 == 0  # 3 s at 16 fps
+    assert g["47"]["inputs"]["fps"] == 16 and g["3"]["inputs"]["steps"] == 30 and g["3"]["inputs"]["cfg"] == 6.0
+    assert g["37"]["inputs"]["unet_name"] == "wan2.1_t2v_1.3B_fp16.safetensors" and g["7"]["inputs"]["text"] == ct.WAN_NEG
+    assert ct.build("wan21-1.3b", prompt="p", negative="n", seed=1, aspect="16:9", seconds=2, steps=12)["3"]["inputs"]["steps"] == 12
+    assert ct.build("wan22-5b", prompt="p", negative="", seed=1, aspect="9:16", seconds=2)["47"]["inputs"]["fps"] == 24
+    for node in g.values():
+        for v in node["inputs"].values():
+            if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str):
+                assert v[0] in g
+    with pytest.raises(ValueError, match="text-to-video only"):
+        ct.build("wan21-1.3b", prompt="p", negative="", seed=1, aspect="9:16", seconds=2, image="a.png")
+
+
+def test_templates_ordered_by_local_vram():
+    from app.videogen import comfy_templates as ct
+
+    assert [t.id for t in ct.ordered(0)] == ["wan22-5b", "ltxv-2b", "wan21-1.3b"]  # no local GPU info: unchanged
+    assert [t.id for t in ct.ordered(4.0)] == ["wan21-1.3b", "wan22-5b", "ltxv-2b"]  # RTX 2050 class
+    assert [t.id for t in ct.ordered(12.0)] == ["ltxv-2b", "wan21-1.3b", "wan22-5b"]
+    assert [t.id for t in ct.ordered(24.0)] == ["wan22-5b", "ltxv-2b", "wan21-1.3b"]
+
+
 def test_server_check_reports_missing_models_and_fills_new_inputs():
     from app.videogen import comfy_templates as ct
 
@@ -61,6 +89,7 @@ def comfy(settings, monkeypatch):
 
     monkeypatch.setenv("COMFYUI_URL", "http://192.168.1.50:8188")
     monkeypatch.setenv("COMFYUI_VIDEO_COST", "free")
+    monkeypatch.setattr(comfyui_video, "_local_vram_gb", lambda: 0.0)
     config.get_settings.cache_clear()
     ctl = {"posted": None, "info": object_info()}
 
@@ -85,7 +114,9 @@ def test_templates_listed_and_free_only_when_declared(comfy):
     from app.videogen.base import VideoRequest
 
     cands = videogen.choose(comfy["settings"], VideoRequest(mode="text", prompt="x"), "comfyui")
-    assert [m.id for _, m in cands] == ["wan22-5b", "ltxv-2b"]
+    assert [m.id for _, m in cands] == ["wan22-5b", "ltxv-2b", "wan21-1.3b"]
+    img = videogen.choose(comfy["settings"], VideoRequest(mode="image", prompt="x", image_path=None), "comfyui")
+    assert "wan21-1.3b" not in [m.id for _, m in img]  # text-to-video only
 
 
 def test_template_submit_checks_server_then_posts(comfy, media_dir):

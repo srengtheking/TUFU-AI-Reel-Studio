@@ -24,8 +24,10 @@ function Test-DockerReady {
 function Wait-Docker([int]$TimeoutSec = 300, [switch]$StartDesktop) {
   if (Test-DockerReady) { return $true }
   if ($StartDesktop) {
-    $exe = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
-    if (Test-Path $exe) { Write-TufuLog "Starting Docker Desktop"; Start-Process -FilePath $exe | Out-Null }
+    # Machine-wide install, or the per-user install (Docker Desktop installed without admin rights)
+    $exe = @((Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"),
+             (Join-Path $env:LOCALAPPDATA "Programs\DockerDesktop\Docker Desktop.exe")) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if ($exe) { Write-TufuLog "Starting Docker Desktop"; Start-Process -FilePath $exe | Out-Null }
   }
   $deadline = (Get-Date).AddSeconds($TimeoutSec)
   while ((Get-Date) -lt $deadline) {

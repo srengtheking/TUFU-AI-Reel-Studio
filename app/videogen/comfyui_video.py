@@ -31,6 +31,17 @@ DIMS = {"9:16": (480, 848), "16:9": (848, 480), "1:1": (640, 640)}
 VIDEO_EXT = (".mp4", ".webm", ".mov", ".gif", ".webp")
 
 
+def _local_vram_gb() -> float:
+    """Largest NVIDIA card visible to this process (0 when none or unknown); only used to order the templates."""
+    try:
+        from .. import hardware
+
+        g = hardware.nvidia()
+        return float(max((x["vram_total_gb"] for x in g.get("gpus") or []), default=0.0))
+    except Exception:  # noqa: BLE001 - ordering hint only
+        return 0.0
+
+
 class ComfyUIVideo(VideoProvider):
     name = "comfyui"
     label = "ComfyUI video workflow (your server)"
@@ -47,10 +58,10 @@ class ComfyUIVideo(VideoProvider):
                 UNKNOWN: "Cost unknown: set COMFYUI_VIDEO_COST=free if it runs on your own hardware."}[self._cost()]
 
     def models(self) -> list[ModelInfo]:
-        out = [ModelInfo(id=t.id, label=t.label, cost_class=self._cost(), modes=["text", "image"], aspects=list(t.sizes),
+        out = [ModelInfo(id=t.id, label=t.label, cost_class=self._cost(), modes=list(t.modes), aspects=list(t.sizes),
                          durations=[2, 3, 4, 5], resolutions=["template"], supports_seed=True, supports_negative=True,
                          price_note=self._price_note() + " Needs on the server: " + ", ".join(f"{k}/{v}" for k, v in t.files.items()))
-               for t in comfy_templates.TEMPLATES.values()]
+               for t in comfy_templates.ordered(_local_vram_gb())]
         if not self.s.comfyui_video_workflow:
             return out
         wf = Path(self.s.comfyui_video_workflow).name
@@ -92,7 +103,7 @@ class ComfyUIVideo(VideoProvider):
         if req.model in comfy_templates.TEMPLATES:
             return self._submit_template(req)
         if not self.s.comfyui_video_workflow:
-            raise ProviderError("Set COMFYUI_VIDEO_WORKFLOW or choose a built-in template (wan22-5b, ltxv-2b)")
+            raise ProviderError("Set COMFYUI_VIDEO_WORKFLOW or choose a built-in template (" + ", ".join(comfy_templates.TEMPLATES) + ")")
         try:
             wf = json.loads(Path(self.s.comfyui_video_workflow).read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
@@ -125,8 +136,26 @@ class ComfyUIVideo(VideoProvider):
         up.raise_for_status()
         return str(up.json()["name"])
 
+    def _release_other_gpu_users(self) -> None:
+        """Best effort: unload the local image service first, so a 4 GB card has room for the video model."""
+        if not self.s.imagegen_url:
+            return
+        try:
+            httpx.post(self.s.imagegen_url + "/unload", timeout=10)
+        except httpx.HTTPError:
+            pass
+
+    def release(self) -> None:
+        """Best effort: ask ComfyUI to unload its models (frees VRAM/RAM for TTS, images and the next model)."""
+        try:
+            with self._client(15) as c:
+                c.post("/free", json={"unload_models": True, "free_memory": True})
+        except httpx.HTTPError:
+            pass
+
     def _submit_template(self, req: VideoRequest) -> str:
         seed = req.seed if req.seed is not None else random.randint(0, 2**31 - 1)
+        self._release_other_gpu_users()
         try:
             with self._client(60) as c:
                 info = c.get("/object_info").json()
@@ -135,8 +164,11 @@ class ComfyUIVideo(VideoProvider):
                     if not req.image_path:
                         raise ProviderError("Image-to-video needs an image")
                     image = self._upload(c, Path(req.image_path))
+                if req.mode not in comfy_templates.TEMPLATES[req.model].modes:
+                    raise ProviderError(f"{comfy_templates.TEMPLATES[req.model].label} cannot do {req.mode}-to-video")
                 graph = comfy_templates.build(req.model, prompt=req.full_prompt(), negative=req.negative_prompt, seed=seed,
-                                              aspect=req.aspect, seconds=req.duration, image=image)
+                                              aspect=req.aspect, seconds=req.duration, image=image,
+                                              steps=self.s.comfyui_video_steps)
                 probs = comfy_templates.check_against_server(graph, info)
                 if probs:
                     raise ProviderError("ComfyUI server is not ready for this template: " + "; ".join(probs[:4]))
@@ -181,6 +213,8 @@ class ComfyUIVideo(VideoProvider):
                         check()
                     if time.monotonic() > t_end:
                         raise ProviderError("ComfyUI download too slow")
+        if self.s.comfyui_video_free_after:
+            self.release()
 
     def cancel(self, task_id: str) -> bool:
         try:
