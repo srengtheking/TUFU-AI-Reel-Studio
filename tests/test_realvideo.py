@@ -117,6 +117,11 @@ def test_model_verdicts_follow_the_hardware():
     v = catalog.verdict(wan, "GPU_LOW_VRAM", small, {}, run)
     assert "start ComfyUI" in v["local"] and not v["usable_now"]
     assert catalog.verdict(wan, "CPU_ONLY", none, {"comfyui": True}, run)["local"].startswith("needs an NVIDIA GPU")
+    # the live server lacks this template's files: reachable is not "ready"
+    files = {"comfyui": True, "comfyui:ltxv-2b": False, "comfyui:wan21-1.3b": True}
+    ltx_local = catalog.verdict(by["ltx-video-2b"], "GPU_LOW_VRAM", small, files)
+    assert "model files are not installed" in ltx_local["local"] and not ltx_local["usable_now"]
+    assert catalog.verdict(wan, "GPU_LOW_VRAM", small, files, run)["usable_now"]
 
 
 def test_hardware_profile_aliases():

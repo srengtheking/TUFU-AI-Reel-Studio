@@ -163,6 +163,9 @@ def verdict(m: VideoModel, profile: str, gpu: dict, providers: dict[str, bool], 
     remote = [r for r in m.route.split(" / ") if r.startswith("hfspace:")]
     local = [r for r in m.route.split(" / ") if r.startswith("comfyui:")]
     out: dict = {"local": "", "remote": ""}
+    # "comfyui:<template>" keys (set by report() from the live server) say whether that template's files are installed;
+    # without them, a configured ComfyUI provider counts as ready (older callers)
+    ready_local = any(providers.get(r, providers.get("comfyui", False)) for r in local)
     run = next(((measured or {}).get(r.split(":", 1)[1]) for r in local if (measured or {}).get(r.split(":", 1)[1])), None)
     if remote:
         out["remote"] = ("ready: free Hugging Face Space (ZeroGPU quota applies)" if providers.get("hfspace")
@@ -170,17 +173,20 @@ def verdict(m: VideoModel, profile: str, gpu: dict, providers: dict[str, bool], 
     if profile == "CPU_ONLY" or not gpu["present"]:
         out["local"] = "needs an NVIDIA GPU: none is visible here (" + (gpu.get("reason") or "CPU_ONLY") + ")"
     elif run:
-        out["local"] = _measured_line(run) + (" — ComfyUI server ready" if providers.get("comfyui")
+        out["local"] = _measured_line(run) + (" — ComfyUI server ready" if ready_local
                                              else " — start ComfyUI (scripts\\start-local-ai.ps1) to use it")
     elif m.vram_min_gb is not None and gpu["vram_gb"] + 0.01 < m.vram_min_gb:
         out["local"] = f"card states {m.vram_min_gb:g} GB; this GPU has {gpu['vram_gb']:g} GB — not expected to fit"
-    elif local and providers.get("comfyui"):
+    elif local and ready_local:
         out["local"] = "ComfyUI server ready: run a benchmark clip first"
+    elif local and providers.get("comfyui"):
+        out["local"] = ("ComfyUI is reachable, but this template's model files are not installed there "
+                        "(owner approval of the download first)")
     else:
         out["local"] = ("may fit (card gives no number): benchmark a short clip first" if m.vram_min_gb is None
                         else f"fits the stated {m.vram_min_gb:g} GB: install (owner approval) and benchmark first")
     out["usable_now"] = out["remote"].startswith("ready") or out["local"].startswith("ComfyUI server ready") or (
-        bool(run) and bool(providers.get("comfyui")))
+        bool(run) and ready_local)
     return out
 
 
@@ -190,6 +196,13 @@ def report(settings: Settings) -> dict:
     prof = hardware.profile(settings)
     gpu = gpu_info()
     provs = {p["name"]: bool(p.get("ready")) for p in videogen.status(settings)}
+    if provs.get("comfyui"):
+        from ..videogen.comfyui_video import ComfyUIVideo
+
+        probs = ComfyUIVideo(settings).template_problems()
+        provs["comfyui"] = probs is not None  # reachable, not just configured
+        for tid, pr in (probs or {}).items():
+            provs[f"comfyui:{tid}"] = not pr
     runs = measured_runs(settings)
     models = [asdict(m) | {"verdict": verdict(m, prof["name"], gpu, provs, runs)} for m in MODELS]
     return {"profile": prof["name"], "profile_reason": prof["reason"], "gpu": gpu, "providers": provs, "models": models,

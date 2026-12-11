@@ -99,6 +99,19 @@ class ComfyUIVideo(VideoProvider):
             ready.append(f"{t.label}: " + ("ready" if not probs else "; ".join(probs[:2])))
         return {"ok": True, "message": "ComfyUI reachable. " + " | ".join(ready)}
 
+    def template_problems(self) -> dict[str, list[str]] | None:
+        """Per built-in template: what the live server lacks ([] = ready). None when the server cannot be reached."""
+        if not self.s.comfyui_url:
+            return None
+        try:
+            with self._client(5) as c:
+                info = c.get("/object_info", timeout=30).json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        return {t.id: comfy_templates.check_against_server(
+                    comfy_templates.build(t.id, prompt="x", negative="", seed=1, aspect="9:16", seconds=2), info)
+                for t in comfy_templates.TEMPLATES.values()}
+
     def submit(self, req: VideoRequest) -> str:
         if req.model in comfy_templates.TEMPLATES:
             return self._submit_template(req)
