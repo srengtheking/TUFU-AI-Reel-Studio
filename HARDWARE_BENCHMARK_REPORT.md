@@ -1,9 +1,34 @@
 # Hardware benchmark report
 
-All numbers were measured on 2026-12-07 on the **current PC**. Nothing here was measured on NVIDIA hardware: the
-new PC is not available yet, so every NVIDIA row is "not tested".
+Two machines. The **new PC** (2026-12-11, this section) is the one the studio runs on now; the previous PC's
+numbers are kept below for comparison. Every value was measured; nothing is copied from a model card.
 
-## Current PC
+## New PC (measured 2026-12-11)
+
+| Item | Value (measured) |
+|---|---|
+| Computer | MSI Thin 15 B12UCX, Windows 11 Pro 10.0.26200 |
+| CPU | Intel Core i5-12450H, 8 cores / 12 threads |
+| Memory | 15.7 GB (about 4–6 GB free with VS Code, Chrome and Defender running) |
+| GPU | NVIDIA GeForce RTX 2050, 4 GB (4095 MiB), compute capability 8.6, driver 610.78 (CUDA 13.3); plus Intel UHD |
+| Hardware profile | `NVIDIA_LOW_VRAM` (automatic, `app/hardware.py`) |
+| Disk | D: 101.7 GB free of 220 GB, C: 186 GB free |
+| Docker | Docker Desktop 29.10 installed, **cannot start**: virtualization is off in the firmware (`VirtualizationFirmwareEnabled = False`, WSL2 refuses to start). All tests below ran natively on Windows. |
+
+| Task | How measured | Result |
+|---|---|---|
+| CUDA matrix multiply (4096², 20 runs) | PyTorch 2.14.1+cu130 (ComfyUI's bundled Python) | **fp16 9.88 TFLOPS**, bf16 13.74, fp32 3.66; 2.9 GB VRAM free with Windows' display reserve |
+| H.264 encode, 10 s 1080x1920 test pattern | `hardware.benchmark_encode` (5 runs) | libx264 veryfast **7.4–8.0× real time**; h264_nvenc p5 4.1–5.5× |
+| Full reel render (24 s, 6 scenes, transitions, captions, 1080x1920) | `scripts/bench_render.py --repeat 2` | **libx264 12.3 s** (clips 9.7 s, final 6.9 s); NVENC 21.1–21.3 s (final 12.0–14.5 s) |
+| Text AI gemma3:4b (Ollama 0.40.21, Windows) | `hardware.benchmark_ollama` | **16.7 tokens/s**, model load 62.5 s; 14 of 35 layers on the GPU (54 % CPU / 46 % GPU). The first load crashed once in CUDA init ("shared object initialization failed"); Ollama's reload and the app's single retry recovered |
+| Khmer story outline (3 scenes, JSON) | gemma3:4b through `ollama.chat_json` | 59.8 s. Rough draft quality: foreign words slipped in (Korean syllable, Indonesian and English words) and some invented Khmer words; the screenplay gate rejects such lines, and the Language check now flags them |
+| AI image 512x896, 4 steps (LCM Dreamshaper v7) | native `services/imagegen` on CUDA fp16, offload none | **2.5–2.8 s per image** (model load 9.0 s); VRAM full (3946 MiB). Previous PC, CPU: ~72 s |
+| AI video, Wan 2.1 T2V 1.3B | `scripts/bench_local_video.py` via ComfyUI 0.44.0 | see VIDEO_GENERATION_BENCHMARK.md |
+
+Decision taken from these numbers: `NVENC_ENABLED=AUTO` now uses NVENC only when this machine's own encode
+benchmark shows it faster; here it is slower, so renders use libx264.
+
+## Previous PC (measured 2026-12-07)
 
 | Item | Value (measured) |
 |---|---|
@@ -39,15 +64,8 @@ Notes:
   would need ~11 minutes of image generation alone, plus character sheets.
 - No AI video model (Wan 2.2, LTX-Video, etc.) runs on this PC; none was tried, and none is claimed.
 
-## New NVIDIA PC (Phase B) — not tested
+## New NVIDIA PC (Phase B) — superseded
 
-Run on the new PC after the migration: `scripts\check-gpu.ps1` (real CUDA + NVENC tests inside Docker), then
-`scripts\benchmark-hardware.ps1` and fill in this table with measured values only.
+Measured on 2026-12-11 natively (Docker cannot start yet): see "New PC" at the top.
 
-| Task | RTX result |
-|---|---|
-| NVENC encode | not tested |
-| CUDA fp16 matmul | not tested |
-| AI image 512x896 | not tested |
-| Ollama tokens/s (GPU) | not tested |
-| Whisper (GPU) | not tested |
+Not measured yet on the new PC: Whisper transcription on the GPU, VoxCPM2 voice cloning on the GPU.

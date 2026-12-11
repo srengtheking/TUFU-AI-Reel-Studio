@@ -1,0 +1,69 @@
+# Local GPU setup on Windows (no Docker needed)
+
+Written 2026-12-11 on the new PC (Core i5-12450H, 16 GB RAM, **GeForce RTX 2050 4 GB**, driver 610.78). Every
+step below was run on that PC; measured results are in [HARDWARE_BENCHMARK_REPORT.md](HARDWARE_BENCHMARK_REPORT.md)
+and [VIDEO_GENERATION_BENCHMARK.md](VIDEO_GENERATION_BENCHMARK.md).
+
+Why native: Docker Desktop needs WSL2, and WSL2 cannot start on this PC until **virtualization is switched on in
+the BIOS/UEFI** (see "Docker" below). The GPU services do not need Docker: they run as normal Windows programs that
+listen on `127.0.0.1` only.
+
+| Service | What it does | Where | Port |
+|---|---|---|---|
+| ComfyUI (portable, NVIDIA build) | local AI video: Wan 2.1 T2V 1.3B template | `..\tufu-local-ai\ComfyUI_windows_portable` | 127.0.0.1:8188 |
+| Image service (`services\imagegen`) | AI pictures: posters, character sheets, storyboard frames (LCM Dreamshaper v7) | `..\tufu-local-ai\imagegen-venv` | 127.0.0.1:8110 |
+| Ollama for Windows | story/screenplay writing (gemma3:4b, Khmer + English) | per-user install, tray app | 127.0.0.1:11434 |
+
+## One-time setup (owner-approved downloads, 2026-12-11)
+
+1. **FFmpeg** (per user, not system-wide): `winget install --id Gyan.FFmpeg --scope user`
+2. **Python 3.12** for the studio (the copied `.venv` pointed at the old PC's Python; onnxruntime has no Python 3.15
+   wheel): `uv python install 3.12`, `uv venv .venv312 --python 3.12 --seed`,
+   `uv pip install --python .venv312\Scripts\python.exe -r requirements-dev.txt`.
+   (The old `.venv` is kept as `.venv-oldpc`; once VS Code no longer locks it, `.venv312` can be renamed to `.venv`.)
+3. **ComfyUI portable (NVIDIA)**: extract `ComfyUI_windows_portable_nvidia.7z` (already downloaded by the owner,
+   ComfyUI 0.44.0, bundled Python 3.13 + PyTorch 2.14.1 CUDA 13.0) into `..\tufu-local-ai\`:
+   `tar -xf ComfyUI_windows_portable_nvidia.7z -C D:\Sreng-personal\tools\tufu-local-ai` (Windows' own tar reads 7z).
+4. **Wan 2.1 T2V 1.3B** (Apache-2.0, 9.8 GB) from `Comfy-Org/Wan_2.1_ComfyUI_repackaged` into ComfyUI's `models`:
+   `diffusion_models\wan2.1_t2v_1.3B_fp16.safetensors` (2.84 GB), `text_encoders\umt5_xxl_fp8_e4m3fn_scaled.safetensors`
+   (6.74 GB), `vae\wan_2.1_vae.safetensors` (0.25 GB). Sizes were checked against Hugging Face after download.
+5. **Image service venv** (same pins as `services\imagegen\Dockerfile`, CUDA 12.8 wheels):
+   `uv venv ..\tufu-local-ai\imagegen-venv --python 3.12`, then torch/torchaudio 2.9.1 from
+   `https://download.pytorch.org/whl/cu128` and `diffusers==0.43.* transformers==5.26.* accelerate==1.16.* fastapi uvicorn psutil pillow`.
+   The model itself was migrated with the data (`data\models\LCM_Dreamshaper_v7`).
+6. **Ollama**: `winget install --id Ollama.Ollama --scope user`, then `ollama pull gemma3:4b` (3.3 GB, Gemma terms).
+
+## Daily use
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1          # ComfyUI + image service
+powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1 -Stop
+```
+
+Point the studio at them (environment or `.env`):
+
+```
+COMFYUI_URL=http://127.0.0.1:8188
+COMFYUI_VIDEO_COST=free
+IMAGEGEN_URL=http://127.0.0.1:8110
+OLLAMA_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=gemma3:4b
+```
+
+Inside Docker containers (once Docker works) use `http://host.docker.internal:<port>` instead of `127.0.0.1`.
+
+Only one large model fits in 4 GB of VRAM. The studio's ComfyUI provider unloads the image service before a clip
+and asks ComfyUI to free its models after each clip (`COMFYUI_VIDEO_FREE_AFTER=true`).
+
+## Docker (owner action needed)
+
+`wsl --status` on this PC: *"WSL2 is unable to start since virtualization is not enabled on this machine."*
+To use the Docker stack (studio, worker, Telegram bot on port 8090):
+
+1. This PC is an MSI Thin 15 B12UCX; Windows reports `VirtualizationFirmwareEnabled = False`. Reboot, press
+   **Delete** repeatedly at power-on to open the MSI BIOS, and enable **Intel Virtualization Tech (VT-x)**
+   (usually under Advanced → CPU Configuration). Save and exit.
+2. In an administrator PowerShell: `wsl.exe --install --no-distribution` (enables "Virtual Machine Platform"), reboot.
+3. Start Docker Desktop, then `scripts\check-gpu.ps1` and `scripts\start-studio.ps1`.
+
+Until then, the studio runs natively (see PROGRESS.md for the exact command used in the tests).
