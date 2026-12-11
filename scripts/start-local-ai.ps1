@@ -23,10 +23,10 @@ New-Item -ItemType Directory -Force -Path $pidDir | Out-Null
 
 function Stop-LocalService([string]$name) {
   $pf = Join-Path $pidDir "$name.pid"
-  if (-not (Test-Path $pf)) { Write-TufuLog "$name: not started by this script" "local-ai"; return }
+  if (-not (Test-Path $pf)) { Write-TufuLog "${name}: not started by this script" "local-ai"; return }
   $id = [int](Get-Content $pf)
   $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-  if ($p) { Stop-Process -Id $id -Force; Write-TufuLog "$name: stopped (pid $id)" "local-ai" }
+  if ($p) { Stop-Process -Id $id -Force; Write-TufuLog "${name}: stopped (pid $id)" "local-ai" }
   Remove-Item $pf -Force
 }
 
@@ -35,19 +35,19 @@ function Test-Url([string]$url) {
 }
 
 function Start-LocalService([string]$name, [string]$exe, [string[]]$argList, [string]$workDir, [string]$health, [hashtable]$envVars) {
-  if (Test-Url $health) { Write-TufuLog "$name: already running ($health)" "local-ai"; return $true }
-  if (-not (Test-Path $exe)) { Write-TufuLog "$name: missing $exe (see LOCAL_GPU_SETUP.md)" "local-ai"; return $false }
+  if (Test-Url $health) { Write-TufuLog "${name}: already running ($health)" "local-ai"; return $true }
+  if (-not (Test-Path $exe)) { Write-TufuLog "${name}: missing $exe (see LOCAL_GPU_SETUP.md)" "local-ai"; return $false }
   foreach ($k in $envVars.Keys) { Set-Item -Path "Env:$k" -Value $envVars[$k] }
   $p = Start-Process -FilePath $exe -ArgumentList $argList -WorkingDirectory $workDir -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput (Join-Path $logs "$name.out.log") -RedirectStandardError (Join-Path $logs "$name.err.log")
   Set-Content -Path (Join-Path $pidDir "$name.pid") -Value $p.Id
-  $deadline = (Get-Date).AddSeconds(180)
+  $deadline = (Get-Date).AddSeconds(600)
   while ((Get-Date) -lt $deadline) {
-    if ($p.HasExited) { Write-TufuLog "$name: exited with code $($p.ExitCode); see data\logs\$name.err.log" "local-ai"; return $false }
-    if (Test-Url $health) { Write-TufuLog "$name: ready on $health (pid $($p.Id))" "local-ai"; return $true }
+    if ($p.HasExited) { Write-TufuLog "${name}: exited with code $($p.ExitCode); see data\logs\$name.err.log" "local-ai"; return $false }
+    if (Test-Url $health) { Write-TufuLog "${name}: ready on $health (pid $($p.Id))" "local-ai"; return $true }
     Start-Sleep -Seconds 2
   }
-  Write-TufuLog "$name: not healthy after 180 s; see data\logs\$name.err.log" "local-ai"
+  Write-TufuLog "${name}: not healthy after 600 s; see data\logs\$name.err.log" "local-ai"
   return $false
 }
 
