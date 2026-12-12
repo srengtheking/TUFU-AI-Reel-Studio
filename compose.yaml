@@ -16,6 +16,8 @@ x-studio: &studio
     # optional VoxCPM2 service (docker compose --profile voxcpm up -d); unreachable -> Edge TTS fallback
     VOXCPM_URL: ${VOXCPM_URL-http://voxcpm:8100}
     IMAGEGEN_URL: ${IMAGEGEN_URL-http://imagegen:8110}
+    # local AI video: ComfyUI on this PC (scripts\start-local-ai.ps1 -Services comfyui); auto = host.docker.internal:8188
+    COMFYUI_URL: ${COMFYUI_URL:-auto}
     # optional AI Voice Cleaner (docker compose --profile voiceclean up -d); unreachable -> FFmpeg-only cleaning
     VOICECLEAN_URL: ${VOICECLEAN_URL-http://voiceclean:8120}
   volumes:

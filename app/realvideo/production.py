@@ -345,12 +345,15 @@ def _image_to_video_possible(settings: Settings, st: dict) -> bool:
 
 
 def _hardware_line(settings: Settings) -> str:
-    from .catalog import gpu_info
+    from .catalog import _comfy_stats, gpu_info
 
-    g = gpu_info()
+    g = gpu_info(_comfy_stats(settings) if settings.comfyui_url else None, settings)
     if not g["present"]:
+        if g.get("host_gpu"):
+            return (f"this container cannot see your {g['host_gpu']}; local video needs ComfyUI running on Windows "
+                    "(scripts\\start-local-ai.ps1 -Services comfyui)")
         return f"no NVIDIA GPU visible ({g.get('reason') or 'CPU only'}), so no local video model can run on this PC"
-    return f"{g['name']} with {g['vram_gb']:g} GB VRAM"
+    return f"{g['name']} with {g['vram_gb']:g} GB VRAM" + (" (ComfyUI on Windows)" if g.get("where") == "comfyui" else "")
 
 
 def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pct: float = 50.0) -> dict:  # type: ignore[no-untyped-def]

@@ -377,3 +377,58 @@ def test_subject_check_can_be_turned_off(client, run_jobs, fake_video, monkeypat
     run_jobs()
     a = client.get(f"/api/realvideo/productions/{pr['id']}").json()["shots"][0]["attempts"]
     assert len(a) == 1 and "subject" not in a[0]
+
+
+def test_local_video_uses_comfyuis_gpu_when_the_container_has_none(settings, monkeypatch):
+    """2026-12-12: Docker (CPU_ONLY, no GPU inside) said 'no video model can run locally' although native ComfyUI on the
+    same PC has the RTX 2050 and a measured Wan 2.1 run; the GPU that counts is the one ComfyUI runs on."""
+    import json
+    import time
+
+    from app import hardware
+    from app.realvideo import catalog
+
+    monkeypatch.setattr(hardware, "nvidia", lambda ttl=5: {"present": False, "gpus": [], "reason": "nvidia-smi not found"})
+    stats = {"devices": [{"name": "cuda:0 NVIDIA GeForce RTX 2050 : cudaMallocAsync", "type": "cuda",
+                          "vram_total": 4 * 1024**3, "vram_free": 3.5 * 1024**3}]}
+    g = catalog.gpu_info(stats, settings)
+    assert g == {"present": True, "vram_gb": 4.0, "name": "NVIDIA GeForce RTX 2050", "where": "comfyui", "reason": "", "free_gb": 3.5}
+    wan = next(m for m in catalog.MODELS if m.id == "wan21-t2v-1.3b")
+    run = {"wan21-1.3b": {"seconds": 499, "clip_seconds": 2, "width": 480, "height": 832, "steps": 30, "motion": "generative_motion"}}
+    v = catalog.verdict(wan, "CPU_ONLY", g, {"comfyui": True, "comfyui:wan21-1.3b": True}, run)
+    assert v["local"].startswith("measured on this PC") and v["usable_local"] and v["usable_now"] and not v["usable_remote"]
+    # ComfyUI not running: name the Windows GPU the container cannot see (from the host snapshot)
+    snap = settings.data_dir / "hardware" / "host.json"
+    snap.parent.mkdir(parents=True, exist_ok=True)
+    snap.write_text(json.dumps({"taken_at": time.time(), "computer": "WIN-PC",
+                                "nvidia": [{"name": "NVIDIA GeForce RTX 2050", "vram_total_mb": 4096}]}), encoding="utf-8")
+    g2 = catalog.gpu_info(None, settings)
+    assert not g2["present"] and g2["host_gpu"] == "NVIDIA GeForce RTX 2050 4 GB"
+    v2 = catalog.verdict(wan, "CPU_ONLY", g2, {}, run)
+    assert "cannot see your NVIDIA GeForce RTX 2050 4 GB" in v2["local"] and not v2["usable_local"]
+    # a benchmark the Windows PC recorded counts inside the container (whose own host name differs)
+    hardware.record_benchmark(settings, "video_wan21-1.3b", 499.0, clip_seconds=2, width=480, height=832, steps=30)
+    rows = hardware.benchmarks(settings)
+    rows[-1]["host"] = "WIN-PC"
+    (settings.data_dir / "hardware" / "benchmarks.jsonl").write_text(json.dumps(rows[-1]) + "\n", encoding="utf-8")
+    assert "wan21-1.3b" in catalog.measured_runs(settings)
+
+
+def test_comfyui_url_auto(monkeypatch):
+    import os
+
+    from app import config
+
+    assert config._auto_url("", 8188) == "" and config._auto_url("http://x:1/", 8188) == "http://x:1"
+    assert config._auto_url("auto", 8188) == ("http://host.docker.internal:8188" if os.path.exists("/.dockerenv") else "http://127.0.0.1:8188")
+    monkeypatch.setenv("COMFYUI_URL", "auto")
+    monkeypatch.delenv("COMFYUI_VIDEO_COST", raising=False)
+    config.get_settings.cache_clear()
+    try:
+        s = config.get_settings()
+        assert s.comfyui_url.endswith(":8188") and s.comfyui_video_cost == "free"  # ComfyUI on this PC costs nothing
+        monkeypatch.setenv("COMFYUI_VIDEO_COST", "paid")
+        config.get_settings.cache_clear()
+        assert config.get_settings().comfyui_video_cost == "paid"  # an explicit setting wins
+    finally:
+        config.get_settings.cache_clear()

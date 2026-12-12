@@ -44,7 +44,8 @@ def status() -> dict:
             "allow_static_image_fallback": s.allow_static_image_fallback,
             "allow_slideshow_fallback": s.allow_slideshow_fallback, "repair_attempts": s.video_repair_attempts,
             "free_only": s.free_only, "profile": rep["profile"], "profile_reason": rep["profile_reason"], "gpu": rep["gpu"],
-            "providers": rep["providers"], "usable_now": rep["usable_now"],
+            "providers": rep["providers"], "usable_now": rep["usable_now"], "usable_local": rep["usable_local"],
+            "usable_remote": rep["usable_remote"],
             "lip_sync": "not available: no lip-sync model is installed (MuseTalk is the 4 GB candidate; owner approval needed)"}
 
 

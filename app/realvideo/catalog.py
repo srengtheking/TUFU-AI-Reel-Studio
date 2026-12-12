@@ -128,13 +128,26 @@ VOICE_ABILITIES = {
 }
 
 
-def gpu_info() -> dict:
+def gpu_info(comfy_stats: dict | None = None, settings: Settings | None = None) -> dict:
+    """The GPU that would run a local video model. Local video runs inside ComfyUI, so a reachable ComfyUI server's own
+    CUDA device counts (on this PC: native Windows ComfyUI while the Docker container itself sees no GPU)."""
     from .. import hardware
 
+    for d in (comfy_stats or {}).get("devices") or []:
+        if str(d.get("type", "")).lower() == "cuda" and d.get("vram_total"):
+            name = str(d.get("name", "")).split(" : ")[0].removeprefix("cuda:0 ").strip()
+            return {"present": True, "vram_gb": round(float(d["vram_total"]) / 1024**3, 1), "name": name, "where": "comfyui",
+                    "reason": "", "free_gb": round(float(d.get("vram_free") or 0) / 1024**3, 1)}
     g = hardware.nvidia()
     vram = max((x["vram_total_gb"] for x in g.get("gpus") or []), default=0.0)
-    return {"present": bool(g.get("present")), "vram_gb": float(vram), "name": (g.get("gpus") or [{}])[0].get("name", ""),
-            "reason": g.get("reason", "")}
+    out = {"present": bool(g.get("present")), "vram_gb": float(vram), "name": (g.get("gpus") or [{}])[0].get("name", ""),
+           "reason": g.get("reason", ""), "where": "here" if g.get("present") else ""}
+    if not out["present"] and settings is not None:  # name the Windows GPU the container cannot see
+        host = hardware.host_snapshot(settings)
+        nv = (host.get("nvidia") or [{}])[0] if host.get("available") else {}
+        if nv.get("name"):
+            out["host_gpu"] = f"{nv['name']} {round(int(nv.get('vram_total_mb') or 0) / 1024)} GB"
+    return out
 
 
 def measured_runs(settings: Settings) -> dict[str, dict]:
@@ -143,10 +156,13 @@ def measured_runs(settings: Settings) -> dict[str, dict]:
 
     from .. import hardware
 
+    # this machine: the process's own name, or (inside Docker) the Windows PC whose ComfyUI ran the benchmark
+    host = hardware.host_snapshot(settings)
+    names = {platform.node()} | ({host["computer"]} if host.get("available") and host.get("computer") else set())
     out: dict[str, dict] = {}
     for row in hardware.benchmarks(settings, limit=500):
         task = str(row.get("task", ""))
-        if task.startswith("video_") and row.get("host") == platform.node():
+        if task.startswith("video_") and row.get("host") in names:
             out[task.removeprefix("video_")] = row
     return out
 
@@ -170,8 +186,10 @@ def verdict(m: VideoModel, profile: str, gpu: dict, providers: dict[str, bool], 
     if remote:
         out["remote"] = ("ready: free Hugging Face Space (ZeroGPU quota applies)" if providers.get("hfspace")
                          else "available after turning on Hugging Face Spaces (AI Providers page)")
-    if profile == "CPU_ONLY" or not gpu["present"]:
-        out["local"] = "needs an NVIDIA GPU: none is visible here (" + (gpu.get("reason") or "CPU_ONLY") + ")"
+    if not gpu["present"]:  # gpu = the device that runs the model (ComfyUI's own GPU when it is reachable)
+        out["local"] = ("needs an NVIDIA GPU: " + (f"this container cannot see your {gpu['host_gpu']}; start ComfyUI on Windows "
+                        "(scripts\\start-local-ai.ps1 -Services comfyui)" if gpu.get("host_gpu")
+                        else "none is visible here (" + (gpu.get("reason") or profile) + ")"))
     elif run:
         out["local"] = _measured_line(run) + (" — ComfyUI server ready" if ready_local
                                              else " — start ComfyUI (scripts\\start-local-ai.ps1) to use it")
@@ -187,6 +205,8 @@ def verdict(m: VideoModel, profile: str, gpu: dict, providers: dict[str, bool], 
                         else f"fits the stated {m.vram_min_gb:g} GB: install (owner approval) and benchmark first")
     out["usable_now"] = out["remote"].startswith("ready") or out["local"].startswith("ComfyUI server ready") or (
         bool(run) and ready_local)
+    out["usable_local"] = bool(gpu["present"] and ready_local and (run or out["local"].startswith("ComfyUI server ready")))
+    out["usable_remote"] = out["remote"].startswith("ready")
     return out
 
 
@@ -194,8 +214,8 @@ def report(settings: Settings) -> dict:
     from .. import hardware, videogen
 
     prof = hardware.profile(settings)
-    gpu = gpu_info()
     provs = {p["name"]: bool(p.get("ready")) for p in videogen.status(settings)}
+    stats: dict | None = None
     if provs.get("comfyui"):
         from ..videogen.comfyui_video import ComfyUIVideo
 
@@ -203,8 +223,22 @@ def report(settings: Settings) -> dict:
         provs["comfyui"] = probs is not None  # reachable, not just configured
         for tid, pr in (probs or {}).items():
             provs[f"comfyui:{tid}"] = not pr
+        if probs is not None:
+            stats = _comfy_stats(settings)
+    gpu = gpu_info(stats, settings)
     runs = measured_runs(settings)
     models = [asdict(m) | {"verdict": verdict(m, prof["name"], gpu, provs, runs)} for m in MODELS]
     return {"profile": prof["name"], "profile_reason": prof["reason"], "gpu": gpu, "providers": provs, "models": models,
             "motions": MOTIONS, "voices": VOICE_ABILITIES,
-            "usable_now": [m["id"] for m in models if m["verdict"]["usable_now"]]}
+            "usable_now": [m["id"] for m in models if m["verdict"]["usable_now"]],
+            "usable_local": [m["id"] for m in models if m["verdict"].get("usable_local")],
+            "usable_remote": [m["id"] for m in models if m["verdict"].get("usable_remote")]}
+
+
+def _comfy_stats(settings: Settings) -> dict | None:
+    import httpx
+
+    try:
+        return httpx.get(settings.comfyui_url + "/system_stats", timeout=4).json()
+    except (httpx.HTTPError, ValueError):
+        return None

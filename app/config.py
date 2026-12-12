@@ -277,6 +277,15 @@ class Settings:
             d.mkdir(parents=True, exist_ok=True)
 
 
+def _auto_url(value: str, port: int) -> str:
+    """``auto`` = the service on this PC: Windows' localhost seen from a Docker Desktop container is host.docker.internal
+    (the service itself stays bound to 127.0.0.1); natively it is 127.0.0.1. Anything else is used as given."""
+    v = value.strip().rstrip("/")
+    if v.lower() != "auto":
+        return v
+    return f"http://{'host.docker.internal' if Path('/.dockerenv').exists() else '127.0.0.1'}:{port}"
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     s = Settings(
@@ -320,7 +329,7 @@ def get_settings() -> Settings:
         whisper_device=os.getenv("WHISPER_DEVICE", "cpu"),
         whisper_compute_type=os.getenv("WHISPER_COMPUTE_TYPE", "int8"),
         whisper_allow_download=_bool("WHISPER_ALLOW_DOWNLOAD", False),
-        comfyui_url=os.getenv("COMFYUI_URL", "").rstrip("/"),
+        comfyui_url=_auto_url(os.getenv("COMFYUI_URL", ""), 8188),
         comfyui_checkpoint=os.getenv("COMFYUI_CHECKPOINT", ""),
         comfyui_workflow=os.getenv("COMFYUI_WORKFLOW", ""),
         comfyui_timeout=_int("COMFYUI_TIMEOUT", 600),
@@ -383,7 +392,9 @@ def get_settings() -> Settings:
         gemini_model=os.getenv("GEMINI_MODEL", "").strip(),
         gemini_timeout=_int("GEMINI_TIMEOUT", 120),
         comfyui_video_workflow=os.getenv("COMFYUI_VIDEO_WORKFLOW", "").strip(),
-        comfyui_video_cost=os.getenv("COMFYUI_VIDEO_COST", "unknown").strip().lower(),
+        # a ComfyUI found by COMFYUI_URL=auto runs on this PC, so it costs nothing (an explicit COMFYUI_VIDEO_COST wins)
+        comfyui_video_cost=(os.getenv("COMFYUI_VIDEO_COST") or ("free" if os.getenv("COMFYUI_URL", "").strip().lower() == "auto"
+                                                                else "unknown")).strip().lower(),
         comfyui_video_steps=_int("COMFYUI_VIDEO_STEPS", 0),
         comfyui_video_free_after=_bool("COMFYUI_VIDEO_FREE_AFTER", True),
         hf_spaces_enabled=os.getenv("HF_SPACES_ENABLED", "").strip().lower(),

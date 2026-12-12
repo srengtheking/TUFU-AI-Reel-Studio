@@ -62,9 +62,22 @@ export default function RealVideo() {
           <b>{t("rv_profile")}:</b> {st.profile}{" "}
           <span className="muted">({st.profile_reason})</span>
         </p>
-        {!st.gpu.present && <p className="warn">{t("rv_gpu_none")}</p>}
+        {st.gpu.present ? (
+          <p>
+            <b>{t("rv_gpu")}:</b> {st.gpu.name} · {st.gpu.vram_gb} GB
+            {st.gpu.where === "comfyui" && <span className="muted"> ({t("rv_gpu_comfy")})</span>}
+          </p>
+        ) : st.gpu.host_gpu ? (
+          <p className="warn">{fill(t("rv_gpu_host"), { g: st.gpu.host_gpu })}</p>
+        ) : (
+          <p className="warn">{t("rv_gpu_none")}</p>
+        )}
         <p>
-          <b>{t("rv_usable")}:</b> {st.usable_now.length ? st.usable_now.join(", ") : t("rv_usable_none")}
+          <b>{t("rv_usable_local")}:</b> {(st.usable_local || []).length ? st.usable_local.join(", ") : t("rv_none")}
+        </p>
+        <p>
+          <b>{t("rv_usable_remote")}:</b> {(st.usable_remote || []).length ? st.usable_remote.join(", ") : t("rv_none")}
+          <span className="muted small"> — {t("rv_remote_note")}</span>
         </p>
         <p>
           <b>{t("rv_lipsync")}:</b> <span className="muted">{st.lip_sync}</span>
