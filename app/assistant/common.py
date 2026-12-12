@@ -175,12 +175,8 @@ def key_of(*parts: object) -> str:
 
 
 def llm_settings(settings: Settings, lang: str | None) -> Settings:
-    """Non-English writing uses the multilingual Ollama model (OLLAMA_MODEL_KM, e.g. gemma3:4b) when installed."""
-    from dataclasses import replace
-
+    """Non-English writing uses the multilingual Ollama model (OLLAMA_MODEL_KM, e.g. gemma3:4b) when installed,
+    on the main Ollama or the GPU Ollama (see providers.ollama.km_settings)."""
     from ..providers import ollama
 
-    km = settings.ollama_model_km
-    if lang and lang != "en" and km and km != settings.ollama_model and ollama.status(settings).get("model_km_available"):
-        return replace(settings, ollama_model=km)
-    return settings
+    return ollama.km_settings(settings) if lang and lang != "en" else settings

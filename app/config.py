@@ -49,6 +49,10 @@ class Settings:
     ollama_model_km: str = (
         "gemma3:4b"  # used for Khmer scripts when installed (benchmarked 2026-12-04)
     )
+    # Second Ollama that has a GPU (native Ollama for Windows when the Docker engine has no GPU passthrough).
+    # "auto" = http://host.docker.internal:11434 inside Docker, nothing natively; "off" = never; or a URL.
+    # Used only for a model the main Ollama does not have (e.g. the Khmer model), see providers/ollama.py.
+    ollama_gpu_url: str = "auto"
     ollama_km_constrained: bool = (
         True  # Khmer-only JSON pattern for narration (see script.py)
     )
@@ -277,6 +281,7 @@ def get_settings() -> Settings:
         ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
         ollama_model=os.getenv("OLLAMA_MODEL", "qwen2.5:3b"),
         ollama_model_km=os.getenv("OLLAMA_MODEL_KM", "gemma3:4b").strip(),
+        ollama_gpu_url=os.getenv("OLLAMA_GPU_URL", "auto").strip().rstrip("/") or "auto",
         ollama_km_constrained=os.getenv("OLLAMA_KM_CONSTRAINED", "true").strip().lower()
         in ("1", "true", "yes"),
         voxcpm_url=os.getenv("VOXCPM_URL", "").strip().rstrip("/"),

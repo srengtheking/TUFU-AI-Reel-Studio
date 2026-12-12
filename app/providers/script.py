@@ -434,13 +434,8 @@ def from_ollama_translated(
 
 def khmer_settings(settings: Settings) -> Settings:
     """Use the dedicated Khmer model (OLLAMA_MODEL_KM) when it is installed; qwen2.5:3b wrote
-    incoherent Khmer in our benchmark while gemma3:4b stayed on topic."""
-    from dataclasses import replace
-
-    km = settings.ollama_model_km
-    if km and km != settings.ollama_model and ollama.status(settings).get("model_km_available"):
-        return replace(settings, ollama_model=km)
-    return settings
+    incoherent Khmer in our benchmark while gemma3:4b stayed on topic. Looks on the main Ollama, then the GPU Ollama."""
+    return ollama.km_settings(settings)
 
 
 def generate(settings: Settings, req: StoryboardRequest) -> Storyboard:

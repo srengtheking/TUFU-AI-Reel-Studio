@@ -387,7 +387,7 @@ def test_khmer_scripts_use_khmer_model_when_installed(settings, monkeypatch):
         def json(self):
             return {"models": [{"name": n} for n in self.names]}
 
-    monkeypatch.setattr(ollama, "_status_cache", {"at": 0.0, "value": None})
+    monkeypatch.setattr(ollama, "_status_cache", {})
     monkeypatch.setattr(ollama.httpx, "get", lambda *a, **k: R(["qwen2.5:3b"]))
     assert script.khmer_settings(s).ollama_model == "qwen2.5:3b"  # not installed -> unchanged
     st = ollama.status(s, max_age=0)
@@ -395,6 +395,43 @@ def test_khmer_scripts_use_khmer_model_when_installed(settings, monkeypatch):
     monkeypatch.setattr(ollama.httpx, "get", lambda *a, **k: R(["qwen2.5:3b", "gemma3:4b"]))
     ollama.status(s, max_age=0)
     assert script.khmer_settings(s).ollama_model == "gemma3:4b"
+
+
+def test_khmer_model_falls_back_to_gpu_ollama_when_main_lacks_it(settings, monkeypatch):
+    from dataclasses import replace
+
+    from app.assistant.common import llm_settings
+    from app.providers import ollama, script
+
+    main, gpu = "http://ollama:11434", "http://host.docker.internal:11434"
+    s = replace(settings, ollama_url=main, ollama_model="qwen2.5:3b", ollama_model_km="gemma3:4b", ollama_gpu_url=gpu)
+    tags = {main: ["qwen2.5:3b"], gpu: ["gemma3:4b"]}
+
+    class R:
+        def __init__(self, names):
+            self.names = names
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"models": [{"name": n} for n in self.names]}
+
+    monkeypatch.setattr(ollama, "_status_cache", {})
+    monkeypatch.setattr(ollama.httpx, "get", lambda url, **k: R(tags[url.removesuffix("/api/tags")]))
+    km = script.khmer_settings(s)
+    assert (km.ollama_model, km.ollama_url) == ("gemma3:4b", gpu)
+    assert llm_settings(s, "km").ollama_url == gpu and llm_settings(s, "en") is s  # English stays on the main Ollama
+    assert ollama.gpu_status(s)["reachable"] and ollama.status(s)["url"] == main  # per-URL cache keeps both
+    tags[main] = ["qwen2.5:3b", "gemma3:4b"]
+    ollama._status_cache.clear()
+    assert script.khmer_settings(s).ollama_url == main  # installed on the main Ollama -> no detour
+    tags[main], tags[gpu] = ["qwen2.5:3b"], ["llama3"]
+    ollama._status_cache.clear()
+    assert script.khmer_settings(s) == s  # nowhere -> unchanged
+    for off in ("off", "false", main):
+        assert ollama.gpu_url(replace(s, ollama_gpu_url=off)) == ""
+    assert ollama.gpu_url(replace(s, ollama_gpu_url="auto")) == ("" if not __import__("os").path.exists("/.dockerenv") else gpu)
 
 
 def test_khmer_wrap_prefers_break_before_joining_word():

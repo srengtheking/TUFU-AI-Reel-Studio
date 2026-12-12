@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -11,34 +13,72 @@ import httpx
 from ..config import Settings
 from . import ProviderError
 
-_status_cache: dict[str, Any] = {"at": 0.0, "value": None}
+_status_cache: dict[str, tuple[float, dict]] = {}  # url -> (time, tags)
 
 
 def has_model(names: list[str], want: str) -> bool:
     return any(n == want or n == want + ":latest" or n.split(":")[0] == want for n in names)
 
 
-def status(settings: Settings, max_age: float = 20.0) -> dict:
-    """Reachability and installed models. Only the tag list is cached, so callers asking about
-    different models (e.g. a separate Khmer model) get correct ``model_available`` values."""
+def _tags(url: str, max_age: float) -> dict:
     now = time.time()
-    cached = _status_cache["value"]
-    if cached is None or now - _status_cache["at"] >= max_age or cached.get("url") != settings.ollama_url:
-        cached = {"url": settings.ollama_url, "reachable": False, "models": []}
-        try:
-            r = httpx.get(settings.ollama_url + "/api/tags", timeout=2.0)
-            r.raise_for_status()
-            cached["models"] = [m.get("name", "") for m in r.json().get("models", [])]
-            cached["reachable"] = True
-        except (httpx.HTTPError, ValueError) as e:
-            cached["error"] = f"{type(e).__name__}: {str(e)[:120]}"
-        _status_cache.update(at=now, value=cached)
+    hit = _status_cache.get(url)
+    if hit and now - hit[0] < max_age:
+        return hit[1]
+    cached: dict[str, Any] = {"url": url, "reachable": False, "models": []}
+    try:
+        r = httpx.get(url + "/api/tags", timeout=2.0)
+        r.raise_for_status()
+        cached["models"] = [m.get("name", "") for m in r.json().get("models", [])]
+        cached["reachable"] = True
+    except (httpx.HTTPError, ValueError) as e:
+        cached["error"] = f"{type(e).__name__}: {str(e)[:120]}"
+    _status_cache[url] = (now, cached)
+    return cached
+
+
+def status(settings: Settings, max_age: float = 20.0) -> dict:
+    """Reachability and installed models. Only the tag list is cached (per URL), so callers asking about
+    different models (e.g. a separate Khmer model) get correct ``model_available`` values."""
+    cached = _tags(settings.ollama_url, max_age)
     value: dict[str, Any] = {**cached, "model": settings.ollama_model}
     value["model_available"] = has_model(cached["models"], settings.ollama_model)
     if settings.ollama_model_km:
         value["model_km"] = settings.ollama_model_km
         value["model_km_available"] = has_model(cached["models"], settings.ollama_model_km)
     return value
+
+
+def gpu_url(settings: Settings) -> str:
+    """URL of the second (GPU) Ollama, or "" when there is none. ``auto`` means native Ollama for Windows seen from
+    a container (Docker Desktop resolves host.docker.internal; Ollama itself stays bound to the host's localhost)."""
+    v = settings.ollama_gpu_url
+    if v.lower() in ("off", "false", "0", "no", "none"):
+        return ""
+    if v.lower() == "auto":
+        v = "http://host.docker.internal:11434" if Path("/.dockerenv").exists() else ""
+    return "" if not v or v == settings.ollama_url else v
+
+
+def gpu_status(settings: Settings, max_age: float = 20.0) -> dict:
+    url = gpu_url(settings)
+    if not url:
+        return {"configured": False}
+    return {"configured": True, **_tags(url, max_age)}
+
+
+def km_settings(settings: Settings) -> Settings:
+    """Settings for Khmer/non-English writing: OLLAMA_MODEL_KM on the main Ollama when installed there, else on the
+    GPU Ollama (native Windows) when that one has it, else unchanged (OLLAMA_MODEL writes the Khmer)."""
+    km = settings.ollama_model_km
+    if not km or km == settings.ollama_model:
+        return settings
+    if status(settings).get("model_km_available"):
+        return replace(settings, ollama_model=km)
+    g = gpu_status(settings)
+    if g.get("reachable") and has_model(g["models"], km):
+        return replace(settings, ollama_model=km, ollama_url=g["url"])
+    return settings
 
 
 def generate_json(
@@ -110,13 +150,20 @@ def _chat(settings: Settings, body: dict, temperature: float) -> httpx.Response:
 
 
 def unload_models(settings: Settings) -> list[str]:
-    """Ask Ollama to free the RAM of every loaded model (keep_alive=0). Best effort; returns names."""
+    """Ask Ollama (and the GPU Ollama, if any) to free the RAM/VRAM of every loaded model. Best effort; returns names."""
+    names = _unload(settings.ollama_url)
+    if gpu_url(settings):
+        names += [n + " (GPU Ollama)" for n in _unload(gpu_url(settings))]
+    return names
+
+
+def _unload(url: str) -> list[str]:
     try:
-        r = httpx.get(settings.ollama_url + "/api/ps", timeout=2.0)
+        r = httpx.get(url + "/api/ps", timeout=2.0)
         r.raise_for_status()
         names = [m.get("name", "") for m in r.json().get("models", []) if m.get("name")]
         for n in names:
-            httpx.post(settings.ollama_url + "/api/generate", json={"model": n, "keep_alive": 0}, timeout=30)
+            httpx.post(url + "/api/generate", json={"model": n, "keep_alive": 0}, timeout=30)
         return names
     except (httpx.HTTPError, ValueError):
         return []
