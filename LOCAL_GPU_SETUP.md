@@ -55,15 +55,15 @@ Inside Docker containers (once Docker works) use `http://host.docker.internal:<p
 Only one large model fits in 4 GB of VRAM. The studio's ComfyUI provider unloads the image service before a clip
 and asks ComfyUI to free its models after each clip (`COMFYUI_VIDEO_FREE_AFTER=true`).
 
-## Docker (owner action needed)
+## Docker (Docker VMM engine, updated 2026-12-12)
 
-`wsl --status` on this PC: *"WSL2 is unable to start since virtualization is not enabled on this machine."*
-To use the Docker stack (studio, worker, Telegram bot on port 8090):
+Docker Desktop on this PC runs with the **Docker VMM** engine (`"EngineTypeWindows": "docker-vmm"` in
+`%APPDATA%\Docker\settings-store.json`); no WSL distro is installed. Consequences, checked 2026-12-12:
 
-1. This PC is an MSI Thin 15 B12UCX; Windows reports `VirtualizationFirmwareEnabled = False`. Reboot, press
-   **Delete** repeatedly at power-on to open the MSI BIOS, and enable **Intel Virtualization Tech (VT-x)**
-   (usually under Advanced → CPU Configuration). Save and exit.
-2. In an administrator PowerShell: `wsl.exe --install --no-distribution` (enables "Virtual Machine Platform"), reboot.
-3. Start Docker Desktop, then `scripts\check-gpu.ps1` and `scripts\start-studio.ps1`.
-
-Until then, the studio runs natively (see PROGRESS.md for the exact command used in the tests).
+- `C:\Users\SRENG\.wslconfig` is **ignored**. The VM size comes from Docker Desktop → Settings → Resources (stored as
+  `MemoryMiB` / `Cpus` / `SwapMiB`). The default was 2 GB, which left Ollama/VoxCPM/worker starved; it is now set to
+  10240 MiB, 8 CPUs, 4096 MiB swap (`docker info` reports 10.5 GB / 8 CPUs; the Hardware page shows 9.8 GB).
+  Backup of the old file: `settings-store.json.bak-20261212`. Restart with `docker desktop stop` / `docker desktop start`.
+- The RTX 2050 is **not passed into containers** (no `nvidia-smi` inside; GPU passthrough needs the WSL2 engine).
+  The Docker app therefore encodes with libx264, which is expected: NVENC measured slower than libx264 on this GPU
+  anyway (HARDWARE_BENCHMARK_REPORT.md). GPU AI work runs natively on Windows as described above.

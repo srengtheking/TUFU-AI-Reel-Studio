@@ -1429,3 +1429,15 @@ Fix: the per-job 5 s heartbeat thread now also refreshes `worker.alive` (`Worker
 Evidence: new `tests/test_worker_alive.py` (6.5 s job; file refreshed mid-job) passed; `ruff check app tests` clean; full
 `pytest -q` (.venv312) → **580 passed** in 18 min. Live: rebuilt and recreated only the worker; 8 health readings over 2 min
 during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; Docker status `healthy`.
+
+## 2026-12-12 Hardware page: 1.9 GB RAM and a scary NVENC error (fixed)
+- Cause 1: Docker Desktop uses the Docker VMM engine, so `.wslconfig` (memory=10GB) never applied and the VM ran on the 2 GB default.
+  Set `MemoryMiB=10240, Cpus=8, SwapMiB=4096` in Docker Desktop settings and restarted it. Evidence: `docker info` → `10489880576 8`;
+  `/api/hardware` memory `total_gb 9.8, available_gb 8.6`; all 6 containers healthy after restart.
+- Cause 2: the NVENC probe's raw, truncated FFmpeg error ("…0x5588…] Cannot load libcuda.so.1") was shown next to "libx264 (CPU)".
+  `app/hardware.py` now reports "NVENC unavailable: no NVIDIA GPU/driver reachable here, so the CPU encoder libx264 is used" (commit e324195).
+  Evidence: `pytest -q tests/test_hardware.py` 10 passed; live `/api/hardware` shows the new text after `docker compose up -d --build studio worker`.
+- `.venv` was a broken stub (no pyvenv.cfg); moved to `.venv-broken-20261212` and recreated with `uv venv --python 3.12` + requirements-dev.txt.
+  `ruff check app tests scripts`: all checks passed.
+- The RTX 2050 is not visible in containers (Docker VMM has no GPU passthrough); expected, see LOCAL_GPU_SETUP.md.
+

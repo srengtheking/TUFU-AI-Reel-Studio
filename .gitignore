@@ -5,6 +5,7 @@ data/
 .venv/
 .venv312/
 .venv-oldpc/
+.venv-broken-*/
 venv/
 __pycache__/
 *.pyc
