@@ -189,6 +189,9 @@ class Settings:
     auto_publish_enabled: bool = False
     require_publish_approval: bool = True
     require_khmer_review: bool = True  # Khmer videos need a person to check narration/captions before publishing
+    # The person's publish approval (Telegram/web) counts as that check when the approval message showed the whole
+    # Khmer narration/caption text; false = a separate check on Language check → Review & captions is required first.
+    khmer_review_in_approval: bool = True
     organic_boost_enabled: bool = True
     paid_boost_enabled: bool = False  # paid promotion prep; never spends without per-campaign budget approval
     app_timezone: str = "Asia/Phnom_Penh"
@@ -393,6 +396,7 @@ def get_settings() -> Settings:
         auto_publish_enabled=_bool("AUTO_PUBLISH_ENABLED", False),
         require_publish_approval=_bool("REQUIRE_PUBLISH_APPROVAL", True),
         require_khmer_review=_bool("REQUIRE_KHMER_REVIEW", True),
+        khmer_review_in_approval=_bool("KHMER_REVIEW_IN_APPROVAL", True),
         organic_boost_enabled=_bool("ORGANIC_BOOST_ENABLED", True),
         paid_boost_enabled=_bool("PAID_BOOST_ENABLED", False),
         app_timezone=(os.getenv("APP_TIMEZONE") or os.getenv("TIMEZONE") or "Asia/Phnom_Penh").strip() or "Asia/Phnom_Penh",

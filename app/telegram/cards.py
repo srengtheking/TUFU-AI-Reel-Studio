@@ -25,6 +25,8 @@ T: dict[str, dict[str, str]] = {
         "title": "Title", "desc": "Description", "tags": "Hashtags", "video": "Video", "lang": "Language", "quality": "Quality",
         "rights": "Copyright", "accounts": "Accounts", "schedule": "Schedule", "expires": "Decide before", "status": "Status",
         "asap": "as soon as approved", "none": "—", "unavailable": "not available", "rights_ok": "no problems found",
+        "km_text": "Khmer narration and captions (read before approving)",
+        "km_confirm": "Approving confirms you checked this Khmer text.",
         "manual_hint": "No connected account is allowed for this video. Save it from the message above and post it yourself, "
                        "or press Accounts.",
         "approve_all": "✅ Approve all", "approve": "✅", "reject": "❌ Reject", "regen": "🔄 Regenerate", "improve": "✨ Improve with AI",
@@ -53,6 +55,8 @@ T: dict[str, dict[str, str]] = {
         "title": "ចំណងជើង", "desc": "ការពិពណ៌នា", "tags": "ហាស់ថេក", "video": "វីដេអូ", "lang": "ភាសា", "quality": "គុណភាព",
         "rights": "សិទ្ធិអ្នកនិពន្ធ", "accounts": "គណនី", "schedule": "កាលវិភាគ", "expires": "សម្រេចមុន", "status": "ស្ថានភាព",
         "asap": "ភ្លាមៗបន្ទាប់ពីអនុម័ត", "none": "—", "unavailable": "មិនមាន", "rights_ok": "រកមិនឃើញបញ្ហា",
+        "km_text": "សំឡេងនិទាន និងអក្សររត់ភាសាខ្មែរ (សូមអានមុនអនុម័ត)",
+        "km_confirm": "ការអនុម័តមានន័យថា អ្នកបានពិនិត្យអត្ថបទខ្មែរនេះហើយ។",
         "manual_hint": "គ្មានគណនីដែលបានអនុញ្ញាតសម្រាប់វីដេអូនេះទេ។ រក្សាទុកវីដេអូខាងលើ ហើយផ្សាយដោយខ្លួនឯង ឬចុច គណនី។",
         "approve_all": "✅ អនុម័តទាំងអស់", "approve": "✅", "reject": "❌ បដិសេធ", "regen": "🔄 បង្កើតឡើងវិញ", "improve": "✨ កែលម្អដោយ AI",
         "e_title": "✏️ ចំណងជើង", "e_desc": "✏️ ការពិពណ៌នា", "e_tags": "#️⃣ ហាស់ថេក", "cover": "🖼 រូបគម្រប", "language": "🌐 ភាសា",
@@ -188,10 +192,10 @@ def _quality(settings: Settings, job_id: str, file: str) -> str:
 
 
 def _rights(settings: Settings, job_id: str, file: str) -> str:
-    from ..assistant import rights
+    from ..assistant import langreview, rights
 
     try:
-        b = rights.blockers(settings, job_id, file)
+        b = rights.blockers(settings, job_id, file, include_review=not langreview.in_approval(settings, job_id, file))
     except Exception:  # noqa: BLE001
         return t(settings, "unavailable")
     return "✅ " + t(settings, "rights_ok") if not b else "⛔ " + " ".join(b)[:400]
@@ -230,7 +234,13 @@ def card_text(settings: Settings, st: dict, *, full: bool = False) -> str:
              f"{t(settings, 'quality')}: {_quality(settings, st['video_job_id'], st['video_file'])}",
              f"{t(settings, 'rights')}: {_rights(settings, st['video_job_id'], st['video_file'])}"]
     lines += _qc_lines(settings, st) + [""]
-    lim = 3000 if full else 600
+    from ..assistant import langreview
+
+    km = langreview.in_approval(settings, st["video_job_id"], st["video_file"])
+    if km:  # near the top: the message is cut at 4096 characters, never the text being checked
+        lines += [f"📝 {t(settings, 'km_text')}:", langreview.review_text(settings, st["video_job_id"], st["video_file"]),
+                  t(settings, "km_confirm"), ""]
+    lim = (1200 if km else 3000) if full else (300 if km else 600)
     lines += [f"{t(settings, 'desc')}: {desc[:lim]}{'…' if len(desc) > lim else ''}", f"{t(settings, 'tags')}: {tags[:400]}", ""]
     if tg:
         lines.append(f"{t(settings, 'accounts')}:")

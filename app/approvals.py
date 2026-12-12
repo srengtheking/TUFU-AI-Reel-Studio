@@ -280,6 +280,13 @@ def approve(settings: Settings, aid: str, actor: str, *, platform: str | None = 
     if not todo:
         raise ApprovalError("Nothing waiting for approval here" + (f" on {platform}" if platform else ""))
     rev = revision(settings, req["revision_id"]) or {}
+    from .assistant import langreview, rights
+
+    if langreview.in_approval(settings, req["video_job_id"], req["video_file"]):
+        other = rights.blockers(settings, req["video_job_id"], req["video_file"], include_review=False)
+        if other:  # never record the Khmer check while something else still blocks the post
+            raise ApprovalError("Rights check: " + " ".join(other))
+        langreview.confirm_by_approval(settings, req["video_job_id"], req["video_file"], actor)
     try:
         service._rights_gate(settings, req["video_job_id"], req["video_file"])
     except PublishError as e:

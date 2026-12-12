@@ -632,3 +632,62 @@ def test_failed_quality_video_is_never_offered_for_approval(settings, bot, tmp_p
     from app.publish import service
 
     assert service.get(settings, j["id"])["status"] == "awaiting_approval"
+
+
+def _khmer_job(settings, vertical, text_lines):  # noqa: ANN001
+    import shutil
+
+    from app.repository import JobRepo
+
+    sb = {"title": "Bayon", "lang": "km", "scenes": [{"narration": text_lines[0]}]}
+    repo = JobRepo(settings)
+    j = repo.create("story", {"mode": "text", "lang": "km", "storyboard": sb}, title="Bayon")
+    out = settings.jobs_dir / j["id"] / "out"
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(vertical, out / "reel.mp4")
+    cues = "".join(f"{i + 1}\n00:00:0{i},000 --> 00:00:0{i},900\n{t}\n\n" for i, t in enumerate(text_lines))
+    (out / "reel.srt").write_text(cues, encoding="utf-8")
+    repo.finish(j["id"], ["reel.mp4"], {"storyboard": sb})
+    return j["id"]
+
+
+def test_khmer_check_is_done_by_the_person_approving(settings, bot, vertical):
+    from app import approvals, qc
+    from app.assistant import langreview, rights
+    from app.publish import service
+    from app.telegram import cards
+
+    lines = ["ប្រាសាទបាយ័នមានមុខញញឹម។", "សូមអរគុណ។"]
+    jid = _khmer_job(settings, vertical, lines)
+    assert langreview.in_approval(settings, jid, "reel.mp4")
+    r = qc.inspect(settings, jid, "reel.mp4", require_title=False)
+    by = {c["id"]: c for c in r["checks"]}
+    assert r["verdict"] != "fail" and by["rights"]["status"] == "pass" and by["langreview"]["status"] == "info"
+    j = _post(settings, jid, _account(settings))
+    aid = approvals.list_requests(settings)[0]["id"]
+    card = cards.card_text(settings, approvals.status(settings, aid))
+    assert all(x in card for x in lines) and "Approving confirms you checked this Khmer text." in card
+    assert "not yet checked" not in card
+    approvals.approve(settings, aid, f"telegram:{ADMIN}")
+    st = langreview.status(settings, jid, "reel.mp4")
+    assert st["status"] == "approved" and f"telegram:{ADMIN}" in st["note"]
+    assert service.get(settings, j["id"])["status"] == "queued" and rights.blockers(settings, jid, "reel.mp4") == []
+
+
+def test_khmer_check_stays_separate_when_it_cannot_be_shown_or_is_switched_off(settings, bot, vertical):
+    from app import approvals
+    from app.assistant import langreview
+
+    long_job = _khmer_job(settings, vertical, ["ក" * 1000, "ខ" * 900])  # more than fits in one Telegram message
+    assert not langreview.in_approval(settings, long_job, "reel.mp4")
+    jid = _khmer_job(settings, vertical, ["សួស្តី។"])
+    langreview.set_status(settings, jid, "reel.mp4", "changes_needed", "fix the name")
+    assert not langreview.in_approval(settings, jid, "reel.mp4")  # the owner asked for changes: approval must not override
+    off = dataclasses.replace(settings, khmer_review_in_approval=False)
+    jid2 = _khmer_job(settings, vertical, ["សួស្តី។"])
+    assert not langreview.in_approval(off, jid2, "reel.mp4") and langreview.in_approval(settings, jid2, "reel.mp4")
+    _post(settings, long_job, _account(settings))
+    aid = approvals.list_requests(settings)[0]["id"]
+    with pytest.raises(approvals.ApprovalError):
+        approvals.approve(settings, aid, f"telegram:{ADMIN}")
+    assert langreview.status(settings, long_job, "reel.mp4")["status"] == "needs_review"

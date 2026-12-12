@@ -152,10 +152,17 @@ def inspect(settings: Settings, job_id: str, file: str = "reel.mp4", *, refresh:
     checks.append(_check("title", "Title and metadata", st,
                          f"Title: {title[:80]}" + ("" if meta.get("hashtags") else " (no hashtags yet)") if title else "No title yet",
                          basis="records", code="no_title" if st == "fail" else ""))
+    from .assistant import langreview
+
     try:
-        block = rights.blockers(settings, job_id, file)
+        deferred = langreview.in_approval(settings, job_id, file)  # the approving person checks the Khmer text
+        block = rights.blockers(settings, job_id, file, include_review=not deferred)
     except Exception as e:  # noqa: BLE001
-        block = [f"rights check failed: {str(e)[:120]}"]
+        deferred, block = False, [f"rights check failed: {str(e)[:120]}"]
+    if deferred:
+        checks.append(_check("langreview", "Khmer text check", "info",
+                             "Not checked yet: the whole narration/caption text is in the approval message, and approving the post "
+                             "confirms you checked it", basis="records"))
     checks.append(_check("rights", "Copyright and licences", "fail" if block else "pass",
                          " ".join(block) if block else "No licence blockers on record (this is not a guarantee of clearance)",
                          basis="records", code="rights" if block else ""))

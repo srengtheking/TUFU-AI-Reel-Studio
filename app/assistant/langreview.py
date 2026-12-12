@@ -83,6 +83,42 @@ def blocker(settings: Settings, job_id: str, file: str) -> str | None:
             ": open Language check → Review & captions, check narration and captions, then mark it as checked")
 
 
+# The whole text must fit in one Telegram message next to the rest of the approval card (TEXT_MAX 4096).
+APPROVAL_TEXT_MAX = 1800
+
+
+def review_text(settings: Settings, job_id: str, file: str) -> str:
+    """The narration/caption text a person checks (one cue per line), or "" when there are no captions."""
+    try:
+        _, path = common.video_path(settings, job_id, file)
+    except common.AssistantError:
+        return ""
+    srt = caption_file(path)
+    return "\n".join(c["text"].strip() for c in common._srt_text(srt) if c["text"].strip()) if srt else ""
+
+
+def in_approval(settings: Settings, job_id: str, file: str) -> bool:
+    """True when the missing Khmer check will be done by the person approving the post: KHMER_REVIEW_IN_APPROVAL is on,
+    a check is still needed, and the whole text fits in the approval message (so the person really sees all of it)."""
+    if not settings.khmer_review_in_approval or blocker(settings, job_id, file) is None:
+        return False
+    try:
+        st = status(settings, job_id, file)
+    except common.AssistantError:
+        return False
+    if st["status"] == "changes_needed":  # the owner asked for changes: approving the post must not override that
+        return False
+    return 0 < len(review_text(settings, job_id, file)) <= APPROVAL_TEXT_MAX
+
+
+def confirm_by_approval(settings: Settings, job_id: str, file: str, actor: str) -> bool:
+    """Record the Khmer check as done by the person who approved the post (only when ``in_approval``)."""
+    if not in_approval(settings, job_id, file):
+        return False
+    set_status(settings, job_id, file, "approved", f"Checked with the publish approval by {actor}")
+    return True
+
+
 def pending(settings: Settings, limit: int = 100) -> list[dict]:
     """Khmer videos with their review state (newest first)."""
     out = []
