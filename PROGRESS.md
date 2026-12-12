@@ -1441,3 +1441,28 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
   `ruff check app tests scripts`: all checks passed.
 - The RTX 2050 is not visible in containers (Docker VMM has no GPU passthrough); expected, see LOCAL_GPU_SETUP.md.
 
+## 2026-12-12 Adaptive hardware and storage (branch feat/adaptive-hardware-storage-optimization)
+- Docker memory: root cause = Docker VMM engine ignores .wslconfig; set Docker Desktop resources to 10 GB / 8 CPU / 4 GB swap
+  (owner-approved restart). `docker info` 10.5 GB / 8 CPU; app sees 9.8 GB.
+- GPU in containers: `docker run --gpus all` fails (`libnvidia-ml.so.1` missing): Docker VMM has no NVIDIA bridge; only the WSL2
+  engine has. Engine switch NOT done (global change, ≈25 GB rebuild/re-pull, hides the other app's oracle12c container): owner decision.
+- Real GPU evidence (native Windows): PyTorch 2.9.1+cu128 in imagegen-venv allocates/computes/frees on the RTX 2050 (cc 8.6,
+  3.23 GiB free); native Ollama puts 1.49 GB of gemma3:4b in VRAM (11 tok/s vs 8.5 tok/s CPU-only); native FFmpeg NVENC
+  encodes valid H.264/HEVC 1080x1920 (ffprobe) but is not faster than libx264 here, so libx264 stays.
+- New: `OLLAMA_GPU_URL=auto` (providers/ollama.py `gpu_url`, `gpu_status`, `km_settings`; per-URL tag cache). Khmer writing uses
+  OLLAMA_MODEL_KM on the GPU Ollama when the Docker Ollama lacks it. Live: worker container → host.docker.internal:11434
+  gemma3:4b, Khmer JSON in 40 s (cold), unload freed it. Before this, Docker Khmer writing silently used qwen2.5:3b.
+- New: `scripts\check-hardware.ps1 -Snapshot` → data/hardware/host.json (Windows CPU/RAM/page file/GPUs/VRAM/driver/CUDA 13.3,
+  drives, disks, Docker engine + resources + disk use, native GPU services); start-studio.ps1 refreshes it on every start.
+- New in app/hardware.py: `host_snapshot`, `container_limits` (cgroup), `memory_headroom_gb`, `fingerprint` +
+  `hardware_changes` (hardware ID; a change drops cached CUDA/NVENC results; benchmarks carry the ID so old-PC rows are ignored).
+- Hardware page: Windows host / Docker and containers / Drives sections, GPU Ollama + Khmer route, hardware ID, container cards
+  labelled "inside Docker". English + Khmer strings. Visual check: English screenshot OK; Khmer panel not visually checked.
+- Waiting jobs: 2 owner-paused real_video jobs (77af32be6b45, df50c8f077d8, 2026-12-08), need ComfyUI; left untouched.
+- Evidence: `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` → 585 passed (1225 s); `ruff check app tests scripts` clean;
+  `npm.cmd run build` OK; `setup.ps1 -ValidateOnly` rc 0; `scripts\start-studio.ps1` rc 0 (snapshot refreshed, studio healthy);
+  live `/api/hardware` shows host snapshot, container limit 2 GB, GPU Ollama reachable, km_route gemma3:4b.
+- Not done / not measured: GPU inside Docker; image/voice/Whisper/ComfyUI re-benchmarks (services not started); RAM admission check
+  before heavy jobs (heavy lock + disk guard unchanged); IMAGEGEN_URL/COMFYUI_URL via host.docker.internal untested.
+- Reports: docs/testing/NEW_COMPUTER_HARDWARE_REPORT.md, docs/testing/AI_PERFORMANCE_BENCHMARK.md,
+  docs/guides/HARDWARE_OPTIMIZATION_GUIDE.md, docs/guides/STORAGE_MANAGEMENT_GUIDE.md, docs/features/AI_MODEL_COMPATIBILITY.md.

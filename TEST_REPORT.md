@@ -267,3 +267,16 @@ The full Linux Docker run using Python 3.12 and pytest 9.2.0 returned 564 passed
 OSV reported no matches for the 19 Python manifest pins. Scanning the clean image found 12 advisory records against its inherited pip 25.0.1. OSV reported zero matches for pip 26.3, which is now pinned in the studio, image generation, VoxCPM and voice cleaner Dockerfiles. Docker's build checks passed for the three optional images. Their heavy runtimes and weights were left untested.
 
 The patched core image rebuilt from the clean clone. It reported pip 26.3, passed pip check and returned 200 for health and the UI in a fresh network-disabled container. A repeat OSV query found zero matches across its 78 installed Python packages.
+
+## Adaptive hardware and storage (Claude, 2026-12-12)
+
+- `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`: 585 passed, 0 failed (1225 s).
+- New tests: `test_khmer_model_falls_back_to_gpu_ollama_when_main_lacks_it`, `test_host_snapshot_is_read_and_normalised`,
+  `test_hardware_change_invalidates_cached_results_and_benchmarks`, `test_container_limits_without_cgroup_files_are_unknown`,
+  `test_nvenc_failure_reason_is_readable`.
+- `ruff check app tests scripts`: all checks passed. `npm.cmd run build`: OK. `setup.ps1 -ValidateOnly`: rc 0.
+- Live (Docker VMM, CPU containers): `scripts\start-studio.ps1` rc 0; `/api/health` ok; `/api/hardware` host snapshot available,
+  container limit 2 GB, GPU Ollama reachable with gemma3:4b; Khmer generation through the worker used the GPU Ollama (1.49 GB VRAM).
+- Real GPU checks (native): PyTorch CUDA matmul OK; NVENC encodes valid MP4 (ffprobe); `docker run --gpus all` fails on Docker VMM.
+- Skipped: GPU inside containers (engine), image/voice/Whisper/ComfyUI re-benchmarks, Khmer visual check of the new panel.
+

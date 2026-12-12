@@ -378,11 +378,22 @@ list, how to re-record, and the limitations.
   real CUDA test and a real NVENC test encode, the active profile (AUTO / CPU_ONLY / NVIDIA_LOW_VRAM /
   NVIDIA_STANDARD / NVIDIA_HIGH_VRAM), loaded Ollama models, benchmarks and storage use. A GPU being listed is not
   treated as working until the tests pass; video falls back to libx264.
+- **Windows host vs Docker**: `start-studio.ps1` (and `setup.ps1`) writes a read-only host snapshot
+  (`scripts\check-hardware.ps1 -Snapshot` → `data\hardware\host.json`), so the page shows Windows RAM, GPUs/VRAM,
+  driver/CUDA, drives and the Docker engine/VM size separately from the container's own cgroup limit. A hardware ID
+  detects a new PC, RAM/GPU/driver or Docker change and discards old CUDA/NVENC results and benchmarks.
+- **GPU Ollama**: `OLLAMA_GPU_URL=auto` lets the Docker app use native Ollama for Windows (GPU) for the Khmer model when
+  the Docker Ollama does not have it (Docker VMM cannot pass the GPU into containers). See
+  [docs/guides/HARDWARE_OPTIMIZATION_GUIDE.md](docs/guides/HARDWARE_OPTIMIZATION_GUIDE.md),
+  [docs/guides/STORAGE_MANAGEMENT_GUIDE.md](docs/guides/STORAGE_MANAGEMENT_GUIDE.md),
+  [docs/features/AI_MODEL_COMPATIBILITY.md](docs/features/AI_MODEL_COMPATIBILITY.md) and the measured
+  [hardware report](docs/testing/NEW_COMPUTER_HARDWARE_REPORT.md) / [benchmarks](docs/testing/AI_PERFORMANCE_BENCHMARK.md).
 - **Storage guard**: heavy jobs pause (not fail) when free disk is below `MIN_FREE_DISK_GB` (30 by default);
   cleanup removes only old temp/cache files, never approved movies, published content, originals or character
   references.
-- **NVIDIA**: `compose.gpu.yaml` (opt-in) — see [NVIDIA_GPU_SETUP_GUIDE.md](NVIDIA_GPU_SETUP_GUIDE.md). Not tested yet
-  on NVIDIA hardware; [HARDWARE_OPTIMIZATION_STATUS.md](HARDWARE_OPTIMIZATION_STATUS.md) lists what is verified.
+- **NVIDIA**: `compose.gpu.yaml` (opt-in, needs Docker Desktop's WSL2 engine) — see
+  [NVIDIA_GPU_SETUP_GUIDE.md](NVIDIA_GPU_SETUP_GUIDE.md). GPU passthrough into containers is not tested yet (this PC
+  runs the Docker VMM engine; native GPU use is verified, see LOCAL_GPU_SETUP.md); [HARDWARE_OPTIMIZATION_STATUS.md](HARDWARE_OPTIMIZATION_STATUS.md) lists what is verified.
 - **Scripts** (PowerShell): `scripts\check-hardware.ps1`, `check-gpu.ps1`, `benchmark-hardware.ps1`,
   `start-studio.ps1`, `stop-studio.ps1`, `restart-studio.ps1`, `install-autostart.ps1` / `remove-autostart.ps1`
   (Task Scheduler at logon, no stored password), `export-migration.ps1` / `import-migration.ps1` (encrypted archive
