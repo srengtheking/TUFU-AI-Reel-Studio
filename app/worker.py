@@ -236,6 +236,13 @@ class Worker:
         self.current: str | None = None
         self.last_loop = 0.0
 
+    def touch_alive(self) -> None:
+        """Write data/worker.alive (read by /api/health, the supervisor and the Compose health check)."""
+        try:
+            (self.s.data_dir / "worker.alive").write_text(f"{time.time()}\n{self.id}\n{self.current or ''}")
+        except OSError:
+            log.warning("could not write worker.alive", exc_info=True)
+
     def run_once(self) -> bool:
         """Claim and process one job. Returns True if a job was processed."""
         self.repo.recover_stale(self.s.heartbeat_stale_s)
@@ -252,6 +259,7 @@ class Worker:
         def beat() -> None:
             while not beat_stop.wait(5):
                 self.repo.heartbeat(job["id"], self.id)
+                self.touch_alive()  # the main loop is blocked while a job runs; keep health checks green
 
         hb = threading.Thread(target=beat, daemon=True)
         hb.start()
@@ -385,9 +393,7 @@ class Worker:
         while not self.stop.is_set():
             self.last_loop = time.time()
             try:
-                (self.s.data_dir / "worker.alive").write_text(
-                    f"{time.time()}\n{self.id}\n{self.current or ''}"
-                )
+                self.touch_alive()
                 if time.time() - last_cleanup > 3600:
                     self.cleanup()
                     last_cleanup = time.time()

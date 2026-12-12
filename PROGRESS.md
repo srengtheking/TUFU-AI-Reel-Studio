@@ -1420,3 +1420,12 @@ D. Docs: USER_GUIDE.md / USER_GUIDE_KM.md for the new pages (README and TEST_REP
 Prepared an isolated merge of the movie-director workflow branch onto main. Main already has the newer fit-voice implementation, so the older Claude pacing commit was preserved on its branch. Added Windows setup and migration entry points, serialized SQLite schema upgrades, fixed a Thai-language test fixture, isolated backup writers and excluded additional private artifacts from Git and the Docker context.
 
 Passed candidate frontend build, Ruff, CPU and GPU Compose validation, native API health/UI, clean CPU Docker build and isolated service health. Scratch backup, encrypted migration and concurrent v24 to v27 SQLite upgrade passed. See TEST_REPORT.md for final suite evidence and scope.
+
+## 2026-12-12 worker shown as "Unavailable" while rendering (fixed)
+
+Cause: `data/worker.alive` was written only by the worker's main loop, which is blocked while a job renders, so `/api/health`
+(30 s), the Compose health check (60 s) and the supervisor/Telegram alerts reported the worker down during any long job.
+Fix: the per-job 5 s heartbeat thread now also refreshes `worker.alive` (`Worker.touch_alive`, app/worker.py).
+Evidence: new `tests/test_worker_alive.py` (6.5 s job; file refreshed mid-job) passed; `ruff check app tests` clean; full
+`pytest -q` (.venv312) → **580 passed** in 18 min. Live: rebuilt and recreated only the worker; 8 health readings over 2 min
+during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; Docker status `healthy`.
