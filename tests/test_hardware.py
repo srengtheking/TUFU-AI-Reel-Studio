@@ -71,6 +71,7 @@ def test_encoder_uses_nvenc_only_after_a_working_test_encode(hw, settings, monke
     monkeypatch.setattr(hw.shutil, "which", lambda x: "/usr/bin/" + x)
     r = hw.nvenc(s)
     assert r["listed"] and not r["working"] and hw.encoder(s) == "libx264"  # listed is not enough
+    assert r["reason"].startswith("NVENC unavailable: no NVIDIA GPU")
     hw.clear_cache()
     monkeypatch.setattr(hw, "_run", lambda cmd, timeout=10: (0, "h264_nvenc hevc_nvenc"))
     assert hw.encoder(s) == "h264_nvenc"
@@ -170,3 +171,11 @@ def test_unknown_telegram_bot_token_is_redacted(settings):
     tok = "1234567890:" + "A" * 35
     out = vault.redact(settings, f"POST https://api.telegram.org/bot{tok}/sendMessage failed; token {tok}")
     assert tok not in out and "bot***/sendMessage" in out
+
+
+def test_nvenc_failure_reason_is_readable(hw):
+    raw = ("[h264_nvenc @ 0x55883e778bc0] Cannot load libcuda.so.1\n"
+           "Error initializing output stream 0:0 -- Error while opening encoder for output stream #0:0")
+    assert "no NVIDIA GPU" in hw._nvenc_failure_reason(raw) and "0x55" not in hw._nvenc_failure_reason(raw)
+    other = hw._nvenc_failure_reason("[h264_nvenc @ 0x1] OpenEncodeSessionEx failed: unsupported device (2)\n")
+    assert other == "NVENC test encode failed, using libx264: OpenEncodeSessionEx failed: unsupported device (2)"

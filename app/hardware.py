@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -349,6 +350,18 @@ def torch_cuda() -> dict:
     return _cached("torch_cuda", 10**9, detect)
 
 
+_NO_NVIDIA_MARKERS = ("libcuda", "nvcuda", "No NVENC capable devices", "Cannot init CUDA", "CUDA_ERROR_NO_DEVICE")
+
+
+def _nvenc_failure_reason(out: str) -> str:
+    """A readable reason for a failed h264_nvenc test encode (raw FFmpeg errors start mid-line with '0x55...] ')."""
+    if any(m.lower() in out.lower() for m in _NO_NVIDIA_MARKERS):
+        return "NVENC unavailable: no NVIDIA GPU/driver reachable here, so the CPU encoder libx264 is used (normal without an NVIDIA GPU)"
+    lines = [re.sub(r"^\[[^\]]*\]\s*", "", ln).strip() for ln in out.strip().splitlines()]
+    lines = [ln for ln in lines if ln]
+    return "NVENC test encode failed, using libx264: " + ("; ".join(lines[:2])[:200] if lines else "no error output")
+
+
 def nvenc(settings: Settings) -> dict:
     """h264_nvenc: listed by this FFmpeg build AND a real 1-second test encode works. Cached per process."""
     want = settings.nvenc_enabled
@@ -396,7 +409,7 @@ def nvenc(settings: Settings) -> dict:
             "listed": True,
             "working": code == 0,
             "hevc_listed": "hevc_nvenc" in enc,
-            "reason": "" if code == 0 else f"test encode failed: {out.strip()[-200:]}",
+            "reason": "" if code == 0 else _nvenc_failure_reason(out),
         }
 
     r = dict(_cached("nvenc", 10**9, detect))
