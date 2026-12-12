@@ -1466,3 +1466,20 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
   before heavy jobs (heavy lock + disk guard unchanged); IMAGEGEN_URL/COMFYUI_URL via host.docker.internal untested.
 - Reports: docs/testing/NEW_COMPUTER_HARDWARE_REPORT.md, docs/testing/AI_PERFORMANCE_BENCHMARK.md,
   docs/guides/HARDWARE_OPTIMIZATION_GUIDE.md, docs/guides/STORAGE_MANAGEMENT_GUIDE.md, docs/features/AI_MODEL_COMPATIBILITY.md.
+
+## 2026-12-12 Agent does the work, the owner only approves (branch feat/khmer-review-in-approval)
+- Problem 1: tonight's Khmer plan video was held: quality control failed "Khmer text not yet checked by a person". The agent gate
+  already deferred the language check "to approval", but QC and the approval step still required the separate Language-check page,
+  so a Khmer video could never be approved in Telegram alone.
+- Fix: `KHMER_REVIEW_IN_APPROVAL=true` (default). QC shows an info check instead of failing; the Telegram/web approval card shows the
+  whole Khmer narration/caption text (≤ 1800 chars, placed before the description so Telegram's 4096 cut never hits it) with
+  "Approving confirms you checked this Khmer text"; `approvals.approve` records the language review as approved by that person
+  (only if no other rights blocker exists). Longer texts, "changes needed" reviews and policy approvals keep the separate check.
+- Problem 2: the posting step said "no allowed connected account for km" although YouTube was connected and allowed: each day's run
+  uses the settings snapshot from when it started (account_ids [] this morning). `_queue` now reads account permissions and mode
+  live, so an account allowed later is used and one removed stops getting posts at once.
+- Live: re-ran today's review + posting steps (run reopened); YouTube post 59b4e9d8 awaiting approval for 19:00 (private), approval
+  card 8dffb0 sent to Telegram with the full Khmer text; QC passed (20 ok).
+- Tests: new `test_khmer_check_is_done_by_the_person_approving`, `test_khmer_check_stays_separate_when_it_cannot_be_shown_or_is_switched_off`,
+  `test_queue_uses_current_account_permissions`, `test_queue_stops_posting_to_an_account_removed_during_the_day` (both fail on the old code).
+
