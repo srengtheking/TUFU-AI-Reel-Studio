@@ -310,3 +310,41 @@ def test_continue_after_manual_make_reel(settings, wired):
     assert wired["calls"]["render"] == 1  # the existing video is reused, not rendered again
     posts = service.list_jobs(settings)
     assert len(posts) == 1 and posts[0]["status"] == "awaiting_approval"
+
+
+def test_queue_uses_current_account_permissions(client, settings, wired, monkeypatch):
+    """The day's run keeps a settings snapshot, but which accounts may get posts is read live (2026-12-12: an account
+    allowed after the morning run started was ignored, so the Khmer video was never posted)."""
+    from app import agent, master
+    from app.publish import service
+
+    cfg = master.config(settings)
+    cfg.account_ids = []  # the run starts with no allowed account
+    master.save_config(settings, cfg)
+    monkeypatch.setattr(agent, "gate", lambda s, job, file="reel.mp4": ["held for the test"])
+    _drain(settings)
+    held = client.get("/api/master").json()["held"]
+    assert len(held) == 1 and master.get_run(settings, held[0]["run_id"])["config"]["account_ids"] == []
+    cfg.account_ids = [wired["acc"]["id"]]  # allowed later in the day
+    master.save_config(settings, cfg)
+    client.post(f"/api/master/tasks/{held[0]['id']}/release")
+    _drain(settings)
+    assert [p["status"] for p in service.list_jobs(settings)] == ["awaiting_approval"]
+
+
+def test_queue_stops_posting_to_an_account_removed_during_the_day(settings, wired, monkeypatch):
+    from app import agent, master
+    from app.publish import service
+
+    monkeypatch.setattr(agent, "gate", lambda s, job, file="reel.mp4": ["held for the test"])
+    _drain(settings)  # the run snapshot still allows the account
+    cfg = master.config(settings)
+    cfg.account_ids = []
+    master.save_config(settings, cfg)
+    monkeypatch.setattr(agent, "gate", lambda s, job, file="reel.mp4": [])
+    from app.db import session
+
+    with session(settings) as c:  # let the held review run again now
+        c.execute("UPDATE agent_tasks SET next_at=0 WHERE status='waiting'")
+    _drain(settings)
+    assert service.list_jobs(settings) == []

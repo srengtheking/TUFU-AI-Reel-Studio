@@ -680,6 +680,10 @@ def _queue(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     it = _item(settings, t)
     job = _job_of(settings, run, t)
     meta = metadata.load(settings, job["id"], "reel.mp4") or {}
+    # Account permissions are read live, not from the day's snapshot: an account you allow later in the day is used,
+    # and one you remove (or take out of autonomous publishing) stops getting posts at once.
+    live = config(settings)
+    cfg = cfg.model_copy(update={"account_ids": live.account_ids, "auto_publish_account_ids": live.auto_publish_account_ids, "mode": live.mode})
     fc = _task_output(settings, run["id"], t["key"].split(":")[0] + ":factcheck")
     weak_facts = fc.get("support") is not None and fc["support"] < cfg.min_fact_support
     accs = [a for a in accounts.for_language(accounts.list_accounts(settings), it["lang"])
