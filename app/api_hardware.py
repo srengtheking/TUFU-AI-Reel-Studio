@@ -54,6 +54,19 @@ def hardware_report(deep: bool = False) -> dict:
             "model": s.ollama_model,
             "loaded": loaded,
         }
+        g = ollama.gpu_status(s)
+        if g.get("reachable"):  # native Ollama for Windows (GPU) used for models the main Ollama lacks
+            ps = httpx.get(g["url"] + "/api/ps", timeout=2.0).json()
+            g["loaded"] = [
+                {
+                    "name": m.get("name"),
+                    "size_gb": round((m.get("size") or 0) / 1024**3, 2),
+                    "vram_gb": round((m.get("size_vram") or 0) / 1024**3, 2),
+                }
+                for m in ps.get("models") or []
+            ]
+            g["km_route"] = s.ollama_model_km if ollama.km_settings(s).ollama_url == g["url"] else ""
+        r["ollama"]["gpu"] = g
     except Exception:  # noqa: BLE001
         r["ollama"] = {"reachable": False}
     return r

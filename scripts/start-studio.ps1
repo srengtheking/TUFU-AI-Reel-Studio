@@ -12,6 +12,8 @@ if ((Test-Path (Join-Path $root "data\MIGRATED_AWAY.txt")) -and -not $Force) {
   Write-TufuLog "Not starting: this PC was migrated away (data\MIGRATED_AWAY.txt). Use -Force only to roll back." "startup"; exit 2
 }
 if (-not (Wait-Docker -TimeoutSec $DockerWaitSec -StartDesktop)) { Write-TufuLog "Docker is not running after $DockerWaitSec s" "startup"; exit 1 }
+# Windows host facts for the Hardware page (a container cannot see them); never blocks startup.
+try { & "$PSScriptRoot\check-hardware.ps1" -Snapshot | Out-Null } catch { Write-TufuLog "Host snapshot skipped: $($_.Exception.Message)" "startup" }
 $useGpu = $Gpu -or ((-not $Cpu) -and (Test-GpuVerified))
 $files = Get-ComposeFiles -Gpu:$useGpu
 if ($Https) { $files += @("-f", "compose.https.yaml") }

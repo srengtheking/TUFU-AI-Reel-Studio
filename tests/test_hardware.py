@@ -1,5 +1,6 @@
 """Hardware Manager, NVENC selection, storage guard/cleanup and the hardware API (no real GPU needed: fakes)."""
 
+import json
 import os
 import time
 
@@ -179,3 +180,40 @@ def test_nvenc_failure_reason_is_readable(hw):
     assert "no NVIDIA GPU" in hw._nvenc_failure_reason(raw) and "0x55" not in hw._nvenc_failure_reason(raw)
     other = hw._nvenc_failure_reason("[h264_nvenc @ 0x1] OpenEncodeSessionEx failed: unsupported device (2)\n")
     assert other == "NVENC test encode failed, using libx264: OpenEncodeSessionEx failed: unsupported device (2)"
+
+
+def test_host_snapshot_is_read_and_normalised(hw, settings):
+    p = settings.data_dir / "hardware" / "host.json"
+    assert not hw.host_snapshot(settings)["available"]
+    p.parent.mkdir(parents=True, exist_ok=True)
+    snap = {"taken_at": __import__("time").time() - 60, "cpu": {"model": "CPU X", "threads": 12}, "memory": {"total_gb": 15.7},
+            "nvidia": {"name": "GPU Y", "vram_total_mb": 4096, "driver": "610.78"}, "drives": {"letter": "D:", "free_gb": 80}}
+    p.write_text("﻿" + json.dumps(snap), encoding="utf-8")  # PowerShell may write a BOM
+    h = hw.host_snapshot(settings)
+    assert h["available"] and not h["stale"] and h["nvidia"][0]["name"] == "GPU Y" and h["drives"][0]["letter"] == "D:"
+    p.write_text("not json", encoding="utf-8")
+    assert not hw.host_snapshot(settings)["available"]
+
+
+def test_hardware_change_invalidates_cached_results_and_benchmarks(hw, settings, monkeypatch):
+    gpu = {"present": False, "gpus": [], "reason": "none"}
+    monkeypatch.setattr(hw, "nvidia", lambda ttl=5: gpu)
+    first = hw.hardware_changes(settings)
+    assert first["changed_now"] == []  # first run only records the baseline
+    hw._cache["nvenc"] = (0, {"working": True})
+    hw.record_benchmark(settings, "encode_libx264", 1.0, realtime_x=3.0)
+    assert hw.encode_speeds(settings) == {"libx264": 3.0}
+    hw.clear_cache()
+    gpu.update(present=True, gpus=[{"name": "RTX", "vram_total_gb": 4.0, "driver": "610"}])
+    hw._cache["nvenc"] = (__import__("time").monotonic(), {"working": True})
+    second = hw.hardware_changes(settings)
+    assert second["changed_now"] == ["gpus"] and second["id"] != first["id"]
+    assert "nvenc" not in hw._cache  # re-tested on the new hardware
+    assert hw.encode_speeds(settings) == {}  # the old machine's benchmark no longer counts
+    saved = json.loads((settings.data_dir / "hardware" / "fingerprint.json").read_text(encoding="utf-8"))
+    assert saved["history"][-1]["changed"] == ["gpus"]
+
+
+def test_container_limits_without_cgroup_files_are_unknown(hw, monkeypatch):
+    monkeypatch.setattr(hw, "_read_int", lambda path: None)
+    assert hw.container_limits() == {"memory_limit_gb": None, "memory_used_gb": None, "cpu_limit": None}

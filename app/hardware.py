@@ -12,6 +12,7 @@ All checks are cheap and cached; the slow ones (CUDA test, NVENC test encode) ru
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -452,6 +453,116 @@ def docker_gpu() -> dict:
     }
 
 
+# ------------------------------------------------------------------ host snapshot, container limits, change detection
+HOST_STALE_S = 24 * 3600
+
+
+def host_snapshot(settings: Settings) -> dict:
+    """Windows host facts written by ``scripts\\check-hardware.ps1 -Snapshot`` (start-studio.ps1 runs it on every start).
+    A container cannot query the host itself; nothing here executes host commands."""
+    p = settings.data_dir / "hardware" / "host.json"
+    try:
+        d = json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {"available": False, "reason": "no host snapshot yet: run scripts\\check-hardware.ps1 -Snapshot (setup and start do it)"}
+    if not isinstance(d, dict):
+        return {"available": False, "reason": "host snapshot is not valid JSON"}
+    age = max(0.0, time.time() - float(d.get("taken_at") or 0))
+    for key in ("nvidia", "drives", "disks", "display_adapters"):  # PowerShell writes one item as an object
+        if isinstance(d.get(key), dict):
+            d[key] = [d[key]]
+    return d | {"available": True, "age_s": round(age), "stale": age > HOST_STALE_S}
+
+
+def _read_int(path: str) -> int | None:
+    try:
+        v = Path(path).read_text().split()[0]
+        return None if v == "max" else int(v)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def container_limits() -> dict:
+    """This container's own cgroup limits (Compose mem_limit/cpus), separate from the Docker VM's total memory."""
+    mem_max = _read_int("/sys/fs/cgroup/memory.max")
+    if mem_max is None:
+        mem_max = _read_int("/sys/fs/cgroup/memory/memory.limit_in_bytes")
+        if mem_max and mem_max > 1 << 60:
+            mem_max = None
+    cur = _read_int("/sys/fs/cgroup/memory.current") or _read_int("/sys/fs/cgroup/memory/memory.usage_in_bytes")
+    cpus = None
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        cpus = None if quota == "max" else round(int(quota) / int(period), 2)
+    except (OSError, ValueError):
+        pass
+    return {
+        "memory_limit_gb": round(mem_max / 1024**3, 2) if mem_max else None,
+        "memory_used_gb": round(cur / 1024**3, 2) if cur else None,
+        "cpu_limit": cpus,
+    }
+
+
+def memory_headroom_gb() -> float | None:
+    """RAM this process can still use: the smaller of the VM's available memory and the container limit headroom."""
+    m, c = memory(), container_limits()
+    vals = [v for v in (m.get("available_gb"),) if v]
+    if c["memory_limit_gb"] and c["memory_used_gb"] is not None:
+        vals.append(round(c["memory_limit_gb"] - c["memory_used_gb"], 2))
+    return min(vals) if vals else None
+
+
+def fingerprint(settings: Settings) -> dict:
+    """What counts as 'this hardware'. A change (new PC, RAM/GPU/driver upgrade, Docker resources) invalidates
+    cached test results and benchmarks so nothing measured on the old setup is reused."""
+    host = host_snapshot(settings)
+    gpu = nvidia(ttl=60)
+    m = memory()
+    fp = {
+        "cpu": cpu().get("model"),
+        "threads": cpu().get("threads"),
+        "ram_gb": round(float(m.get("total_gb") or 0)),
+        "gpus": sorted(f"{g['name']}|{g['vram_total_gb']}|{g['driver']}" for g in gpu.get("gpus", [])),
+    }
+    if host.get("available"):
+        fp["host_cpu"] = (host.get("cpu") or {}).get("model")
+        fp["host_ram_gb"] = round(float((host.get("memory") or {}).get("total_gb") or 0))
+        fp["host_gpus"] = sorted(f"{g.get('name')}|{g.get('vram_total_mb')}|{g.get('driver')}" for g in host.get("nvidia") or [])
+        fp["docker_engine"] = (host.get("docker") or {}).get("engine")
+    fp["id"] = hashlib.sha256(json.dumps(fp, sort_keys=True).encode()).hexdigest()[:12]
+    return fp
+
+
+def hardware_changes(settings: Settings) -> dict:
+    """Compare with the last saved fingerprint; on a change, forget cached CUDA/NVENC results and keep a history."""
+    def detect() -> dict:
+        now = fingerprint(settings)
+        path = settings.data_dir / "hardware" / "fingerprint.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = {}
+        prev = saved.get("current") or {}
+        history = list(saved.get("history") or [])
+        changed = [k for k in sorted(set(now) | set(prev)) if k != "id" and prev and now.get(k) != prev.get(k)]
+        if not prev or changed:
+            if changed:
+                history.append({"at": time.time(), "changed": changed, "before": {k: prev.get(k) for k in changed},
+                                "after": {k: now.get(k) for k in changed}})
+                with _lock:
+                    for key in ("nvenc", "torch_cuda"):
+                        _cache.pop(key, None)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"current": now, "since": time.time(), "history": history[-20:]}, ensure_ascii=False, indent=1),
+                           encoding="utf-8")
+            tmp.replace(path)
+            saved = {"since": time.time()}
+        return {"id": now["id"], "since": saved.get("since"), "changed_now": changed, "history": history[-5:]}
+
+    return _cached("fingerprint", 300, detect)
+
+
 # ------------------------------------------------------------------ profile
 def auto_profile(gpu: dict) -> str:
     if not gpu.get("present"):
@@ -543,6 +654,7 @@ def record_benchmark(
         "seconds": round(seconds, 2),
         "profile": profile(settings)["name"],
         "host": platform.node(),
+        "fp": hardware_changes(settings)["id"],
     } | info
     with _bench_path(settings).open("a", encoding="utf-8") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -563,12 +675,14 @@ def benchmarks(settings: Settings, limit: int = 200) -> list[dict]:
 
 
 def encode_speeds(settings: Settings) -> dict[str, float]:
-    """Latest measured real-time factor per encoder on *this* machine (rows from another PC are ignored)."""
+    """Latest measured real-time factor per encoder on *this* hardware: rows carry the hardware fingerprint, so results
+    from another PC or from before an upgrade are ignored (old rows without one fall back to the host name)."""
     out: dict[str, float] = {}
-    host = platform.node()
+    host, fp = platform.node(), hardware_changes(settings)["id"]
     for row in benchmarks(settings, limit=500):
         task = str(row.get("task", ""))
-        if row.get("host") == host and task.startswith("encode_") and row.get("realtime_x"):
+        same = row.get("fp") == fp if row.get("fp") else row.get("host") == host
+        if same and task.startswith("encode_") and row.get("realtime_x"):
             out[task.removeprefix("encode_")] = float(row["realtime_x"])  # type: ignore[arg-type]
     return out
 
@@ -685,7 +799,11 @@ def report(settings: Settings, deep: bool = False) -> dict:
         "profile": profile(settings),
         "nvenc": nvenc(settings),
         "encoder": encoder(settings),
-        "docker": docker_gpu(),
+        "docker": docker_gpu() | {"container": container_limits()},
+        "host": host_snapshot(settings),
+        "hardware_id": hardware_changes(settings),
+        "memory_headroom_gb": memory_headroom_gb(),
+        "checked_at": time.time(),
         "heavy_task": heavy.holder(settings),
         "profiles": list(NAMES),
         "benchmarks": benchmarks(settings, 20),

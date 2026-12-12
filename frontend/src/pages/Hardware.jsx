@@ -16,6 +16,7 @@ import {
   Spinner,
   useToast,
 } from "../components/ui.jsx";
+import HostHardware from "../components/HostHardware.jsx";
 
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 const yes = (b) => (b ? "✓" : "—");
@@ -98,9 +99,13 @@ export default function Hardware() {
         </div>
       </header>
       <ErrorBox error={error} />
+      <HostHardware r={r} />
       <div className="grid-3">
         <section className="card">
-          <h2>{t("hw_cpu")}</h2>
+          <h2>
+            {t("hw_cpu")}
+            {r.docker.in_docker && <span className="muted small"> ({t("hw_in_docker")})</span>}
+          </h2>
           <p>{r.cpu.model}</p>
           <p className="muted">
             {fill(t("hw_threads"), { n: r.cpu.threads })}
@@ -119,7 +124,10 @@ export default function Hardware() {
           {r.docker.in_docker && <p className="muted">{t("hw_ram_note")}</p>}
         </section>
         <section className="card">
-          <h2>{t("hw_gpu")}</h2>
+          <h2>
+            {t("hw_gpu")}
+            {r.docker.in_docker && <span className="muted small"> ({t("hw_in_docker")})</span>}
+          </h2>
           {g ? (
             <>
               <p>

@@ -1,7 +1,70 @@
 # Report this PC's hardware for TUFU AI Studio: CPU, RAM, GPUs, disk, WSL, Docker, NVIDIA driver, and the profile
 # the studio would choose. Read-only. Usage: powershell -ExecutionPolicy Bypass -File scripts\check-hardware.ps1 [-Json]
-param([switch]$Json, [int]$Port = 8090)
+# -Snapshot writes data\hardware\host.json (Windows host facts a container cannot see; shown on the Hardware page).
+# It runs only read-only queries and stores no secrets. start-studio.ps1 refreshes it on every start.
+param([switch]$Json, [switch]$Snapshot, [int]$Port = 8090)
 . "$PSScriptRoot\lib\tufu-common.ps1"
+
+function Get-HostSnapshot {
+  $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+  $os = Get-CimInstance Win32_OperatingSystem
+  $cs = Get-CimInstance Win32_ComputerSystem
+  $snap = [ordered]@{
+    taken_at = [DateTimeOffset]::Now.ToUnixTimeSeconds(); computer = $env:COMPUTERNAME
+    os = ($os.Caption + " " + $os.Version).Trim()
+    cpu = [ordered]@{ model = $cpu.Name.Trim(); manufacturer = $cpu.Manufacturer; cores = $cpu.NumberOfCores; threads = $cpu.NumberOfLogicalProcessors; utilization_pct = $cpu.LoadPercentage }
+    memory = [ordered]@{ total_gb = [math]::Round($cs.TotalPhysicalMemory / 1GB, 1); available_gb = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
+      pagefile = @(Get-CimInstance Win32_PageFileUsage | ForEach-Object { [ordered]@{ path = $_.Name; allocated_mb = $_.AllocatedBaseSize; peak_mb = $_.PeakUsage } }) }
+    hypervisor_present = [bool]$cs.HypervisorPresent
+    power_plan = ((& powercfg /getactivescheme 2>$null) -join " " -replace '^.*\((.*)\)\s*$', '$1').Trim()
+    display_adapters = @(Get-CimInstance Win32_VideoController | ForEach-Object { [ordered]@{ name = $_.Name; driver = $_.DriverVersion } })
+    nvidia = @(); drives = @(); disks = @(); docker = [ordered]@{}; native_services = [ordered]@{}
+  }
+  if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+    $q = "name,memory.total,memory.used,memory.free,driver_version,temperature.gpu,utilization.gpu,compute_cap,driver_model.current"
+    $cudaVer = $null
+    if (((& nvidia-smi 2>$null) -join " ") -match 'CUDA (?:UMD )?Version:\s*([0-9.]+)') { $cudaVer = $Matches[1] }
+    $snap.nvidia = @(& nvidia-smi "--query-gpu=$q" --format=csv,noheader,nounits 2>$null | ForEach-Object {
+      $f = $_ -split ',\s*'
+      [ordered]@{ name = $f[0]; vram_total_mb = [int]$f[1]; vram_used_mb = [int]$f[2]; vram_free_mb = [int]$f[3]; driver = $f[4]
+        temperature_c = $f[5]; utilization_pct = $f[6]; compute_capability = $f[7]; driver_model = $f[8]; cuda_driver_version = $cudaVer }
+    })
+  }
+  $snap.drives = @(Get-Volume | Where-Object { $_.DriveLetter -and $_.Size -gt 0 } | ForEach-Object {
+    [ordered]@{ letter = "$($_.DriveLetter):"; label = $_.FileSystemLabel; filesystem = $_.FileSystem; type = "$($_.DriveType)"
+      total_gb = [math]::Round($_.Size / 1GB, 1); free_gb = [math]::Round($_.SizeRemaining / 1GB, 1) } })
+  $snap.disks = @(Get-PhysicalDisk | ForEach-Object { [ordered]@{ name = $_.FriendlyName; media = "$($_.MediaType)"; bus = "$($_.BusType)"; size_gb = [math]::Round($_.Size / 1GB) } })
+  $root = Get-TufuRoot
+  $snap.project = [ordered]@{ path_drive = (Split-Path -Qualifier $root); data_dir = (Join-Path $root "data") }
+  $ds = Join-Path $env:APPDATA "Docker\settings-store.json"
+  if (Test-Path -LiteralPath $ds) {
+    $j = Get-Content -Raw -LiteralPath $ds | ConvertFrom-Json  # only the resource keys below are kept
+    $snap.docker.engine = $j.EngineTypeWindows; $snap.docker.memory_mib_setting = $j.MemoryMiB; $snap.docker.cpus_setting = $j.Cpus; $snap.docker.swap_mib_setting = $j.SwapMiB
+    $snap.docker.wsl2_engine = [bool]($j.EngineTypeWindows -eq "wsl2" -or ($null -eq $j.EngineTypeWindows -and $j.wslEngineEnabled))
+  }
+  $snap.docker.wslconfig_present = Test-Path (Join-Path $env:USERPROFILE ".wslconfig")
+  if (Test-DockerReady) {
+    $info = (& docker info --format "{{.MemTotal}}|{{.NCPU}}|{{.ServerVersion}}|{{.OperatingSystem}}" 2>$null) -split '\|'
+    if ($info.Count -ge 4) { $snap.docker.vm_memory_gb = [math]::Round([double]$info[0] / 1GB, 1); $snap.docker.vm_cpus = [int]$info[1]; $snap.docker.version = $info[2]; $snap.docker.os = $info[3] }
+    $snap.docker.compose_version = ((& docker compose version --short 2>$null) -join "").Trim()
+    $snap.docker.disk_usage = @(& docker system df --format "{{.Type}}|{{.Size}}|{{.Reclaimable}}" 2>$null | ForEach-Object { $f = $_ -split '\|'; [ordered]@{ type = $f[0]; size = $f[1]; reclaimable = $f[2] } })
+  } else { $snap.docker.version = "not running" }
+  foreach ($svc in @(@("ollama", 11434, "/api/version"), @("comfyui", 8188, "/system_stats"), @("imagegen", 8110, "/health"))) {
+    try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri ("http://127.0.0.1:{0}{1}" -f $svc[1], $svc[2]) | Out-Null; $snap.native_services[$svc[0]] = "running" }
+    catch { $snap.native_services[$svc[0]] = "not running" }
+  }
+  return $snap
+}
+
+if ($Snapshot) {
+  $out = Join-Path (Get-TufuRoot) "data\hardware"
+  New-Item -ItemType Directory -Force $out | Out-Null
+  $snapJson = (Get-HostSnapshot) | ConvertTo-Json -Depth 6
+  [IO.File]::WriteAllText((Join-Path $out "host.json.tmp"), $snapJson, (New-Object Text.UTF8Encoding $false))
+  Move-Item -Force (Join-Path $out "host.json.tmp") (Join-Path $out "host.json")
+  if ($Json) { $snapJson } else { Write-Output "Host snapshot written: $(Join-Path $out 'host.json')" }
+  return
+}
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $os = Get-CimInstance Win32_OperatingSystem
 $gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object { [ordered]@{ name = $_.Name; driver = $_.DriverVersion } })
