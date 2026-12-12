@@ -5,7 +5,7 @@
 Docker Desktop runs the Docker VMM engine, which cannot pass the RTX 2050 into containers. Options: (a) keep it and use
 native Windows GPU services (current state: Khmer writing already goes to GPU Ollama automatically; start
 `scripts\start-local-ai.ps1` and set `IMAGEGEN_URL`/`COMFYUI_URL` to `http://host.docker.internal:8110`/`:8188` for
-images/video; that route is untested for these two), or (b) switch Docker Desktop to the WSL2 engine (owner approval: empty image store, ≈25 GB rebuild/re-pull,
+images; ComfyUI video from Docker is verified, COMFYUI_URL=auto), or (b) switch Docker Desktop to the WSL2 engine (owner approval: empty image store, ≈25 GB rebuild/re-pull,
 Ollama models re-pulled, the `oracle12c` container hidden until switched back), then `setup.ps1 -Gpu` and
 `scripts\check-gpu.ps1`. Also pending: the two owner-paused `real_video` jobs (77af32be6b45, df50c8f077d8) need
 ComfyUI; incomplete faster-whisper base/small downloads (no model.bin) need re-download approval.

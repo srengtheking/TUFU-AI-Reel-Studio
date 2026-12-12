@@ -1483,3 +1483,17 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
 - Tests: new `test_khmer_check_is_done_by_the_person_approving`, `test_khmer_check_stays_separate_when_it_cannot_be_shown_or_is_switched_off`,
   `test_queue_uses_current_account_permissions`, `test_queue_stops_posting_to_an_account_removed_during_the_day` (both fail on the old code).
 
+## 2026-12-12 Local AI video from Docker through Windows ComfyUI (branch feat/local-video-via-comfyui)
+- Realistic AI Video page said "No NVIDIA GPU visible: no video model can run locally" and listed remote-only models as
+  "Usable now". Causes: COMFYUI_URL empty in Docker; local verdict used the container's GPU (none, Docker VMM); benchmarks
+  matched only the container host name, so the 2026-12-11 Wan 2.1 run on this PC was ignored.
+- Fix: compose `COMFYUI_URL=${COMFYUI_URL:-auto}`; config `_auto_url` (host.docker.internal in Docker, 127.0.0.1 natively;
+  auto implies COMFYUI_VIDEO_COST=free unless set); catalog `gpu_info` uses ComfyUI's /system_stats CUDA device, or names
+  the Windows GPU from the host snapshot when ComfyUI is off; `measured_runs` accepts the Windows computer name; page splits
+  "On this PC (local GPU)" from "Online (free Hugging Face GPU)" with a data note; production hardware line updated.
+- Live: ComfyUI started (`start-local-ai.ps1 -Services comfyui`); page: GPU RTX 2050 4 GB (ComfyUI on Windows), local
+  wan21-t2v-1.3b, online ltx-video-2b + wan22-i2v-a14b. End-to-end from the worker: videogen.generate(provider comfyui,
+  wan21-1.3b, 2 s 9:16) succeeded in 477 s; vp9 480x832 16 fps 33 frames; motionqc verdict generative_motion (21 % of points
+  move independently); frames inspected: bird flying, palms moving. Images unaffected (ComfyUI has no SD checkpoint).
+- Tests: `test_local_video_uses_comfyuis_gpu_when_the_container_has_none`, `test_comfyui_url_auto`.
+

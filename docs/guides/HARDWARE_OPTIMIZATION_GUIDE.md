@@ -22,9 +22,13 @@ on 127.0.0.1 only (see LOCAL_GPU_SETUP.md):
 - **Ollama for Windows** (GPU): used automatically for the Khmer model. `OLLAMA_GPU_URL=auto` means
   `http://host.docker.internal:11434` inside Docker; when the Docker Ollama lacks `OLLAMA_MODEL_KM` but the GPU Ollama
   has it, Khmer writing goes there. `OLLAMA_GPU_URL=off` disables this. English keeps using `OLLAMA_MODEL` on the main Ollama.
-- **Image service / ComfyUI**: `scripts\start-local-ai.ps1`; point `IMAGEGEN_URL` / `COMFYUI_URL` at
-  `http://host.docker.internal:8110` / `:8188` in `.env` to use them from Docker (route verified for Ollama only;
-  not yet tested for these two because they were not running on 2026-12-12).
+- **ComfyUI (local AI video)**: `scripts\start-local-ai.ps1 -Services comfyui`. Compose sets `COMFYUI_URL=auto`
+  (= `http://host.docker.internal:8188` inside Docker; set your own URL in `.env` to override), and a ComfyUI found
+  this way counts as free. The Realistic AI Video page then judges local models by ComfyUI's own GPU, not the
+  container's. Verified 2026-12-12: worker container → Windows ComfyUI → Wan 2.1 T2V 1.3B, 2 s 480x832 clip in 477 s,
+  motion check `generative_motion`.
+- **Image service**: `scripts\start-local-ai.ps1 -Services imagegen`; set `IMAGEGEN_URL=http://host.docker.internal:8110`
+  in `.env` to use it from Docker (not yet tested from Docker).
 
 To get the GPU *inside* containers instead, Docker Desktop must use the WSL2 engine (Settings → General → "Use the
 WSL 2 based engine"). That starts with an empty image/volume store and hides containers of the current engine
