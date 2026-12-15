@@ -330,7 +330,7 @@
   "k_voice_clone_compare": "Voice comparison",
   "k_legacy": "Older video",
   "m_intro": "Load of this computer, measured every 3 seconds while this page is open.",
-  "m_container": "These numbers are from inside Docker. The Hardware page shows the Windows computer.",
+  "m_container": "CPU, RAM and storage are measured inside Docker; the GPU is the Windows graphics card. The Hardware page shows the whole Windows computer.",
   "m_window": "last {n} seconds",
   "m_model": "Model",
   "m_cores": "Cores / threads",

@@ -1575,3 +1575,16 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
 - Limits seen: boat, shore and sky differ between shots (no local image-to-video model); the shot types had little visible effect.
   The 4 h job limit is still untested (no job ran longer than 60 min).
 - Next action: let the owner give each shot of a prompt production its own subject.
+
+## 2026-12-15 Shot subjects, Start/Stop for local AI, live GPU
+- Prompt productions: an optional subject per shot (max 300 characters). The main prompt then gives the setting; the shot starts fresh instead
+  of from the previous frame. "Your own camera words" are now looked for only in the owner's text (the planner's "previous shot" matched).
+- GPU card showed "-": Docker VMM gives containers no GPU, so only the name from the last startup check was known. New Windows helper
+  `scripts\host-helper.ps1` writes live readings to `data\host\status.json`; readings older than 20 s are not shown as live.
+- Start/Stop buttons (System monitor, Realistic AI Video) through the same helper: `GET/POST /api/local-ai`, fixed actions and names only.
+- `start-local-ai.ps1 -Stop` ended only the image service's launcher and left the server running; it now ends the whole process tree and
+  checks that the process belongs to the local AI folder.
+- Evidence: live on this PC: imagegen stopped (6 s, no process left) and started (24 s) through the API; GPU live in the metrics; browser check of
+  both pages in English, and the monitor in Khmer at 390 px; 23 interface unit tests; full pytest result in the commit message.
+- Not run: a production with shot subjects on the GPU; ComfyUI stop/start through the button (same code path); the helper after a Windows restart.
+- Note: `IMAGEGEN_URL` points to the Docker image service, so the studio does not use the Windows one; the card says so.

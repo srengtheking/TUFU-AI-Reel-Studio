@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import hardware, storage
+from . import hardware, hosthelper, storage
 from .config import get_settings
 from .repository import JobRepo
 
@@ -114,6 +114,28 @@ def benchmark(ollama: bool = False) -> dict:
     if ollama:
         results.append(hardware.benchmark_ollama(s))
     return {"results": results, "nvenc": hardware.nvenc(s)}
+
+
+@router.get("/api/local-ai")
+def local_ai() -> dict:
+    """ComfyUI and the image service on Windows: installed, running, and the last start or stop."""
+    s = get_settings()
+    return hosthelper.report(s) | {"jobs_running": JobRepo(s).list(limit=1, status="running")[1]}
+
+
+class LocalAIIn(BaseModel):
+    action: str = Field(pattern=r"^(start|stop)$")
+    services: list[str] = Field(default=list(hosthelper.SERVICES), min_length=1, max_length=2)
+
+
+@router.post("/api/local-ai", status_code=202)
+def local_ai_run(b: LocalAIIn) -> dict:
+    try:
+        return hosthelper.request(get_settings(), b.action, b.services)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except hosthelper.HelperError as e:
+        raise HTTPException(409, str(e)) from e
 
 
 @router.get("/api/storage")

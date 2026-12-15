@@ -4,10 +4,11 @@ productions (shot-by-shot generation with automatic repair and owner review)."""
 from __future__ import annotations
 
 from pathlib import Path as FsPath
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from .api import job_out
 from .config import get_settings
@@ -109,6 +110,8 @@ class ProductionIn(BaseModel):
     clip_seconds: float = Field(default=5.0, ge=2, le=8)
     provider: str = Field(default="auto", pattern=r"^[a-z0-9_]{1,30}$")
     style: str = Field(default="realistic", pattern=r"^(realistic|2d_animation|3d_animation|anime)$")
+    # what each shot shows, in order ("" = the prompt's own subject); only for source=prompt
+    subjects: list[Annotated[str, StringConstraints(max_length=300)]] = Field(default=[], max_length=12)
     start: bool = False
 
 
@@ -130,7 +133,7 @@ def create_production(b: ProductionIn) -> dict:
     try:
         pr = production.create(s, source=b.source, mode=b.mode, title=b.title, prompt=b.prompt, seconds=b.seconds,
                                project_id=b.project_id, version=b.version, aspect=b.aspect, clip_seconds=b.clip_seconds,
-                               provider=b.provider, style=b.style)
+                               provider=b.provider, style=b.style, subjects=b.subjects)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     except Exception as e:  # noqa: BLE001 - movie not found etc.

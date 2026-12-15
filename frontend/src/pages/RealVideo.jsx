@@ -1,6 +1,7 @@
 import { FiFilm, FiPlay, FiRefreshCw } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate } from "../api.js";
+import LocalAI from "../components/LocalAI.jsx";
 import { useI18n } from "../i18n.jsx";
 import {
   Empty,
@@ -88,6 +89,7 @@ export default function RealVideo() {
           <dd className="muted">{st.lip_sync}</dd>
         </dl>
       </section>
+      <LocalAI />
       <NewProduction
         onCreated={(p) => {
           load();
@@ -150,6 +152,7 @@ function NewProduction({ onCreated }) {
   const [f, setF] = useState({
     source: "prompt",
     prompt: "",
+    subjects: [],
     seconds: 5,
     clip_seconds: 5,
     aspect: "9:16",
@@ -178,8 +181,12 @@ function NewProduction({ onCreated }) {
       .catch(setError);
   }, [f.source, f.project_id]);
 
+  // the server plans the same number of shots: production.prompt_shots
+  const shots = Math.max(1, Math.min(12, Math.ceil(Number(f.seconds) / Number(f.clip_seconds)) || 1));
+  const subjects = Array.from({ length: shots }, (_, i) => f.subjects[i] || "");
   const body = () => ({
     ...f,
+    subjects: f.source === "prompt" && shots > 1 ? subjects : [],
     seconds: Number(f.seconds),
     clip_seconds: Number(f.clip_seconds),
     version: f.source === "movie" ? Number(f.version) : 0,
@@ -287,6 +294,26 @@ function NewProduction({ onCreated }) {
           />
         </Field>
       </div>
+      {f.source === "prompt" && (shots > 1 ? (
+        <fieldset className="shot-subjects">
+          <legend>{t("rv_subjects")}</legend>
+          <p className="muted small">{t("rv_subjects_hint")}</p>
+          <div className="shot-subject-grid">
+            {subjects.map((value, i) => (
+              <Field key={i} label={`${t("rv_shot")} ${i + 1}`}>
+                <input
+                  value={value}
+                  maxLength={300}
+                  placeholder={t("rv_subject_ph")}
+                  onChange={(e) => setF({ ...f, subjects: subjects.map((x, k) => (k === i ? e.target.value : x)) })}
+                />
+              </Field>
+            ))}
+          </div>
+        </fieldset>
+      ) : (
+        <p className="muted small">{t("rv_subjects_one")}</p>
+      ))}
       <div className="row">
         {f.source === "movie" && (
           <button className="btn" disabled={!f.project_id || noBoard} onClick={showPlan}>

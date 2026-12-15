@@ -16,6 +16,7 @@ param(
 . "$PSScriptRoot\lib\tufu-common.ps1"
 $root = Get-TufuRoot
 if (-not $LocalAiRoot) { $LocalAiRoot = Join-Path (Split-Path -Parent $root) "tufu-local-ai" }
+$Services = @($Services | ForEach-Object { $_ -split "," } | Where-Object { $_ })  # "-File ... -Services a,b" arrives as one text
 $logs = Join-Path $root "data\logs"
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 $pidDir = Join-Path $LocalAiRoot "pids"
@@ -26,7 +27,13 @@ function Stop-LocalService([string]$name) {
   if (-not (Test-Path $pf)) { Write-TufuLog "${name}: not started by this script" "local-ai"; return }
   $id = [int](Get-Content $pf)
   $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-  if ($p) { Stop-Process -Id $id -Force; Write-TufuLog "${name}: stopped (pid $id)" "local-ai" }
+  # Windows reuses process numbers: only a program from the local AI folder is stopped, together with its child processes
+  # (the image service's python.exe is a launcher; the server itself runs in a child).
+  if ($p -and $p.Path -and $p.Path.StartsWith($LocalAiRoot, [StringComparison]::OrdinalIgnoreCase)) {
+    $null = & taskkill.exe /PID $id /T /F
+    if ($LASTEXITCODE -ne 0) { Write-TufuLog "${name}: could not be stopped (pid $id)" "local-ai"; return }
+    Write-TufuLog "${name}: stopped (pid $id)" "local-ai"
+  } else { Write-TufuLog "${name}: was not running any more" "local-ai" }
   Remove-Item $pf -Force
 }
 

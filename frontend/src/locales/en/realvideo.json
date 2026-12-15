@@ -90,5 +90,9 @@
   "v_corrupt": "unreadable",
   "v_failed": "provider error",
   "rv_person_found": "person in {k}/{n} frames",
-  "rv_person_missing": "rejected: no person found (subject check)"
+  "rv_person_missing": "rejected: no person found (subject check)",
+  "rv_subjects": "Subject of each shot (optional)",
+  "rv_subjects_hint": "Write what each shot shows. Use the main text above for the place, light and mood. An empty shot shows the main text.",
+  "rv_subject_ph": "White birds fly low over the water",
+  "rv_subjects_one": "Make the length longer than one shot to give each shot its own subject."
 }

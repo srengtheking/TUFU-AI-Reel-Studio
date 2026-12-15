@@ -1,5 +1,6 @@
 import { LuActivity, LuCpu, LuGauge, LuHardDrive, LuMemoryStick, LuMonitor } from "react-icons/lu";
 import { Card, ErrorState, PageHead, Ring, Skeleton, Sparkline, StatusIndicator } from "../components/kit.jsx";
+import LocalAI from "../components/LocalAI.jsx";
 import { useI18n } from "../i18n.jsx";
 import { useLive, useMetrics } from "../lib/live.js";
 import { Health } from "./Autopilot.jsx";
@@ -40,6 +41,7 @@ export default function Monitor() {
           [t("status"), m.gpu.live === false ? t("m_not_live") : null]] : [[t("status"), m.gpu_reason || t("d_no_gpu")]]} />
         <Meter icon={LuHardDrive} title={t("s_storage")} value={m.disk.used_pct} tone="orange" history={m.history.disk} rows={[[t("m_free"), gb(m.disk.free_gb)], [t("total"), gb(m.disk.total_gb)], [t("m_keep_free"), gb(m.disk.min_free_gb)]]} />
       </div>
+      <LocalAI />
       {health && (
         <Card title={t("n_services")} icon={LuMonitor} actions={<a href="#/system">{t("e_details")}</a>}>
           <div className="services">

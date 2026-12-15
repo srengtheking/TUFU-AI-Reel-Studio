@@ -13,7 +13,7 @@ import time
 from fastapi import APIRouter, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
-from . import hardware, modelhub, poster
+from . import hardware, hosthelper, modelhub, poster
 from .approvals import DECIDABLE
 from .config import VERSION, Settings, get_settings
 from .db import session
@@ -38,9 +38,9 @@ def metrics() -> dict:
         g = gpu["gpus"][0]
         card = {"name": g["name"], "load_pct": g["utilization_pct"], "vram_used_gb": g["vram_used_gb"], "vram_total_gb": g["vram_total_gb"],
                 "temperature_c": g["temperature_c"], "live": True}
-    else:
+    elif not (card := hosthelper.gpu(s)):  # inside Docker: the Windows helper reads the card live
         host = hardware.host_snapshot(s)
-        if host.get("available") and host.get("nvidia"):  # inside Docker: the card's facts, not its live load
+        if host.get("available") and host.get("nvidia"):  # no helper running: the card's facts, not its live load
             g = host["nvidia"][0]
             card = {"name": g.get("name"), "load_pct": None, "vram_used_gb": None, "vram_total_gb": round((g.get("vram_total_mb") or 0) / 1024, 2),
                     "temperature_c": None, "live": False}

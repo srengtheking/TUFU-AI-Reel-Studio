@@ -498,3 +498,14 @@ def test_every_shot_of_a_prompt_production_is_a_different_request(client, run_jo
     own = production.prompt_shots("Close-up of a lotus flower in the wind", 8, 2)
     assert not any("wide shot" in s["prompt"] or "tracking shot" in s["prompt"] for s in own)  # the owner's framing wins
     assert "wide shot" not in production.prompt_shots("A boat on a lake", 2, 2)[0]["prompt"]
+
+
+def test_each_shot_can_have_its_own_subject(client):
+    base = {"prompt": "A calm lake at sunrise, golden light", "seconds": 8, "clip_seconds": 2}
+    shots = _create(client, **base, subjects=["A wooden boat drifts", "", "White birds fly low.", "Close-up of ripples"])["shots"]
+    assert "A wooden boat drifts. Setting: A calm lake" in shots[0]["prompt"] and "Setting:" not in shots[1]["prompt"]
+    assert [s["start_frame"] for s in shots] == ["text", "previous_last_frame", "text", "text"]  # a new subject starts fresh
+    assert "medium shot" in shots[2]["prompt"] and "wide shot" not in shots[3]["prompt"]  # "close-up" is the owner's framing
+    body = {"source": "prompt"} | base
+    assert client.post("/api/realvideo/productions", json=body | {"subjects": ["a", "b", "c", "d", "e"]}).status_code == 422
+    assert client.post("/api/realvideo/productions", json=body | {"subjects": ["x" * 301]}).status_code == 422

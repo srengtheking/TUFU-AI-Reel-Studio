@@ -110,26 +110,33 @@ def _shot_state(shot: dict) -> dict:
 OWN_CAMERA = re.compile(r"\b(close[- ]?ups?|shots?|pov|point[- ]of[- ]view|aerial|drone|camera)\b", re.I)
 
 
-def prompt_shots(prompt: str, seconds: float, clip_seconds: float, style: str = "realistic") -> list[dict]:
-    """A one-prompt production: consecutive shots of the same subject, each continuing from the last frame."""
+def prompt_shots(prompt: str, seconds: float, clip_seconds: float, style: str = "realistic", subjects: list[str] | None = None) -> list[dict]:
+    """A one-prompt production: consecutive shots of the same subject, each continuing from the last frame. A shot with its own
+    subject shows that instead, starts fresh, and takes the place, light and mood from the prompt."""
     n = max(1, min(12, math.ceil(seconds / clip_seconds)))
+    own = [" ".join(x.split()).rstrip(".") for x in subjects or []]
+    if any(own[n:]):
+        raise ValueError(f"There are {len(own)} shot subjects, but this length gives {n} shots")
+    own += [""] * (n - len(own))
     scene = {"visual": prompt, "location": "", "lighting": "", "summary": prompt}
     env = director.environment_of(scene)
-    own_camera = bool(OWN_CAMERA.search(prompt))  # the owner already described the framing: do not contradict it
     shots = []
     for k in range(n):
         kind = "wide" if k == 0 else ("tracking", "medium", "wide")[(k - 1) % 3]
         text = prompt.strip().rstrip(".")
-        if k:
+        if own[k]:
+            text = f"{own[k]}. Setting: {text}"
+        elif k:
             text += ", the same scene continues seamlessly from the previous shot"
         camera = director.CAMERA_FOR.get(kind, "steady camera")
-        framing = "" if own_camera or n == 1 else f"{kind} shot, {camera}"
+        # the owner already described the framing: do not contradict it
+        framing = "" if OWN_CAMERA.search(f"{own[k]} {prompt}") or n == 1 else f"{kind} shot, {camera}"
         shots.append({
             "id": f"p001-{k + 1:02d}", "scene": 1, "index": k, "type": kind, "camera": camera,
             "subjects": [], "environment_motion": env, "lighting": "", "time_of_day": director.time_of_day(scene), "location": "",
             "objects": [], "mood": "", "seconds": round(min(clip_seconds, max(2.0, seconds / n)), 2), "dialogue_lines": [],
-            "narration": False, "transition": "cut", "start_frame": "text" if k == 0 else "previous_last_frame",
-            "lip_sync": "none", "sfx": [], "style": style,
+            "narration": False, "transition": "cut", "start_frame": "text" if k == 0 or own[k] else "previous_last_frame",
+            "lip_sync": "none", "sfx": [], "style": style, "subject": own[k],
             "prompt": ". ".join(p for p in (director.STYLE_WORDS.get(style, "cinematic film footage"), framing, text,
                                             "continuous natural motion, no text") if p),
         })
@@ -162,7 +169,7 @@ def movie_plan(settings: Settings, project_id: str, version: int, clip_seconds: 
 
 def create(settings: Settings, *, source: str, mode: str = "", title: str = "", prompt: str = "", seconds: float = 5.0,
            project_id: str = "", version: int = 0, aspect: str = "9:16", clip_seconds: float = 5.0, provider: str = "auto",
-           style: str = "realistic", max_shots: int = 120) -> dict:
+           style: str = "realistic", max_shots: int = 120, subjects: list[str] | None = None) -> dict:
     mode = mode or settings.default_movie_mode
     if mode not in MODES:
         raise ValueError(f"Unknown production mode {mode}")
@@ -172,7 +179,7 @@ def create(settings: Settings, *, source: str, mode: str = "", title: str = "", 
     if source == "prompt":
         if len(prompt.strip()) < 5:
             raise ValueError("Write a prompt of at least a few words")
-        shots = prompt_shots(prompt, seconds, clip_seconds, style)
+        shots = prompt_shots(prompt, seconds, clip_seconds, style, subjects)
         title = title or prompt.strip()[:80]
     elif source == "movie":
         summary, shots = movie_plan(settings, project_id, version, clip_seconds)

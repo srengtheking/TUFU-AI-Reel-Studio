@@ -1559,3 +1559,34 @@
 .tl-lines .odd textarea {
   border-color: var(--error);
 }
+.local-ai-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 96px;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.local-ai-row > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.local-ai-help {
+  flex-wrap: wrap;
+}
+.local-ai-help code {
+  overflow-wrap: anywhere;
+}
+.shot-subjects {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  padding: 10px 14px 14px;
+  margin: 0;
+  min-width: 0;
+}
+.shot-subject-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px 14px;
+}

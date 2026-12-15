@@ -40,6 +40,11 @@ powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1          # C
 powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1 -Stop
 ```
 
+Or use **System monitor → Local AI on this PC** in the studio (also on the Realistic AI Video page): Start and Stop buttons. They need
+the Windows helper `scripts\host-helper.ps1`, which `start-studio.ps1` starts hidden. It also gives the studio the live GPU load, because
+Docker VMM cannot see the card. It opens no port: both sides use files in `data\host`, and only start/stop of these two services is
+accepted. By hand: `powershell -ExecutionPolicy Bypass -File scripts\host-helper.ps1` (`-Stop` ends it). Log: `data\logs\host-helper.log`.
+
 Point the studio at them (environment or `.env`):
 
 ```
