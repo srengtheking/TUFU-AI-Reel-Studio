@@ -1564,3 +1564,14 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
 - Evidence: pytest 632 passed (1 new), ruff clean; limit read back inside the restarted worker.
 - `JOB_TIMEOUT_S` covers a whole job, so a production with many local shots stopped after 60 min. Raised to 14400 (4 h) in this PC's
   `.env` at the owner's request; the default stays 3600. Not tested live with a long production.
+
+### Prompt productions repeated one clip for several shots
+- First live 8 s production (4 x 2 s, ComfyUI wan21-1.3b): shots 2-4 had the same words, so the same seed; without a start picture the
+  requests were identical and shots 3 and 4 reused shot 2's clip.
+- Fix: the shot id is part of the seed; prompts of multi-shot productions name the shot type and camera move, unless the owner's prompt
+  already describes the camera.
+- Evidence: pytest 633 passed (1 new), ruff clean. Live rerun b9d9d356: 4 different clips, all accepted on the first try, 32.5 min,
+  8.27 s 720x1280 H.264/AAC (upscaled from 480x832); two frames per shot inspected, no visible distortion.
+- Limits seen: boat, shore and sky differ between shots (no local image-to-video model); the shot types had little visible effect.
+  The 4 h job limit is still untested (no job ran longer than 60 min).
+- Next action: let the owner give each shot of a prompt production its own subject.

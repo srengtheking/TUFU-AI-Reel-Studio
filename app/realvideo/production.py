@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 import uuid
 from pathlib import Path
@@ -106,24 +107,30 @@ def _shot_state(shot: dict) -> dict:
     return shot | {"status": "planned", "attempts": [], "accepted": None, "owner_note": ""}
 
 
+OWN_CAMERA = re.compile(r"\b(close[- ]?ups?|shots?|pov|point[- ]of[- ]view|aerial|drone|camera)\b", re.I)
+
+
 def prompt_shots(prompt: str, seconds: float, clip_seconds: float, style: str = "realistic") -> list[dict]:
     """A one-prompt production: consecutive shots of the same subject, each continuing from the last frame."""
     n = max(1, min(12, math.ceil(seconds / clip_seconds)))
     scene = {"visual": prompt, "location": "", "lighting": "", "summary": prompt}
     env = director.environment_of(scene)
+    own_camera = bool(OWN_CAMERA.search(prompt))  # the owner already described the framing: do not contradict it
     shots = []
     for k in range(n):
         kind = "wide" if k == 0 else ("tracking", "medium", "wide")[(k - 1) % 3]
         text = prompt.strip().rstrip(".")
         if k:
             text += ", the same scene continues seamlessly from the previous shot"
+        camera = director.CAMERA_FOR.get(kind, "steady camera")
+        framing = "" if own_camera or n == 1 else f"{kind} shot, {camera}"
         shots.append({
-            "id": f"p001-{k + 1:02d}", "scene": 1, "index": k, "type": kind, "camera": director.CAMERA_FOR.get(kind, "steady camera"),
+            "id": f"p001-{k + 1:02d}", "scene": 1, "index": k, "type": kind, "camera": camera,
             "subjects": [], "environment_motion": env, "lighting": "", "time_of_day": director.time_of_day(scene), "location": "",
             "objects": [], "mood": "", "seconds": round(min(clip_seconds, max(2.0, seconds / n)), 2), "dialogue_lines": [],
             "narration": False, "transition": "cut", "start_frame": "text" if k == 0 else "previous_last_frame",
             "lip_sync": "none", "sfx": [], "style": style,
-            "prompt": ". ".join(p for p in (director.STYLE_WORDS.get(style, "cinematic film footage"), text,
+            "prompt": ". ".join(p for p in (director.STYLE_WORDS.get(style, "cinematic film footage"), framing, text,
                                             "continuous natural motion, no text") if p),
         })
         shots[-1]["key"] = hashlib.sha256(shots[-1]["prompt"].encode()).hexdigest()[:16]
@@ -260,7 +267,8 @@ def _overall(shots: list[dict]) -> str:
 
 # ------------------------------------------------------------------ generation
 def _seed(prod_id: str, shot: dict, attempt: int) -> int:
-    raw = f"{prod_id}:{shot['key']}:{attempt}:{shot.get('retry_round') or 0}"
+    # the shot id keeps two shots with the same words apart; otherwise the second one reuses the first one's clip
+    raw = f"{prod_id}:{shot['id']}:{shot['key']}:{attempt}:{shot.get('retry_round') or 0}"
     return int(hashlib.sha256(raw.encode()).hexdigest()[:8], 16) % (2**31 - 1)
 
 

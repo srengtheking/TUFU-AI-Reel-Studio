@@ -472,3 +472,29 @@ def test_refused_image_to_video_continues_from_text(client, run_jobs, fake_video
     run_jobs()
     out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
     assert modes == ["text", "image", "text"] and out["status"] == "cut_ready"
+
+
+def test_every_shot_of_a_prompt_production_is_a_different_request(client, run_jobs, fake_video, monkeypatch):
+    """Text-only model: shots without a start picture must still differ, or one clip is reused for all of them."""
+    from app import videogen
+    from app.realvideo import production
+
+    def choose(settings, req, name="auto", *a, **k):  # noqa: ANN001, ANN002, ANN003
+        if req.mode == "image":
+            raise videogen.PolicyError("text-to-video only")
+        return [("fake", "fake-t2v")]
+
+    monkeypatch.setattr(videogen, "choose", choose)
+    fake_video["script"]["sequence"] = ["generative"]
+    for prompt in ("A boat on a wide lake at sunrise", "Close-up of a lotus flower in the wind"):
+        fake_video["calls"].clear()
+        pr = _create(client, seconds=16, prompt=prompt)
+        client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+        run_jobs()
+        calls = fake_video["calls"]
+        assert len(calls) == 4 and len({c.seed for c in calls}) == 4
+    texts = [s["prompt"] for s in production.prompt_shots("A boat on a wide lake at sunrise", 8, 2)]
+    assert ["wide shot" in texts[0], "tracking shot" in texts[1], "medium shot" in texts[2], "wide shot" in texts[3]] == [True] * 4
+    own = production.prompt_shots("Close-up of a lotus flower in the wind", 8, 2)
+    assert not any("wide shot" in s["prompt"] or "tracking shot" in s["prompt"] for s in own)  # the owner's framing wins
+    assert "wide shot" not in production.prompt_shots("A boat on a lake", 2, 2)[0]["prompt"]
