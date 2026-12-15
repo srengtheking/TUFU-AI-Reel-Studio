@@ -66,7 +66,7 @@ PRESETS: dict[str, SpacePreset] = {
         "Wan 2.2 weights: Apache-2.0 (Wan-AI model card); Space: community demo, terms not verified.",
         "https://huggingface.co/Wan-AI/Wan2.2-I2V-A14B"),
 }
-SIZES = {"9:16": (480, 832), "16:9": (832, 480), "1:1": (512, 512)}  # multiples of 32, ~400k px (ZeroGPU friendly)
+SIZES = {"9:16": (480, 832), "16:9": (832, 480), "1:1": (512, 512), "4:5": (512, 640)}  # multiples of 32, ~400k px (ZeroGPU friendly)
 NEGATIVE = "worst quality, inconsistent motion, blurry, jittery, distorted, watermark, text"
 
 # Gradio jobs live in this process; they cannot be resumed after a restart (resumable = False)

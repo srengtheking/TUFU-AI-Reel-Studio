@@ -152,6 +152,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .assistant.translate import run as run_translate
 
         return run_translate(ctx)
+    if kind == "translate_draft":
+        from .assistant.translate import run_draft
+
+        return run_draft(ctx)
     if kind == "revision":
         from .assistant.hook import render_revision
 

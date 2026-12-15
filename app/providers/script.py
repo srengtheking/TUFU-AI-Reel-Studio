@@ -201,7 +201,7 @@ def from_ollama(
             data = ollama.generate_json(settings, prompt, STORYBOARD_SCHEMA, system=system)
     else:
         data = ollama.generate_json(settings, prompt, STORYBOARD_SCHEMA, system=system)
-    used = str(data.pop("_llm", "") or f"ollama:{settings.ollama_model}") if isinstance(data, dict) else ""
+    used = str(data.pop("_llm", "") or f"ollama:{ollama.with_choice(settings).ollama_model}") if isinstance(data, dict) else ""
     fallback_note = str(data.pop("_llm_note", "") or "") if isinstance(data, dict) else ""
     raw_scenes = data.get("scenes") if isinstance(data, dict) else None
     if not isinstance(raw_scenes, list) or not raw_scenes:

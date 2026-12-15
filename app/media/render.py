@@ -43,6 +43,21 @@ def cover(w: int, h: int) -> str:
     return f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1"
 
 
+def framing(w: int, h: int, sc: Scene | None = None) -> str:
+    """The scene's own rotation, fit and crop, filling ``w`` x ``h``. Without edits this is exactly ``cover``."""
+    if sc is None:
+        return cover(w, h)
+    pre = {90: "transpose=1,", 180: "hflip,vflip,", 270: "transpose=2,"}.get(sc.rotate, "")
+    if sc.fit == "contain":
+        return (f"{pre}scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,"
+                f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1")
+    if sc.zoom == 1.0 and not sc.pan_x and not sc.pan_y:
+        return pre + cover(w, h)
+    zw, zh = round(w * sc.zoom / 2) * 2, round(h * sc.zoom / 2) * 2
+    x, y = f"(iw-ow)*{0.5 + sc.pan_x / 2:.4f}", f"(ih-oh)*{0.5 + sc.pan_y / 2:.4f}"
+    return f"{pre}scale={zw}:{zh}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:{x}:{y},setsar=1"
+
+
 def motion_expr(motion: str, n: int) -> tuple[str, str, str]:
     N = max(1, n - 1)
     center_x, center_y = "(iw-iw/zoom)/2", "(ih-ih/zoom)/2"
@@ -157,6 +172,7 @@ def image_clip(
     size: tuple[int, int],
     out: Path,
     grade: str = "",
+    sc: Scene | None = None,
 ) -> None:
     w, h = size
     n = frames(seconds)
@@ -166,7 +182,7 @@ def image_clip(
     sw, sh = w * 2, h * 2  # oversample to reduce zoompan jitter
     # the grade runs before zoompan, i.e. once on the still instead of on every output frame
     pre = f"{grade}," if grade else ""
-    vf = f"{pre}{cover(sw, sh)},zoompan=z='{z}':x='{x}':y='{y}':d={n}:s={w}x{h}:fps={FPS},setsar=1,format=yuv420p"
+    vf = f"{pre}{framing(sw, sh, sc)},zoompan=z='{z}':x='{x}':y='{y}':d={n}:s={w}x{h}:fps={FPS},setsar=1,format=yuv420p"
     ctx.ffmpeg(["-i", src, "-vf", vf, "-frames:v", n, "-an", *INTERMEDIATE, out])
 
 
@@ -212,17 +228,21 @@ def video_clip(
     size: tuple[int, int],
     out: Path,
     grade: str = "",
+    sc: Scene | None = None,
 ) -> None:
     w, h = size
     n = frames(seconds)
+    speed = sc.speed if sc else 1.0
+    fast = "" if speed == 1.0 else f"setpts=(PTS-STARTPTS)/{speed:g},"
+    view = framing(w, h, sc)
     post = f",{grade}" if grade else ""
     src_dur, src_px = _clip_info(src)
-    if 0 < src_dur - trim_start < seconds - 0.05 and src_dur - trim_start <= 8 and 0 < src_px <= 1280 * 1280:
+    if speed == 1.0 and 0 < src_dur - trim_start < seconds - 0.05 and src_dur - trim_start <= 8 and 0 < src_px <= 1280 * 1280:
         # short, small clip (e.g. a 2-5 s AI video) under a longer scene: play forward then backward (boomerang)
         # instead of jumping back to the first frame. Buffered at the clip's own size (<= ~0.4 GB), scaled after.
         clip_frames = max(1, int((src_dur - trim_start) * FPS))
         vf = (f"fps={FPS},split[f][b];[b]reverse[r];[f][r]concat=n=2:v=1:a=0,"
-              f"loop=loop=-1:size={2 * clip_frames}:start=0,{cover(w, h)}{post},format=yuv420p")
+              f"loop=loop=-1:size={2 * clip_frames}:start=0,{view}{post},format=yuv420p")
         ctx.ffmpeg(["-ss", f"{trim_start:.3f}", "-i", src, "-an", "-vf", vf, "-frames:v", n, *INTERMEDIATE, out])
         return
     ctx.ffmpeg(
@@ -235,7 +255,7 @@ def video_clip(
             src,
             "-an",
             "-vf",
-            f"{cover(w, h)}{post},fps={FPS},format=yuv420p",
+            f"{fast}{view}{post},fps={FPS},format=yuv420p",
             "-frames:v",
             n,
             *INTERMEDIATE,
@@ -470,6 +490,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
     # 2. scene clips (graded here; rendered in parallel, each ffmpeg with its own threads)
     grade = GRADES.get(opts.effects.grade, "")
     clips: list[Path] = []
+    clip_sound: dict[int, Path] = {}  # scenes whose source video keeps its own sound
     tasks: list[Callable[[], None]] = []
     for i, sc in enumerate(scenes):
         ctx.check()
@@ -489,9 +510,11 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             )
             kind = "image"
         if kind == "image":
-            tasks.append(partial(image_clip, ctx, path, length, sc.motion, (W, H), clip, grade))
+            tasks.append(partial(image_clip, ctx, path, length, sc.motion, (W, H), clip, grade, sc))
         elif kind == "video":
-            tasks.append(partial(video_clip, ctx, path, length, sc.trim_start, (W, H), clip, grade))
+            tasks.append(partial(video_clip, ctx, path, length, sc.trim_start, (W, H), clip, grade, sc))
+            if sc.clip_volume > 0 and a.get("has_audio"):
+                clip_sound[i] = path
         else:
             raise ValueError(f"Scene {i + 1}: audio files cannot be used as visuals")
         clips.append(clip)
@@ -626,6 +649,31 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
             alast = "mix"
         else:
             alast = "music"
+    extra: list[str] = []
+    for i, path in clip_sound.items():
+        sc = scenes[i]
+        inputs += ["-stream_loop", "-1", "-ss", f"{sc.trim_start:.3f}", "-i", path]
+        tempo = "" if sc.speed == 1.0 else "atempo=0.5,atempo=%g," % (sc.speed / 0.5) if sc.speed < 0.5 else f"atempo={sc.speed:g},"
+        fade = min(0.05, durs[i] / 4)  # no click at the cut
+        fc.append(f"[{idx}:a:0]{AUDIO_NORM},{tempo}volume={sc.clip_volume:.3f},atrim=0:{durs[i]:.3f},asetpts=N/SR/TB,"
+                  f"afade=t=in:d={fade:.3f},afade=t=out:st={durs[i] - fade:.3f}:d={fade:.3f},adelay={round(starts[i] * 1000)}:all=1[clip{i}]")
+        extra.append(f"[clip{i}]")
+        idx += 1
+    for k, fx_clip in enumerate(opts.sfx):
+        if fx_clip.start >= total:
+            continue
+        _, path = ctx.asset_path(fx_clip.asset_id, "audio")
+        inputs += ["-i", path]
+        fc.append(f"[{idx}:a:0]{AUDIO_NORM},volume={fx_clip.volume:.3f},adelay={round(fx_clip.start * 1000)}:all=1[sfx{k}]")
+        extra.append(f"[sfx{k}]")
+        idx += 1
+    if extra:
+        if not alast:
+            fc.append(f"anullsrc=r=48000:cl=stereo,atrim=0:{total:.3f},aformat=sample_fmts=fltp[silence]")
+            alast = "silence"
+        fc.append(f"[{alast}]apad,atrim=0:{total:.3f}[base]")
+        fc.append(f"[base]{''.join(extra)}amix=inputs={len(extra) + 1}:duration=first:normalize=0[full]")
+        alast = "full"
     if alast:
         fc.append(f"[{alast}]alimiter=limit=0.95,atrim=0:{total:.3f}[aout]")
 
@@ -675,6 +723,7 @@ def render_story(ctx: JobContext, req: StoryRenderRequest) -> tuple[list[str], d
                 opts.voice.audio_asset_id if opts.voice.provider == "upload" else None,
                 mo.asset_id,
                 opts.brand.logo_asset_id,
+                *[x.asset_id for x in opts.sfx],
             )
             if x
         }

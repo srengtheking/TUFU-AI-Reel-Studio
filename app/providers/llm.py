@@ -47,6 +47,7 @@ def _ollama_ready(settings: Settings) -> tuple[bool, str]:
 
 def status(settings: Settings) -> dict:
     """What would answer a script request now (no network call to Google)."""
+    settings = ollama.with_choice(settings)
     gem = {"configured": gemini.configured(settings), "model": gemini.model(settings), "privacy": gemini.PRIVACY_NOTE}
     ok_o, why_o = _ollama_ready(settings)
     chain = []
@@ -76,6 +77,7 @@ def label(tag: str) -> str:
 def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "", temperature: float = 0.6,
                   extra_options: dict | None = None) -> dict:
     global _gemini_failed_at
+    settings = ollama.with_choice(settings)
     errors: list[str] = []
     names = order(settings)
     cooling = len(names) > 1 and time.monotonic() - _gemini_failed_at < GEMINI_COOLDOWN_S and _gemini_failed_at > 0

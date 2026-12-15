@@ -26,6 +26,7 @@ from .repository import AssetRepo, JobRepo, VoicePresetRepo
 from .schemas import (
     AIImageRequest,
     AnalyzeRequest,
+    Aspect,
     AutoReelRequest,
     MovieRequest,
     AutoVisualsRequest,
@@ -194,7 +195,7 @@ def capabilities() -> dict:
         "ai_image": ai_st,
         "presets": presets.list_presets(),
         "music": music.list_tracks(s),
-        "aspects": ["9:16", "1:1", "16:9"],
+        "aspects": list(get_args(Aspect)),
         "limits": {
             "max_upload_mb": s.max_upload_mb,
             "max_images": s.max_images,
@@ -477,6 +478,7 @@ def _story_assets(req: StoryRenderRequest) -> list[str | None]:
         o.voice.audio_asset_id,
         o.music.asset_id,
         o.brand.logo_asset_id,
+        *[x.asset_id for x in o.sfx],
     ]
 
 

@@ -49,6 +49,7 @@ class Settings:
     ollama_model_km: str = (
         "gemma3:4b"  # used for Khmer scripts when installed (benchmarked 2026-12-04)
     )
+    ollama_model_fixed: bool = False  # set by providers/ollama.py on a per-task model, so the saved default does not replace it
     # Second Ollama that has a GPU (native Ollama for Windows when the Docker engine has no GPU passthrough).
     # "auto" = http://host.docker.internal:11434 inside Docker, nothing natively; "off" = never; or a URL.
     # Used only for a model the main Ollama does not have (e.g. the Khmer model), see providers/ollama.py.

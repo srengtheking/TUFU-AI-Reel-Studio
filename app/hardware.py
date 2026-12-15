@@ -157,15 +157,78 @@ def cpu() -> dict:
                     model = line.split(":", 1)[1].strip()
                     break
         except OSError:
-            model = platform.processor() or ""
-        return {"model": model or platform.machine(), "threads": os.cpu_count() or 1}
+            model = _windows_cpu_name() or platform.processor() or ""
+        return {"model": model or platform.machine(), "threads": os.cpu_count() or 1, "cores": _physical_cores()}
 
     info = dict(_cached("cpu", 3600, detect))
     info["utilization_pct"] = _cpu_util()
     return info
 
 
+def _windows_cpu_name() -> str:
+    if sys.platform != "win32":
+        return ""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+            return str(winreg.QueryValueEx(k, "ProcessorNameString")[0]).strip()
+    except OSError:
+        return ""
+
+
+def _physical_cores() -> int | None:
+    """Physical cores, or None when the system does not say."""
+    if sys.platform == "win32":
+        import ctypes
+
+        n = ctypes.c_ulong(0)
+        fn = ctypes.windll.kernel32.GetLogicalProcessorInformationEx
+        fn(0, None, ctypes.byref(n))  # RelationProcessorCore: one record per core
+        buf = ctypes.create_string_buffer(n.value)
+        if not n.value or not fn(0, buf, ctypes.byref(n)):
+            return None
+        cores = at = 0
+        while at < n.value:
+            size = int.from_bytes(buf.raw[at + 4:at + 8], "little")
+            if size <= 0:
+                return None
+            cores, at = cores + 1, at + size
+        return cores
+    try:
+        text = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    ids = {(re.search(r"^physical id\s*:\s*(\d+)", b, re.M), re.search(r"^core id\s*:\s*(\d+)", b, re.M)) for b in text.split("\n\n")}
+    pairs = {(p[1] if p else "0", c[1]) for p, c in ids if c}
+    return len(pairs) or None
+
+
+_last_cpu: tuple[int, int] | None = None
+
+
+def cpu_usage() -> float | None:
+    """CPU load since the previous call (no sleep: made for a page that polls). The first call samples for 0.2 s."""
+    global _last_cpu
+    now, prev = _cpu_times(), _last_cpu
+    if not now:
+        return None
+    if not prev or now[0] - prev[0] <= 0:
+        _last_cpu = now
+        return _cpu_util()
+    _last_cpu = now
+    return round(max(0.0, min(100.0, 100.0 * (1 - (now[1] - prev[1]) / (now[0] - prev[0])))), 1)
+
+
 def _cpu_times() -> tuple[int, int] | None:
+    """(total, idle) processor time counters."""
+    if sys.platform == "win32":
+        import ctypes
+
+        idle, kernel, user = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
+        if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        return kernel.value + user.value, idle.value  # kernel time includes idle time
     try:
         parts = Path("/proc/stat").read_text().splitlines()[0].split()[1:]
         vals = [int(x) for x in parts]
@@ -633,7 +696,7 @@ def profile(settings: Settings) -> dict:
 def image_size(settings: Settings, aspect: str = "9:16") -> tuple[int, int]:
     """Native AI image size for the profile (the final export is scaled up separately)."""
     sizes = profile(settings)["image_sizes"]
-    want = {"9:16": 0.5625, "1:1": 1.0, "16:9": 1.778}.get(aspect, 0.5625)
+    want = {"9:16": 0.5625, "4:5": 0.8, "1:1": 1.0, "16:9": 1.778}.get(aspect, 0.5625)
     w, h = min(sizes, key=lambda s: abs(s[0] / s[1] - want))
     return int(w), int(h)
 

@@ -27,7 +27,7 @@ from ..providers.comfyui import _fill
 from . import comfy_templates
 from .base import FREE, PAID, UNKNOWN, ModelInfo, TaskStatus, VideoProvider, VideoRequest
 
-DIMS = {"9:16": (480, 848), "16:9": (848, 480), "1:1": (640, 640)}
+DIMS = {"9:16": (480, 848), "16:9": (848, 480), "1:1": (640, 640), "4:5": (576, 720)}
 VIDEO_EXT = (".mp4", ".webm", ".mov", ".gif", ".webp")
 
 

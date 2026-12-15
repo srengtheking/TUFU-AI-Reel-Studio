@@ -67,18 +67,49 @@ def gpu_status(settings: Settings, max_age: float = 20.0) -> dict:
     return {"configured": True, **_tags(url, max_age)}
 
 
+# Model choices saved on the AI Models page (database, so the worker process sees them too)
+CHOICE_KEYS = {"default": "OLLAMA_MODEL_CHOICE", "khmer": "OLLAMA_MODEL_KM_CHOICE"}
+
+
+def _choice(settings: Settings, role: str) -> str:
+    from .. import vault
+
+    try:
+        return vault.get_value(settings, CHOICE_KEYS[role]).strip()
+    except Exception:  # noqa: BLE001 - no database yet: the .env value applies
+        return ""
+
+
+def _use(settings: Settings, name: str) -> Settings | None:
+    """Settings that answer with model ``name`` on whichever Ollama has it, or None when neither has it."""
+    if has_model(_tags(settings.ollama_url, 20)["models"], name):
+        return replace(settings, ollama_model=name, ollama_model_fixed=True)
+    g = gpu_status(settings)
+    if g.get("reachable") and has_model(g["models"], name):
+        return replace(settings, ollama_model=name, ollama_url=g["url"], ollama_model_fixed=True)
+    return None
+
+
+def with_choice(settings: Settings) -> Settings:
+    """Apply the default text model chosen on the AI Models page. A choice that is no longer installed is ignored."""
+    if settings.ollama_model_fixed:
+        return settings
+    name = _choice(settings, "default")
+    if not name or name == settings.ollama_model:
+        return settings
+    return _use(settings, name) or settings
+
+
 def km_settings(settings: Settings) -> Settings:
     """Settings for Khmer/non-English writing: OLLAMA_MODEL_KM on the main Ollama when installed there, else on the
     GPU Ollama (native Windows) when that one has it, else unchanged (OLLAMA_MODEL writes the Khmer)."""
+    chosen = _choice(settings, "khmer")
+    if chosen and (s := _use(settings, chosen)):
+        return s
     km = settings.ollama_model_km
     if not km or km == settings.ollama_model:
         return settings
-    if status(settings).get("model_km_available"):
-        return replace(settings, ollama_model=km)
-    g = gpu_status(settings)
-    if g.get("reachable") and has_model(g["models"], km):
-        return replace(settings, ollama_model=km, ollama_url=g["url"])
-    return settings
+    return _use(settings, km) or settings
 
 
 def generate_json(

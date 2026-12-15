@@ -344,6 +344,97 @@ def do_translate(b: TranslateIn) -> dict:
     return job_out(JobRepo(s).create("translate", b.model_dump(), title=title))
 
 
+class CueIn(BaseModel):
+    start: float = Field(ge=0, le=36000)
+    end: float = Field(gt=0, le=36000)
+    text: str = Field(max_length=2000)
+
+
+class TranslateDraftIn(BaseModel):
+    """Translate to text only. The source is a finished reel, a finished analysis of an uploaded video, or pasted subtitles."""
+
+    target_lang: LangCode
+    job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    file: str = Field(default="", pattern=r"^([\w.-]{1,120}\.mp4)?$")
+    analyze_job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    cues: list[CueIn] = Field(default_factory=list, max_length=5000)
+    source_lang: str = Field(default="", max_length=8)
+
+
+@router.post("/api/assistant/translate/draft", status_code=201)
+def translate_draft(b: TranslateDraftIn) -> dict:
+    s = get_settings()
+    params: dict = {"target_lang": b.target_lang, "source_lang": b.source_lang}
+    title = "Pasted subtitles"
+    if b.job_id and b.file:
+        try:
+            v = common.video_context(s, b.job_id, b.file)
+        except ProviderError as e:
+            raise _err(e) from e
+        if not v["cues"]:
+            raise HTTPException(400, "This video has no subtitles to translate. Paste its subtitles, or create the reel with captions.")
+        params |= {"job_id": b.job_id, "file": b.file}
+        title = v["title"]
+    elif b.analyze_job_id:
+        j = JobRepo(s).get(b.analyze_job_id)
+        if not j or j["kind"] != "analyze" or j["status"] != "done":
+            raise HTTPException(400, "The transcription is not finished")
+        params["cues"] = (j["result"] or {}).get("transcript") or []
+        params["source_lang"] = b.source_lang or (j["result"] or {}).get("language") or ""
+        title = j["title"].removeprefix("Analyze: ")
+        if not params["cues"]:
+            raise HTTPException(400, "No speech was transcribed in this video")
+    elif b.cues:
+        params["cues"] = [c.model_dump() for c in b.cues]
+    else:
+        raise HTTPException(400, "Choose a video or paste subtitles")
+    return job_out(JobRepo(s).create("translate_draft", params, title=f"{title[:140]} → {common.lang_name(b.target_lang)} (draft)"))
+
+
+class SegmentIn(CueIn):
+    source: str = Field(default="", max_length=2000)
+
+
+class TranslateRenderIn(BaseModel):
+    """Render a reviewed translation over a finished reel or an uploaded video."""
+
+    target_lang: LangCode
+    segments: list[SegmentIn] = Field(min_length=1, max_length=2000)
+    job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    file: str = Field(default="", pattern=r"^([\w.-]{1,120}\.mp4)?$")
+    asset_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    source_lang: str = Field(default="", max_length=8)
+    model: str = Field(default="", max_length=120)
+    audio: str = Field(default="dub", pattern=r"^(dub|replace|subtitles)$")
+    burn: bool = True
+    voice_gender: str = Field(default="female", pattern=r"^(female|male)$")
+    voice: str = Field(default="", max_length=80)
+    rate: int = Field(default=0, ge=-30, le=30)
+    original_volume: float = Field(default=0.15, ge=0, le=1)
+
+
+@router.post("/api/assistant/translate/render", status_code=201)
+def translate_render(b: TranslateRenderIn) -> dict:
+    from .repository import AssetRepo
+
+    s = get_settings()
+    if any(x.end <= x.start for x in b.segments):
+        raise HTTPException(400, "Every line needs an end time after its start time")
+    if b.audio != "subtitles" and not s.edge_tts_enabled:
+        raise HTTPException(400, "Dubbing needs Edge TTS (EDGE_TTS_ENABLED=false). Choose 'subtitles only'.")
+    if b.job_id and b.file:
+        try:
+            title = common.video_context(s, b.job_id, b.file)["title"]
+        except ProviderError as e:
+            raise _err(e) from e
+    else:
+        a = AssetRepo(s).get(b.asset_id) if b.asset_id else None
+        if not a or a["kind"] != "video":
+            raise HTTPException(400, "Choose the video to translate")
+        title = a["original_name"]
+    return job_out(JobRepo(s).create("translate", b.model_dump(), title=f"{title[:140]} → {common.lang_name(b.target_lang)}"))
+
+
 # ------------------------------------------------------------------ YouTube Trend Finder (official API only)
 REGION = r"^[A-Z]{2}$"
 

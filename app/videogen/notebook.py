@@ -16,7 +16,7 @@ from pathlib import Path
 
 MODEL_REPO = "Lightricks/LTX-Video"
 MODEL_LICENSE = "LTX-Video open-weights licence (see https://huggingface.co/Lightricks/LTX-Video); check before commercial use"
-SIZES = {"9:16": (480, 832), "16:9": (832, 480), "1:1": (512, 512)}
+SIZES = {"9:16": (480, 832), "16:9": (832, 480), "1:1": (512, 512), "4:5": (512, 640)}
 FPS = 24
 NEGATIVE = "worst quality, inconsistent motion, blurry, jittery, distorted, watermark, text"
 

@@ -27,6 +27,7 @@ from .api_telegram import router as telegram_router
 from .api_video import router as video_router
 from .api_voiceclean import router as voiceclean_router
 from .api_sound import router as sound_router
+from .api_studio import router as studio_router
 from .config import VERSION, get_settings
 from .db import migrate
 
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(hardware_router)
     app.include_router(voiceclean_router)
     app.include_router(sound_router)
+    app.include_router(studio_router)
     if FRONTEND.exists():
         app.mount(
             "/assets",

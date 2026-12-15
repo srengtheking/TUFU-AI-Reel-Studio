@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 Lang = Literal["en", "km"]
-Aspect = Literal["9:16", "1:1", "16:9"]
+Aspect = Literal["9:16", "4:5", "1:1", "16:9"]
 Quality = Literal["final", "preview"]
 Motion = Literal[
     "zoom_in",
@@ -46,6 +46,8 @@ HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 RESOLUTIONS: dict[tuple[str, str], tuple[int, int]] = {
     ("9:16", "final"): (1080, 1920),
     ("9:16", "preview"): (720, 1280),
+    ("4:5", "final"): (1080, 1350),
+    ("4:5", "preview"): (720, 900),
     ("1:1", "final"): (1080, 1080),
     ("1:1", "preview"): (720, 720),
     ("16:9", "final"): (1920, 1080),
@@ -78,6 +80,14 @@ class Scene(BaseModel):
     caption_cues: list[CaptionCue] = Field(default_factory=list, max_length=200)
     # Optional trim for video assets used as scene visuals
     trim_start: float = Field(default=0.0, ge=0)
+    # Video Editor: framing, speed and the clip's own sound. The defaults keep the plain centre-cropped, silent clip.
+    speed: float = Field(default=1.0, ge=0.25, le=4.0)
+    rotate: Literal[0, 90, 180, 270] = 0
+    fit: Literal["cover", "contain"] = "cover"
+    zoom: float = Field(default=1.0, ge=1.0, le=3.0)  # crop in (cover only)
+    pan_x: float = Field(default=0.0, ge=-1.0, le=1.0)  # which part stays visible: -1 left/top .. 1 right/bottom
+    pan_y: float = Field(default=0.0, ge=-1.0, le=1.0)
+    clip_volume: float = Field(default=0.0, ge=0.0, le=1.5)  # sound of the source video
     # Provenance of the chosen visual (set by automatic selection; shown to the user)
     keywords: str = Field(default="", max_length=200)
     visual_source: str = Field(
@@ -179,6 +189,14 @@ class EffectOptions(BaseModel):
     progress_bar: bool = False  # thin bar along the bottom edge that fills over the video (brand accent colour)
 
 
+class SoundClip(BaseModel):
+    """One extra sound (effect or ambience) placed on the timeline."""
+
+    asset_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    start: float = Field(default=0.0, ge=0, le=900)
+    volume: float = Field(default=0.8, ge=0, le=1.5)
+
+
 class RenderOptions(BaseModel):
     aspect: Aspect = "9:16"
     quality: Quality = "final"
@@ -188,6 +206,7 @@ class RenderOptions(BaseModel):
     effects: EffectOptions = Field(default_factory=EffectOptions)
     voice: VoiceOptions = Field(default_factory=VoiceOptions)
     music: MusicOptions = Field(default_factory=MusicOptions)
+    sfx: list[SoundClip] = Field(default_factory=list, max_length=40)
     captions: CaptionOptions = Field(default_factory=CaptionOptions)
     brand: BrandOptions = Field(default_factory=BrandOptions)
     transition_seconds: float = Field(default=0.5, ge=0.1, le=2.0)

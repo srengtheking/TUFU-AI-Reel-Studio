@@ -12,7 +12,7 @@ from typing import Callable
 from ..config import Settings
 from . import ProviderError, comfyui, imagegen
 
-COMFY_SIZES = {"9:16": (576, 1024), "1:1": (768, 768), "16:9": (1024, 576)}
+COMFY_SIZES = {"9:16": (576, 1024), "4:5": (720, 896), "1:1": (768, 768), "16:9": (1024, 576)}
 MODEL_LICENSES = {"SimianLuo/LCM_Dreamshaper_v7": "MIT (per model card)"}
 
 

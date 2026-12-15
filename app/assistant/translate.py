@@ -78,6 +78,78 @@ def _source(job: dict, file: str) -> tuple[str | None, dict | None, str]:
     return None, None, crop
 
 
+def _input(ctx: JobContext, p: dict) -> dict:
+    """The video to translate: a finished reel, or an uploaded video whose transcript came with the request."""
+    if p.get("job_id"):
+        return common.video_context(ctx.settings, p["job_id"], p["file"])
+    from ..media.ffmpeg import media_info
+
+    a, path = ctx.asset_path(p["asset_id"], "video")
+    info = media_info(path)
+    return {"job": {"id": "", "kind": "upload"}, "path": path, "lang": p.get("source_lang") or "", "cues": [], "title": Path(a["original_name"]).stem,
+            "duration": info.duration, "source": {k: a.get(k, "") for k in ("source", "license", "attribution")} | {"name": a["original_name"]}}
+
+
+def run_draft(ctx: JobContext) -> tuple[list[str], dict]:
+    """Job kind ``translate_draft``: translated sentences to review and edit. Nothing is rendered or published."""
+    p = ctx.params
+    target = p["target_lang"]
+    if p.get("job_id"):
+        v = common.video_context(ctx.settings, p["job_id"], p["file"])
+        cues, source = v["cues"], v["lang"]
+    else:
+        cues, source = p.get("cues") or [], p.get("source_lang") or ""
+    segs = merge_cues(cues)
+    if not segs:
+        raise ProviderError("There is no transcript to translate. Transcribe the video or paste its subtitles first.")
+    source = source if source in common.LANGS else common.script_lang(" ".join(s["text"] for s in segs))
+    texts: list[str] = []
+    model = ""
+    for b in range(0, len(segs), 20):  # progress per batch
+        ctx.progress(5 + 90 * b / len(segs), f"Translating sentence {b + 1} of {len(segs)}")
+        got, model = translate_segments(ctx.settings, segs[b:b + 20], target, source, ctx.check)
+        texts += got
+    notes = []
+    same = sum(1 for s, t in zip(segs, texts, strict=True) if s["text"] == t)
+    if same and target != source:
+        notes.append(f"{same} of {len(segs)} line(s) came back untranslated; edit them before rendering.")
+    if common.lang_matches(target, common.script_lang(" ".join(texts))) is False:
+        notes.append(f"The translation does not look like {common.lang_name(target)}; check it.")
+    return [], {"segments": [{"start": round(s["start"], 2), "end": round(s["end"], 2), "source": s["text"], "text": t}
+                             for s, t in zip(segs, texts, strict=True)],
+                "source_lang": source, "target_lang": target, "model": model, "notes": notes}
+
+
+def _group_dubs(ctx: JobContext, parts: list[tuple[float, Path, float]], dur: float) -> list[tuple[float, Path, float]]:
+    """Mix a long dub in groups first: one ffmpeg command cannot take hundreds of inputs."""
+    if len(parts) <= 40:
+        return parts
+    out = []
+    for g in range(0, len(parts), 40):
+        inputs: list[object] = []
+        fc = []
+        chunk = parts[g:g + 40]
+        for k, (start, path, tempo) in enumerate(chunk):
+            inputs += ["-i", path.name]
+            fc.append(f"[{k}:a]{f'atempo={tempo:.3f},' if tempo > 1.001 else ''}aresample=48000,adelay={int(start * 1000)}:all=1[d{k}]")
+        fc.append("".join(f"[d{k}]" for k in range(len(chunk))) + f"amix=inputs={len(chunk)}:duration=longest:normalize=0,atrim=0:{dur:.3f}[a]")
+        wav = ctx.work / f"dub-group-{g}.wav"
+        ctx.ffmpeg([*inputs, "-filter_complex", ";".join(fc), "-map", "[a]", "-ar", "48000", wav])
+        out.append((0.0, wav, 1.0))
+    return out
+
+
+def _burn(ctx: JobContext, src: Path, out: Path, cues: list, size: tuple[int, int], fs: int, dur: float) -> None:
+    from ..media import captions as cap
+    from ..media.ffmpeg import audio_encode_args, mp4_args, video_encode_args
+    from ..media.render import ass_filter
+
+    (ctx.work / "captions.ass").write_text(
+        cap.to_ass(cues, size, font=ctx.settings.caption_font, font_size=fs, style="boxed", position="bottom"), encoding="utf-8")
+    ctx.ffmpeg(["-i", src, "-vf", f"scale={size[0]}:{size[1]},{ass_filter(ctx.settings)},format=yuv420p", "-map", "0:v:0", "-map", "0:a:0?",
+                *video_encode_args(crf=20), *audio_encode_args(), *mp4_args(), out], expected=dur, lo=36, hi=68, message="Burning the translated subtitles")
+
+
 def run(ctx: JobContext) -> tuple[list[str], dict]:
     from ..media import captions as cap
     from ..media.ffmpeg import media_info
@@ -90,18 +162,24 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         target = languages.check(target, "translation and dubbing", allowed=set(common.LANGS))
     except languages.LanguageError as e:
         raise ProviderError(str(e)) from e
-    vctx = common.video_context(ctx.settings, p["job_id"], p["file"])
+    vctx = _input(ctx, p)
+    edited = p.get("segments") or []  # sentences already translated and reviewed in the Translator
     src_job, src_path = vctx["job"], vctx["path"]
     source_lang = vctx["lang"]
-    if not vctx["cues"]:
+    if not vctx["cues"] and not edited:
         raise ProviderError("This video has no subtitles/transcript to translate. Create reels with captions (Whisper) first.")
     mode = p.get("audio", "dub")  # dub | replace | subtitles
     notes: list[str] = []
     ctx.progress(3, "Preparing sentences")
-    segs = merge_cues(vctx["cues"])
-    ctx.progress(6, f"Translating {len(segs)} sentences to {common.lang_name(target)}")
-    with ctx.stage(6, 35):
-        texts, model = translate_segments(ctx.settings, segs, target, source_lang, ctx.check)
+    if edited:
+        rows = sorted((x for x in edited if str(x.get("text") or "").strip()), key=lambda x: x["start"])
+        segs = [{"start": float(x["start"]), "end": float(x["end"]), "text": " ".join(str(x.get("source") or "").split())} for x in rows]
+        texts, model = [" ".join(str(x["text"]).split()) for x in rows], str(p.get("model") or "")
+    else:
+        segs = merge_cues(vctx["cues"])
+        ctx.progress(6, f"Translating {len(segs)} sentences to {common.lang_name(target)}")
+        with ctx.stage(6, 35):
+            texts, model = translate_segments(ctx.settings, segs, target, source_lang, ctx.check)
     same = sum(1 for s, t in zip(segs, texts, strict=True) if s["text"] == t)
     if same and target != source_lang:
         notes.append(f"{same} of {len(segs)} line(s) came back untranslated; edit the SRT before publishing.")
@@ -109,11 +187,26 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     if common.lang_matches(target, det) is False:
         notes.append(f"The translation does not look like {common.lang_name(target)} (detected {det}); check it.")
     tsegs = [dict(s, text=t) for s, t in zip(segs, texts, strict=True)]
-    tag = f"{Path(p['file']).stem}-{target}"
-    asset_id, clip, crop = _source(src_job, p["file"])
+    file = p.get("file") or ""
+    tag = f"{Path(file).stem or 'video'}-{target}"
+    asset_id, clip, crop = _source(src_job, file)
     info = media_info(src_path)
     opts = RenderOptions.model_validate((src_job.get("params") or {}).get("options") or {})
     picture = ctx.work / "picture.mp4"
+    w, h = info.display_size
+    if not w or not h:
+        raise ProviderError("This file has no picture to translate over")
+    even = (w // 2 * 2, h // 2 * 2)
+    size = opts.size if clip else even
+
+    def subtitle_cues(end: float) -> list[cap.Cue]:
+        fs = round(min(size) * 0.062)
+        out: list[cap.Cue] = []
+        for s in tsegs:
+            if s["start"] < end:
+                out += cap.chunk_cues(s["text"], max(0.0, s["start"]), min(end, s["end"]), cap.default_width(s["text"], size[0], fs))
+        return out
+
     if asset_id and clip:
         ctx.progress(36, "Re-rendering the clip with translated captions")
         off = clip["start"]
@@ -133,19 +226,28 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             ctx.out = real_out
         shutil.move(str(sub / "reel-1.mp4"), picture)
         burned = opts.captions.enabled
+    elif p.get("burn"):
+        burned = True
+        _burn(ctx, src_path, picture, subtitle_cues(info.duration), even, round(min(even) * 0.055), info.duration)
+        if src_job["kind"] != "upload":
+            notes.append("The translated subtitles are drawn over the existing picture; subtitles already burned into it stay visible.")
     else:
-        shutil.copyfile(src_path, picture)
         burned = False
+        if src_path.suffix.lower() == ".mp4" and info.vcodec == "h264" and info.acodec in (None, "aac") and not info.rotation:
+            shutil.copyfile(src_path, picture)
+        else:
+            from ..media.ffmpeg import audio_encode_args, mp4_args, video_encode_args
+
+            ctx.ffmpeg(["-i", src_path, "-vf", f"scale={even[0]}:{even[1]},format=yuv420p", "-map", "0:v:0", "-map", "0:a:0?", *video_encode_args(crf=20),
+                        *audio_encode_args(), *mp4_args(), picture], expected=info.duration, lo=36, hi=68, message="Preparing the picture")
         notes.append("This video was not cut from a long video in this app, so its picture (and any captions burned into it) "
                      "is kept; the translation is a subtitle file and dub track.")
     dur = media_info(picture).duration
     # subtitles (sidecar always; burned above when re-rendered)
-    fs = round(min(opts.size) * 0.062)
-    cues: list[cap.Cue] = []
-    for s in tsegs:
-        cues += cap.chunk_cues(s["text"], max(0.0, s["start"]), min(dur, s["end"]), cap.default_width(s["text"], opts.size[0], fs))
+    cues = subtitle_cues(dur)
     (ctx.out / f"{tag}.srt").write_text(cap.to_srt(cues), encoding="utf-8")
-    outputs = [f"{tag}.mp4", f"{tag}.srt"]
+    (ctx.out / f"{tag}.vtt").write_text(cap.to_vtt(cues), encoding="utf-8")
+    outputs = [f"{tag}.mp4", f"{tag}.srt", f"{tag}.vtt"]
     voice = ""
     if mode in ("dub", "replace"):
         gender = 1 if p.get("voice_gender") == "male" else 0
@@ -163,6 +265,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             if r.duration / tempo > slot + 0.3:
                 notes.append(f"Sentence {i + 1} is longer than its time slot even at {MAX_TEMPO}x; it overlaps the next one.")
             parts.append((s["start"], path, tempo))
+        parts = _group_dubs(ctx, parts, dur)
         orig_vol = 0.0 if mode == "replace" or not info.has_audio else max(0.0, min(1.0, float(p.get("original_volume", 0.15))))
         inputs: list[object] = ["-i", str(picture)]
         fc = []
@@ -184,12 +287,14 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         shutil.move(str(picture), ctx.out / f"{tag}.mp4")
     from ..media.render import verify_output
 
-    v = verify_output(ctx.out / f"{tag}.mp4", (info.width, info.height) if not clip else opts.size, dur,
+    v = verify_output(ctx.out / f"{tag}.mp4", size, dur,
                       expect_audio=mode != "subtitles" or info.has_audio, tolerance=0.4)
     title = vctx["title"]
     try:
         from .metadata import translate_text
 
+        if edited and not model:
+            raise ProviderError("translated by hand")  # no AI call for a manual translation
         title = translate_text(ctx.settings, vctx["title"], target)["text"][:150] or title
     except ProviderError:
         pass
@@ -199,9 +304,9 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
                                          encoding="utf-8")
     outputs.append(f"{tag}.json")
     return outputs, {
-        "translation_of": {"job_id": src_job["id"], "file": p["file"]}, "source_lang": source_lang, "target_lang": target,
+        "translation_of": {"job_id": src_job["id"], "file": file, "asset_id": p.get("asset_id") or None}, "source_lang": source_lang, "target_lang": target,
         "language": target, "audio": mode, "voice": voice, "model": model, "captions_burned": burned, "notes": notes,
-        "label": "AI-translated " + ("voice and subtitles" if mode != "subtitles" else "subtitles") + " (machine translation, review before publishing)",
+        "edited": bool(edited), "label": "AI-translated " + ("voice and subtitles" if mode != "subtitles" else "subtitles") + " (machine translation, review before publishing)",
         "clips": [{"file": f"{tag}.mp4", "srt": f"{tag}.srt", "title": title, "transcript": " ".join(texts)[:1500],
                    "verify": v}],
         "source": vctx["source"], "segments": len(segs),

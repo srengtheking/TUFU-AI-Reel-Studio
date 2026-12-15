@@ -20,7 +20,7 @@ from ..config import Settings
 from . import ProviderError
 
 # Generation sizes per aspect (multiples of 64 near SD1.5's native 512 px; the renderer scales to output size)
-SIZES = {"9:16": (512, 896), "1:1": (640, 640), "16:9": (896, 512)}
+SIZES = {"9:16": (512, 896), "4:5": (576, 720), "1:1": (640, 640), "16:9": (896, 512)}
 
 
 def status(settings: Settings) -> dict:
