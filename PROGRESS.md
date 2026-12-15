@@ -1557,3 +1557,10 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
     is tried from text first.
 - Evidence: 3 new tests; full-suite result in the commit message. Not run live: a held production, and a new GPU clip on the fixed code.
 - Next action: rebuild and restart the studio (`scripts\start-studio.ps1 -Build`), then make one new clip.
+
+### ComfyUI clip limit 50 minutes
+- A 5 s clip (wan21-1.3b, 9:16, RTX 2050) took 26 min 42 s of the fixed 30 min wait. ComfyUI clips may now take 50 min
+  (`COMFYUI_VIDEO_TIMEOUT`, seconds); online providers keep 30 min.
+- Evidence: pytest 632 passed (1 new), ruff clean; limit read back inside the restarted worker.
+- `JOB_TIMEOUT_S` covers a whole job, so a production with many local shots stopped after 60 min. Raised to 14400 (4 h) in this PC's
+  `.env` at the owner's request; the default stays 3600. Not tested live with a long production.

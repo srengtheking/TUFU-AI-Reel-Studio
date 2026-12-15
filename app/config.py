@@ -180,6 +180,7 @@ class Settings:
     gemini_timeout: int = 120
     comfyui_video_workflow: str = ""  # API-format ComfyUI video workflow JSON (external server)
     comfyui_video_cost: str = "unknown"  # free | paid | unknown; only "free" is used under FREE_ONLY
+    comfyui_video_timeout_s: int = 3000  # longest wait for one clip; a 5 s clip took 27 min on an RTX 2050
     comfyui_video_steps: int = 0  # 0 = each built-in template's official step count; fewer = faster drafts
     comfyui_video_free_after: bool = True  # unload ComfyUI models after each clip (small GPUs / 16 GB RAM)
     # Hugging Face Spaces (public Gradio APIs on free ZeroGPU). Off until the user enables it: prompts/images go to HF.
@@ -401,6 +402,7 @@ def get_settings() -> Settings:
         # a ComfyUI found by COMFYUI_URL=auto runs on this PC, so it costs nothing (an explicit COMFYUI_VIDEO_COST wins)
         comfyui_video_cost=(os.getenv("COMFYUI_VIDEO_COST") or ("free" if os.getenv("COMFYUI_URL", "").strip().lower() == "auto"
                                                                 else "unknown")).strip().lower(),
+        comfyui_video_timeout_s=max(60, _int("COMFYUI_VIDEO_TIMEOUT", 3000)),
         comfyui_video_steps=_int("COMFYUI_VIDEO_STEPS", 0),
         comfyui_video_free_after=_bool("COMFYUI_VIDEO_FREE_AFTER", True),
         hf_spaces_enabled=os.getenv("HF_SPACES_ENABLED", "").strip().lower(),

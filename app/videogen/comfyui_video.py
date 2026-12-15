@@ -48,6 +48,9 @@ class ComfyUIVideo(VideoProvider):
     docs_url = "https://docs.comfy.org/"
     license_note = "Generated with your own ComfyUI workflow; the licence of the model you run applies."
 
+    def timeout_s(self) -> float:
+        return self.s.comfyui_video_timeout_s
+
     def _cost(self) -> str:
         c = self.s.comfyui_video_cost
         return FREE if c == "free" else PAID if c == "paid" else UNKNOWN

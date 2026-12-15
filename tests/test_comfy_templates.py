@@ -171,3 +171,20 @@ def test_missing_model_files_fall_through_to_the_installed_model(comfy, monkeypa
     with pytest.raises(ProviderError, match="not ready"):  # a model chosen by hand is never swapped for another one
         videogen.generate(s, VideoRequest(mode="text", prompt="y"), tmp_path, provider_name="comfyui", model="wan22-5b", poll_interval=0)
     assert videogen.usage(s, "comfyui")["requests"] == 1
+
+
+def test_local_clips_may_take_50_minutes_online_ones_30(comfy, monkeypatch, tmp_path):
+    from app import config, videogen
+    from app.videogen.base import VideoRequest
+
+    s = comfy["settings"]
+    assert videogen.provider(s, "hfspace").timeout_s() == 1800
+    comfy["info"]["UNETLoader"]["input"]["required"]["unet_name"] = [["wan2.1_t2v_1.3B_fp16.safetensors"]]
+    used = []
+    monkeypatch.setattr(videogen, "_wait_and_store", lambda st, p, row, w, prog, chk, poll, limit, a: (used.append(limit), {})[1:] * 2)
+    req = {"mode": "text", "prompt": "x", "model": "wan21-1.3b"}
+    videogen.generate(s, VideoRequest(**req), tmp_path, provider_name="comfyui", model="wan21-1.3b")
+    monkeypatch.setenv("COMFYUI_VIDEO_TIMEOUT", "1200")
+    config.get_settings.cache_clear()
+    videogen.generate(config.get_settings(), VideoRequest(**req), tmp_path, provider_name="comfyui", model="wan21-1.3b")
+    assert used == [3000, 1200] and 3000 < s.job_timeout_s

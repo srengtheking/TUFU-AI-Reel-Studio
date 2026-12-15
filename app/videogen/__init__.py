@@ -41,7 +41,6 @@ from .kaggle_nb import KaggleVideo
 # (slowest: the model downloads on every run).
 PROVIDERS: dict[str, type[VideoProvider]] = {"comfyui": ComfyUIVideo, "hfspace": HFSpaceVideo, "kaggle": KaggleVideo}
 COST_RANK = {FREE: 0, FREE_TRIAL: 1, PAID: 2, UNKNOWN: 3}
-POLL_TIMEOUT_S = 30 * 60
 # Provider busy at submit (429/503, queue full): resubmit with backoff for up to this long
 BUSY_WAIT_S = 15 * 60
 BUSY_DELAYS = (20, 40, 60, 120)
@@ -284,7 +283,7 @@ def generate(
     progress: Callable[[float, str], None] | None = None,
     check: Callable[[], None] | None = None,
     poll_interval: float = 5.0,
-    timeout_s: float = POLL_TIMEOUT_S,
+    timeout_s: float | None = None,
     busy_wait_s: float = BUSY_WAIT_S,
 ) -> tuple[dict, dict]:
     """Generate (or reuse) one AI video clip and store it in the media library. Returns (asset, info)."""
@@ -301,7 +300,7 @@ def generate(
             p = provider(settings, prev["provider"])
             if p.resumable:
                 prog(0.1, f"Resuming {p.label} task {prev['remote_id']}")
-                return _wait_and_store(settings, p, prev, work, prog, check, poll_interval, timeout_s, assets)
+                return _wait_and_store(settings, p, prev, work, prog, check, poll_interval, timeout_s or p.timeout_s(), assets)
             # live session tasks (e.g. a Gradio queue job) do not survive a restart: submit again
             _update(settings, prev["id"], status="failed", error="Interrupted by a restart; submitted again", finished_at=time.time())
 
@@ -360,7 +359,7 @@ def generate(
         _update(settings, gid, status="running", remote_id=remote, cost_usd=est)
         row = _row(settings, "SELECT * FROM video_generations WHERE id=?", (gid,))
         try:
-            asset, info = _wait_and_store(settings, p, row, work, prog, check, poll_interval, timeout_s, assets)  # type: ignore[arg-type]
+            asset, info = _wait_and_store(settings, p, row, work, prog, check, poll_interval, timeout_s or p.timeout_s(), assets)  # type: ignore[arg-type]
         except QuotaExhausted as e:
             resets.append(quota.mark_exhausted(settings, p.name, e.reset_at, str(e), p.quota()))
             notes.append(f"{p.label}: {vault.redact(settings, str(e))}")

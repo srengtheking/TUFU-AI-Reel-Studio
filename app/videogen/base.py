@@ -138,6 +138,10 @@ class VideoProvider:
     def __init__(self, settings: Settings):
         self.s = settings
 
+    def timeout_s(self) -> float:
+        """Longest wait for one submitted clip."""
+        return 30 * 60
+
     # -- capabilities
     def models(self) -> list[ModelInfo]:
         raise NotImplementedError
