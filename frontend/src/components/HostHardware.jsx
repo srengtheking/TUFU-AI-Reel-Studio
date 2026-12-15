@@ -22,7 +22,11 @@ export default function HostHardware({ r }) {
   const gpuOllama = r.ollama?.gpu;
   return (
     <>
-      {changed.length > 0 && <p className="warn">{fill(t("hw_changed"), { k: changed.join(", ") })}</p>}
+      {changed.length > 0 && (
+        <p className="warn">
+          {fill(t("hw_changed"), { k: changed.join(", ") })}
+        </p>
+      )}
       <div className="grid-2">
         <section className="card" aria-labelledby="hw-host">
           <h2 id="hw-host">
@@ -32,36 +36,62 @@ export default function HostHardware({ r }) {
             <p className="muted">{t("hw_host_none")}</p>
           ) : (
             <>
-              <p className="muted small">{fill(t("hw_host_note"), { age: ago(h.age_s) })}</p>
+              <p className="muted small">
+                {fill(t("hw_host_note"), { age: ago(h.age_s) })}
+              </p>
               {h.stale && <p className="warn small">{t("hw_host_stale")}</p>}
               <p>
-                {h.cpu?.model} · {fill(t("hw_cores"), { c: h.cpu?.cores, n: h.cpu?.threads })}
-                {h.cpu?.utilization_pct != null && ` · ${fill(t("hw_util"), { n: h.cpu.utilization_pct })}`}
+                {h.cpu?.model} ·{" "}
+                {fill(t("hw_cores"), { c: h.cpu?.cores, n: h.cpu?.threads })}
+                {h.cpu?.utilization_pct != null &&
+                  ` · ${fill(t("hw_util"), { n: h.cpu.utilization_pct })}`}
               </p>
               <p>
-                {t("hw_ram")}: {fill(t("hw_free"), { n: h.memory?.available_gb, t: h.memory?.total_gb })}
+                {t("hw_ram")}:{" "}
+                {fill(t("hw_free"), {
+                  n: h.memory?.available_gb,
+                  t: h.memory?.total_gb,
+                })}
                 {(h.memory?.pagefile || []).map((pf) => (
-                  <span key={pf.path} className="muted"> · {t("hw_pagefile")} {pf.allocated_mb} MB</span>
+                  <span key={pf.path} className="muted">
+                    {" "}
+                    · {t("hw_pagefile")} {pf.allocated_mb} MB
+                  </span>
                 ))}
               </p>
               {(h.nvidia || []).map((g) => (
                 <p key={g.name}>
-                  <b>{g.name}</b> · {fill(t("hw_vram"), { u: (g.vram_used_mb / 1024).toFixed(1), t: (g.vram_total_mb / 1024).toFixed(1) })}
-                  {g.temperature_c && ` · ${fill(t("hw_temp"), { n: g.temperature_c })}`}
+                  <b>{g.name}</b> ·{" "}
+                  {fill(t("hw_vram"), {
+                    u: (g.vram_used_mb / 1024).toFixed(1),
+                    t: (g.vram_total_mb / 1024).toFixed(1),
+                  })}
+                  {g.temperature_c &&
+                    ` · ${fill(t("hw_temp"), { n: g.temperature_c })}`}
                   <br />
                   <span className="muted small">
-                    {fill(t("hw_driver_cuda"), { d: g.driver, c: g.cuda_driver_version || "?", cc: g.compute_capability, m: g.driver_model })}
+                    {fill(t("hw_driver_cuda"), {
+                      d: g.driver,
+                      c: g.cuda_driver_version || "?",
+                      cc: g.compute_capability,
+                      m: g.driver_model,
+                    })}
                   </span>
                 </p>
               ))}
               <p className="muted small">
-                {t("hw_graphics")}: {(h.display_adapters || []).map((a) => a.name).join(", ") || "—"}
+                {t("hw_graphics")}:{" "}
+                {(h.display_adapters || []).map((a) => a.name).join(", ") ||
+                  "—"}
               </p>
               {h.native_services && (
                 <p className="small">
                   {t("hw_native")}:{" "}
                   {Object.entries(h.native_services)
-                    .map(([k, v]) => `${k} ${v === "running" ? t("hw_svc_running") : t("hw_svc_stopped")}`)
+                    .map(
+                      ([k, v]) =>
+                        `${k} ${v === "running" ? t("hw_svc_running") : t("hw_svc_stopped")}`,
+                    )
                     .join(" · ")}
                 </p>
               )}
@@ -74,26 +104,47 @@ export default function HostHardware({ r }) {
           </h2>
           {d.engine && (
             <p>
-              {t("hw_engine")}: <b>{d.engine}</b> {d.version && <span className="muted">· Docker {d.version}</span>}
+              {t("hw_engine")}: <b>{d.engine}</b>{" "}
+              {d.version && <span className="muted">· Docker {d.version}</span>}
             </p>
           )}
-          {d.vm_memory_gb != null && <p>{fill(t("hw_vm_mem"), { m: d.vm_memory_gb, c: d.vm_cpus })}</p>}
+          {d.vm_memory_gb != null && (
+            <p>{fill(t("hw_vm_mem"), { m: d.vm_memory_gb, c: d.vm_cpus })}</p>
+          )}
           {r.docker?.in_docker && (
             <p>
-              {fill(t("hw_container"), { l: c.memory_limit_gb != null ? `${c.memory_limit_gb} GB` : t("hw_no_limit"), u: c.memory_used_gb ?? "?" })}
+              {fill(t("hw_container"), {
+                l:
+                  c.memory_limit_gb != null
+                    ? `${c.memory_limit_gb} GB`
+                    : t("hw_no_limit"),
+                u: c.memory_used_gb ?? "?",
+              })}
               {c.cpu_limit != null && ` · CPU ${c.cpu_limit}`}
             </p>
           )}
-          {r.memory_headroom_gb != null && <p className="muted">{fill(t("hw_headroom"), { n: r.memory_headroom_gb })}</p>}
-          {r.docker?.in_docker && !r.docker.gpu_passed_in && d.engine && d.engine !== "wsl2" && (
-            <p className="muted small">{t("hw_passthrough_no")}</p>
+          {r.memory_headroom_gb != null && (
+            <p className="muted">
+              {fill(t("hw_headroom"), { n: r.memory_headroom_gb })}
+            </p>
           )}
+          {r.docker?.in_docker &&
+            !r.docker.gpu_passed_in &&
+            d.engine &&
+            d.engine !== "wsl2" && (
+              <p className="muted small">{t("hw_passthrough_no")}</p>
+            )}
           {gpuOllama?.configured && (
             <p className="small">
-              {t("hw_gpu_ollama")}: {gpuOllama.reachable ? t("hw_svc_running") : t("hw_svc_stopped")}
-              {gpuOllama.reachable && ` · ${(gpuOllama.models || []).join(", ") || "—"}`}
+              {t("hw_gpu_ollama")}:{" "}
+              {gpuOllama.reachable ? t("hw_svc_running") : t("hw_svc_stopped")}
+              {gpuOllama.reachable &&
+                ` · ${(gpuOllama.models || []).join(", ") || "—"}`}
               {(gpuOllama.loaded || []).map((m) => (
-                <span key={m.name} className="muted"> · {m.name} VRAM {m.vram_gb} GB</span>
+                <span key={m.name} className="muted">
+                  {" "}
+                  · {m.name} VRAM {m.vram_gb} GB
+                </span>
               ))}
               {gpuOllama.km_route && (
                 <>
@@ -105,12 +156,18 @@ export default function HostHardware({ r }) {
           )}
           {(d.disk_usage || []).length > 0 && (
             <p className="muted small">
-              {t("hw_docker_disk")}: {d.disk_usage.map((u) => `${u.type} ${u.size}`).join(" · ")}
+              {t("hw_docker_disk")}:{" "}
+              {d.disk_usage.map((u) => `${u.type} ${u.size}`).join(" · ")}
             </p>
           )}
           <p className="muted small">
-            {r.hardware_id && fill(t("hw_hwid"), { id: r.hardware_id.id, d: r.hardware_id.since ? fmtDate(r.hardware_id.since) : "?" })}
-            {r.checked_at && ` · ${fill(t("hw_checked"), { d: fmtDate(r.checked_at) })}`}
+            {r.hardware_id &&
+              fill(t("hw_hwid"), {
+                id: r.hardware_id.id,
+                d: r.hardware_id.since ? fmtDate(r.hardware_id.since) : "?",
+              })}
+            {r.checked_at &&
+              ` · ${fill(t("hw_checked"), { d: fmtDate(r.checked_at) })}`}
           </p>
         </section>
       </div>
@@ -129,7 +186,8 @@ export default function HostHardware({ r }) {
               {h.drives.map((x) => (
                 <tr key={x.letter}>
                   <td>
-                    {x.letter} {x.label} {h.project?.path_drive === x.letter && "★"}
+                    {x.letter} {x.label}{" "}
+                    {h.project?.path_drive === x.letter && "★"}
                   </td>
                   <td>{x.total_gb}</td>
                   <td>{x.free_gb}</td>
@@ -137,7 +195,11 @@ export default function HostHardware({ r }) {
               ))}
             </tbody>
           </table>
-          <p className="muted small">{(h.disks || []).map((k) => `${k.name} (${k.media}, ${k.bus}, ${k.size_gb} GB)`).join(" · ")}</p>
+          <p className="muted small">
+            {(h.disks || [])
+              .map((k) => `${k.name} (${k.media}, ${k.bus}, ${k.size_gb} GB)`)
+              .join(" · ")}
+          </p>
         </section>
       )}
     </>

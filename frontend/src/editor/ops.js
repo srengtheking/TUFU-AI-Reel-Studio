@@ -12,7 +12,8 @@ export const round = (v) => Math.round(v * 1000) / 1000;
 export const snap = (v) => round(Math.round(v / STEP) * STEP);
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 let counter = 0;
-export const newId = () => `s${Date.now().toString(36)}${(counter += 1).toString(36)}`;
+export const newId = () =>
+  `s${Date.now().toString(36)}${(counter += 1).toString(36)}`;
 
 export function layout(scenes) {
   let at = 0;
@@ -35,7 +36,11 @@ export function sceneAt(scenes, time) {
 
 const withScenes = (p, scenes) => ({ ...p, scenes });
 
-export const updateScene = (p, i, patch) => withScenes(p, p.scenes.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+export const updateScene = (p, i, patch) =>
+  withScenes(
+    p,
+    p.scenes.map((s, j) => (j === i ? { ...s, ...patch } : s)),
+  );
 
 /** Split a text near a share of its length, at the end of a sentence or word. Works for Khmer, which has no spaces. */
 export function splitText(text, share, lang = "en") {
@@ -44,12 +49,23 @@ export function splitText(text, share, lang = "en") {
   const target = s.length * share;
   let best = null;
   const offer = (at, cost) => {
-    if (at > 0 && at < s.length && (!best || Math.abs(at - target) + cost < best.score)) best = { at, score: Math.abs(at - target) + cost };
+    if (
+      at > 0 &&
+      at < s.length &&
+      (!best || Math.abs(at - target) + cost < best.score)
+    )
+      best = { at, score: Math.abs(at - target) + cost };
   };
-  for (const m of s.matchAll(/[.!?។៕…]["”’)]*\s*/g)) offer(m.index + m[0].length, 0);
+  for (const m of s.matchAll(/[.!?។៕…]["”’)]*\s*/g))
+    offer(m.index + m[0].length, 0);
   if (typeof Intl !== "undefined" && Intl.Segmenter)
-    for (const w of new Intl.Segmenter(lang, { granularity: "word" }).segment(s)) offer(w.index, s.length * 0.15);
-  else for (const m of s.matchAll(/\s+/g)) offer(m.index + m[0].length, s.length * 0.15);
+    for (const w of new Intl.Segmenter(lang, { granularity: "word" }).segment(
+      s,
+    ))
+      offer(w.index, s.length * 0.15);
+  else
+    for (const m of s.matchAll(/\s+/g))
+      offer(m.index + m[0].length, s.length * 0.15);
   if (!best) return [s, ""];
   return [s.slice(0, best.at).trim(), s.slice(best.at).trim()];
 }
@@ -67,7 +83,9 @@ export function splitAt(p, time) {
     ...s,
     duration: a,
     narration: first,
-    caption_cues: cues.filter((c) => c.start < a).map((c) => ({ ...c, end: Math.min(c.end, a) })),
+    caption_cues: cues
+      .filter((c) => c.start < a)
+      .map((c) => ({ ...c, end: Math.min(c.end, a) })),
   };
   const right = {
     ...s,
@@ -77,21 +95,40 @@ export function splitAt(p, time) {
     overlay_text: "",
     transition: "cut",
     trim_start: round((s.trim_start || 0) + a * (s.speed || 1)),
-    caption_cues: cues.filter((c) => c.end > a).map((c) => ({ ...c, start: round(Math.max(0, c.start - a)), end: round(c.end - a) })),
+    caption_cues: cues
+      .filter((c) => c.end > a)
+      .map((c) => ({
+        ...c,
+        start: round(Math.max(0, c.start - a)),
+        end: round(c.end - a),
+      })),
   };
-  return withScenes(p, [...p.scenes.slice(0, i), left, right, ...p.scenes.slice(i + 1)]);
+  return withScenes(p, [
+    ...p.scenes.slice(0, i),
+    left,
+    right,
+    ...p.scenes.slice(i + 1),
+  ]);
 }
 
 /** Move one edge of a scene by ``delta`` seconds. The start edge also moves where a video clip begins. */
 export function trim(p, i, edge, delta, isVideo = false) {
   const s = p.scenes[i];
-  if (edge === "end") return updateScene(p, i, { duration: snap(clamp(s.duration + delta, MIN_SCENE, MAX_SCENE)) });
+  if (edge === "end")
+    return updateScene(p, i, {
+      duration: snap(clamp(s.duration + delta, MIN_SCENE, MAX_SCENE)),
+    });
   let d = clamp(delta, s.duration - MAX_SCENE, s.duration - MIN_SCENE);
   const speed = s.speed || 1;
   if (isVideo) d = Math.max(d, -(s.trim_start || 0) / speed);
   const duration = snap(s.duration - d);
   const moved = s.duration - duration;
-  return updateScene(p, i, { duration, ...(isVideo ? { trim_start: round(Math.max(0, (s.trim_start || 0) + moved * speed)) } : {}) });
+  return updateScene(p, i, {
+    duration,
+    ...(isVideo
+      ? { trim_start: round(Math.max(0, (s.trim_start || 0) + moved * speed)) }
+      : {}),
+  });
 }
 
 export function moveScene(p, from, to) {
@@ -103,35 +140,76 @@ export function moveScene(p, from, to) {
   return withScenes(p, scenes);
 }
 
-export const removeScene = (p, i) => (p.scenes.length <= 1 ? p : withScenes(p, p.scenes.filter((_, j) => j !== i)));
+export const removeScene = (p, i) =>
+  p.scenes.length <= 1
+    ? p
+    : withScenes(
+        p,
+        p.scenes.filter((_, j) => j !== i),
+      );
 
 export function duplicateScene(p, i) {
   if (p.scenes.length >= MAX_SCENES) return p;
-  const copy = { ...p.scenes[i], id: newId(), caption_cues: (p.scenes[i].caption_cues || []).map((c) => ({ ...c })) };
-  return withScenes(p, [...p.scenes.slice(0, i + 1), copy, ...p.scenes.slice(i + 1)]);
+  const copy = {
+    ...p.scenes[i],
+    id: newId(),
+    caption_cues: (p.scenes[i].caption_cues || []).map((c) => ({ ...c })),
+  };
+  return withScenes(p, [
+    ...p.scenes.slice(0, i + 1),
+    copy,
+    ...p.scenes.slice(i + 1),
+  ]);
 }
 
 export function insertScene(p, scene, at = p.scenes.length) {
   if (p.scenes.length >= MAX_SCENES) return p;
-  return withScenes(p, [...p.scenes.slice(0, at), scene, ...p.scenes.slice(at)]);
+  return withScenes(p, [
+    ...p.scenes.slice(0, at),
+    scene,
+    ...p.scenes.slice(at),
+  ]);
 }
 
 const withSfx = (p, sfx) => ({ ...p, options: { ...p.options, sfx } });
 export const sfxOf = (p) => p.options?.sfx || [];
 export const addSfx = (p, assetId, start) =>
-  sfxOf(p).length >= MAX_SFX ? p : withSfx(p, [...sfxOf(p), { asset_id: assetId, start: snap(Math.max(0, start)), volume: 0.8 }]);
+  sfxOf(p).length >= MAX_SFX
+    ? p
+    : withSfx(p, [
+        ...sfxOf(p),
+        { asset_id: assetId, start: snap(Math.max(0, start)), volume: 0.8 },
+      ]);
 export const updateSfx = (p, k, patch) =>
-  withSfx(p, sfxOf(p).map((x, j) => (j === k ? { ...x, ...patch, start: snap(clamp(patch.start ?? x.start, 0, 900)) } : x)));
-export const removeSfx = (p, k) => withSfx(p, sfxOf(p).filter((_, j) => j !== k));
+  withSfx(
+    p,
+    sfxOf(p).map((x, j) =>
+      j === k
+        ? { ...x, ...patch, start: snap(clamp(patch.start ?? x.start, 0, 900)) }
+        : x,
+    ),
+  );
+export const removeSfx = (p, k) =>
+  withSfx(
+    p,
+    sfxOf(p).filter((_, j) => j !== k),
+  );
 
 /** Caption pieces of a scene for the live preview. Their real timing comes from the voice when the reel is rendered. */
-export function captionsOf(scene, lang = "en", width = lang === "km" ? 34 : 42) {
+export function captionsOf(
+  scene,
+  lang = "en",
+  width = lang === "km" ? 34 : 42,
+) {
   if (scene.caption_cues?.length) return scene.caption_cues;
   const text = (scene.narration || "").trim();
   if (!text) return [];
   const words =
     typeof Intl !== "undefined" && Intl.Segmenter
-      ? Array.from(new Intl.Segmenter(lang, { granularity: "word" }).segment(text), (x) => x.segment)
+      ? Array.from(
+          new Intl.Segmenter(lang, { granularity: "word" }).segment(text),
+          (x) => x.segment,
+        )
       : text.split(/(?<=\s)/);
   const parts = [];
   let cur = "";
@@ -158,19 +236,39 @@ export function captionsOf(scene, lang = "en", width = lang === "km" ? 34 : 42) 
 
 // ------------------------------------------------------------------ undo / redo
 const LIMIT = 100;
-export const createHistory = (present) => ({ past: [], present, future: [], tag: null });
+export const createHistory = (present) => ({
+  past: [],
+  present,
+  future: [],
+  tag: null,
+});
 
 /** Record a change. Changes with the same ``tag`` right after each other (typing, dragging) are one undo step. */
 export function commit(h, present, tag = null) {
   if (present === h.present) return h;
   if (tag && tag === h.tag) return { ...h, present, future: [] };
-  return { past: [...h.past, h.present].slice(-LIMIT), present, future: [], tag };
+  return {
+    past: [...h.past, h.present].slice(-LIMIT),
+    present,
+    future: [],
+    tag,
+  };
 }
 export function undo(h) {
   if (!h.past.length) return h;
-  return { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future], tag: null };
+  return {
+    past: h.past.slice(0, -1),
+    present: h.past[h.past.length - 1],
+    future: [h.present, ...h.future],
+    tag: null,
+  };
 }
 export function redo(h) {
   if (!h.future.length) return h;
-  return { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1), tag: null };
+  return {
+    past: [...h.past, h.present],
+    present: h.future[0],
+    future: h.future.slice(1),
+    tag: null,
+  };
 }
