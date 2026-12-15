@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, fmtDate, isActive } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { ErrorBox, Progress, StatusChip, useToast } from "./ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 /** Poll a job until it finishes. Survives page reloads because the id lives in the URL/history. */
 export function useJob(id, interval = 1500) {
@@ -101,7 +102,7 @@ export function JobActions({ job, onChange, onOpenEditor }) {
         <button
           className="ghost danger-text"
           onClick={async () => {
-            if (!window.confirm(t("confirm_delete"))) return;
+            if (!(await ask(t("confirm_delete"), { danger: true }))) return;
             try {
               await api(`/api/jobs/${job.id}`, { method: "DELETE" });
               toast(t("delete"));
@@ -137,7 +138,7 @@ export function JobPanel({ id, onOpenEditor }) {
         <div>
           <h2>{job.title || `${t("job")} ${job.id.slice(0, 8)}`}</h2>
           <small className="muted">
-            {job.kind} · {fmtDate(job.created_at)}
+            {t(`k_${job.kind}`)} · {fmtDate(job.created_at)}
           </small>
         </div>
         <StatusChip status={job.status} />
@@ -198,7 +199,7 @@ export function JobPanel({ id, onOpenEditor }) {
         <p className="muted small">
           <FiCheck className="inline-icon" aria-hidden="true" /> {verify.width}×{verify.height} · {verify.duration}s ·{" "}
           {verify.vcodec}
-          {verify.acodec ? `/${verify.acodec}` : " (no audio)"}
+          {verify.acodec ? `/${verify.acodec}` : ` (${t("e_no_audio")})`}
         </p>
       )}
       {job.result?.metadata?.caption_timing && (

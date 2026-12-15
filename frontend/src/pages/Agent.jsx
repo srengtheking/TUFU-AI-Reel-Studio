@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { ErrorBox, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const CLS = { running: "done", paused: "queued", stopped: "failed" };
 
@@ -19,8 +20,12 @@ export function AgentPanel() {
     return () => clearInterval(h);
   }, [load]);
   const set = async (mode) => {
-    if (mode === "stopped" && !window.confirm(t("ag_stop_confirm"))) return;
-    const reason = mode === "running" ? "" : window.prompt(t("ag_reason"), "") ?? "";
+    let reason = "";
+    if (mode !== "running") {
+      const stop = mode === "stopped";
+      reason = await ask(stop ? t("ag_stop_confirm") : t("ag_pause"), { danger: stop, input: { label: t("ag_reason") } });
+      if (reason === null) return;
+    }
     setBusy(true);
     try {
       const r = await api("/api/agent/mode", { method: "POST", json: { mode, reason } });

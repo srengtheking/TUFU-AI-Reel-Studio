@@ -4,6 +4,7 @@ import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { Sources } from "./Research.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const PLAT = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 
@@ -103,7 +104,7 @@ export default function Planner() {
   };
   const open = (id) => api(`/api/plans/${id}`).then(setPlan).catch(setError);
   const remove = async (id) => {
-    if (!window.confirm(t("pl_confirm_delete"))) return;
+    if (!(await ask(t("pl_confirm_delete"), { danger: true }))) return;
     await api(`/api/plans/${id}`, { method: "DELETE" }).catch(setError);
     if (plan?.id === id) setPlan(null);
     load();

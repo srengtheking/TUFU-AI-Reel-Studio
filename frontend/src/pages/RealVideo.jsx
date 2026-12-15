@@ -145,7 +145,7 @@ function ModelChips({ names, empty }) {
 }
 
 function NewProduction({ onCreated }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [f, setF] = useState({
     source: "prompt",
@@ -283,7 +283,7 @@ function NewProduction({ onCreated }) {
           <Pick
             value={f.style}
             onChange={set("style")}
-            options={["realistic", "2d_animation", "3d_animation", "anime"].map((a) => [a, a])}
+            options={["realistic", "2d_animation", "3d_animation", "anime"].map((a) => [a, w(a)])}
           />
         </Field>
       </div>
@@ -309,8 +309,8 @@ function NewProduction({ onCreated }) {
             <thead>
               <tr>
                 <th>{t("rv_shot")}</th>
-                <th>Type</th>
-                <th>Subjects</th>
+                <th>{t("q_kind")}</th>
+                <th>{t("x_subjects")}</th>
                 <th>s</th>
               </tr>
             </thead>
@@ -319,7 +319,7 @@ function NewProduction({ onCreated }) {
                 <tr key={s.id}>
                   <td>{s.id}</td>
                   <td>
-                    {s.type} · {s.camera}
+                    {w(s.type)} · {s.camera}
                   </td>
                   <td>
                     {s.subjects.map((x) => `${x.character}: ${x.action}`).join(", ") || s.environment_motion.join(", ")}
@@ -337,7 +337,7 @@ function NewProduction({ onCreated }) {
 }
 
 function Production({ id, onChange }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const [p, setP] = useState(null);
   const [error, setError] = useState(null);
   const load = useCallback(() => api(`/api/realvideo/productions/${id}`).then(setP).catch(setError), [id]);
@@ -421,7 +421,7 @@ function Production({ id, onChange }) {
                 {s.id}
                 <br />
                 <small className="muted">
-                  {s.type} · {s.start_frame}
+                  {w(s.type)} · {s.start_frame}
                   {s.lip_sync === "needed" ? " · lip sync not applied" : ""}
                 </small>
               </td>

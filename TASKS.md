@@ -14,6 +14,7 @@ Delegation: `scripts\codex_task.ps1` (see "Codex assistant workflow" in CLAUDE.m
 | T4 | New PC (MSI Thin 15, RTX 2050 4 GB): native env, hardware benchmarks | Claude | — | done | 2026-12-11, see PROGRESS.md |
 | T5 | Local GPU video: ComfyUI portable + Wan 2.1 T2V 1.3B template, benchmark, production test | Claude | — | in progress | owner approved downloads 2026-12-11 |
 | T6 | Local GPU images (imagegen native) + Ollama gemma3:4b Khmer writing benchmark | Claude | — | in progress | |
+| T7 | Complete interface redesign | Claude | — | done | 2026-12-15, see docs/IMPLEMENTATION_PROGRESS.md |
 
 ## Backlog (from PROGRESS.md "Next action")
 - Footage cut per sentence inside a long scene (one-click pacing follow-up).

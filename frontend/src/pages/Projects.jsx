@@ -1,8 +1,8 @@
-import { FiActivity, FiArrowLeft, FiCalendar, FiCheckCircle, FiCpu, FiFilm, FiHardDrive, FiSearch } from "react-icons/fi";
-import ModeCards from "../components/ModeCards.jsx";
+import { FiArrowLeft, FiCalendar, FiFilm, FiSearch } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate, isActive } from "../api.js";
 import { useI18n } from "../i18n.jsx";
+import { openStoryboard } from "../lib/draft.js";
 import { JobActions, JobPanel } from "../components/JobPanel.jsx";
 import {
   Empty,
@@ -61,22 +61,7 @@ export function openInEditor(job) {
     };
   }
   if ((job.kind === "story" || job.kind === "auto") && p.storyboard) {
-    const mode = p.mode === "image" ? "image" : "text";
-    localStorage.setItem(
-      `tufu.draft.${mode}`,
-      JSON.stringify({
-        lang: p.storyboard.lang,
-        storyboard: p.storyboard,
-        options: p.options,
-        title: p.title || job.title,
-        seconds: 30,
-        topic: "",
-        provider: "manual",
-        images: [],
-        scheduled_for: p.scheduled_for || "",
-      }),
-    );
-    location.hash = `#/create/${mode}`;
+    openStoryboard(p.storyboard, { options: p.options, title: p.title || job.title });
   } else if (job.kind === "long") {
     localStorage.setItem(
       "tufu.draft.long",
@@ -106,7 +91,7 @@ export function ProjectRow({ job, selected, onSelect, onChange }) {
           checked={!!selected}
           disabled={job.status !== "done"}
           onChange={() => onSelect(job.id)}
-          aria-label={`select ${job.title}`}
+          aria-label={`${t("e_select")}: ${job.title}`}
         />
       )}
       <a href={`#/projects/${job.id}`} className="project-thumb" aria-label={job.title || t("job")}>
@@ -200,7 +185,7 @@ export function Projects({ id }) {
       ) : items.length === 0 ? (
         <Empty
           action={
-            <a className="button" href="#/create">
+            <a className="button" href="#/create/auto">
               {t("nav_create")}
             </a>
           }
@@ -224,61 +209,6 @@ export function Projects({ id }) {
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-export function Dashboard() {
-  const { t } = useI18n();
-  const { data, reload } = useJobs();
-  const [health, setHealth] = useState(null);
-  useEffect(() => {
-    api("/api/health")
-      .then(setHealth)
-      .catch(() => {});
-  }, []);
-  const items = data?.items || [];
-  const active = items.filter(isActive);
-  const done = items.filter((j) => j.status === "done").length;
-  return (
-    <div className="page">
-      <header className="page-head">
-        <h1>{t("app")}</h1>
-        <p className="muted">{t("tagline")}</p>
-      </header>
-      <ModeCards />
-      <div className="stats">
-        <div className="stat">
-          <span><FiActivity aria-hidden="true" /> {t("active_jobs")}</span>
-          <strong>{active.length}</strong>
-        </div>
-        <div className="stat">
-          <span><FiCheckCircle aria-hidden="true" /> {t("stats_done")}</span>
-          <strong>{done}</strong>
-        </div>
-        <div className="stat">
-          <span><FiCpu aria-hidden="true" /> {t("worker")}</span>
-          <strong>{health ? t(health.worker.alive ? "ok" : "offline") : "…"}</strong>
-        </div>
-        <div className="stat">
-          <span><FiHardDrive aria-hidden="true" /> {t("free_disk")}</span>
-          <strong>{health ? `${health.disk.free_gb} GB` : "…"}</strong>
-        </div>
-      </div>
-      <section className="card">
-        <h2>{t("recent")}</h2>
-        {!data ? (
-          <Spinner />
-        ) : items.length === 0 ? (
-          <Empty>{t("no_projects")}</Empty>
-        ) : (
-          <div className="project-list">
-            {items.slice(0, 6).map((j) => (
-              <ProjectRow key={j.id} job={j} onChange={() => reload()} />
-            ))}
-          </div>
-        )}
-      </section>
     </div>
   );
 }

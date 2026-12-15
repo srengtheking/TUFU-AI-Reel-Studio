@@ -19,9 +19,10 @@ import {
   useToast,
 } from "../components/ui.jsx";
 import { useJobs } from "./Projects.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 export function MediaLibrary() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [kind, setKind] = useState("");
   const { assets, reload } = useAssets(kind);
@@ -34,12 +35,12 @@ export function MediaLibrary() {
         <Select
           value={kind}
           onChange={setKind}
-          aria-label="kind"
+          aria-label={t("q_kind")}
           options={[
             { value: "", label: t("filter_all") },
             { value: "image", label: t("images") },
             { value: "video", label: t("video") },
-            { value: "audio", label: "Audio" },
+            { value: "audio", label: w("audio") },
           ]}
         />
       </header>
@@ -85,7 +86,7 @@ export function MediaLibrary() {
             )}
             <h3 className="ellipsis">{a.original_name}</h3>
             <p className="muted small">
-              {a.kind} · {fmtBytes(a.bytes)}{" "}
+              {w(a.kind)} · {fmtBytes(a.bytes)}{" "}
               {a.width ? `· ${a.width}×${a.height}` : ""}{" "}
               {a.duration ? `· ${fmtTime(a.duration)}` : ""}
             </p>
@@ -93,7 +94,7 @@ export function MediaLibrary() {
             <button
               className="ghost danger-text"
               onClick={async () => {
-                if (!window.confirm(t("confirm_delete"))) return;
+                if (!(await ask(t("confirm_delete"), { danger: true }))) return;
                 try {
                   await api(`/api/assets/${a.id}`, { method: "DELETE" });
                   setSel(null);
@@ -162,7 +163,7 @@ function LicenseEditor({ asset, onSaved }) {
           {t("attribution")}: {asset.attribution}
         </p>
       )}
-      {asset.origin && <p className="muted small">origin: {asset.origin}</p>}
+      {asset.origin && <p className="muted small">{t("tl_source")}: {asset.origin}</p>}
       <button type="submit" className="small">
         {t("save")}
       </button>
@@ -480,7 +481,7 @@ export function Calendar() {
 }
 
 export function SystemStatus() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const [health, setHealth] = useState(null);
   const [caps, setCaps] = useState(null);
   const [error, setError] = useState(null);
@@ -505,7 +506,7 @@ export function SystemStatus() {
           <table className="kv">
             <tbody>
               <tr>
-                <th>Server</th>
+                <th>{t("m_server")}</th>
                 <td>
                   {ok(health.status === "ok")} v{health.version}
                 </td>
@@ -518,29 +519,28 @@ export function SystemStatus() {
                 </td>
               </tr>
               <tr>
-                <th>Worker ({health.worker.mode})</th>
+                <th>{t("worker")} ({health.worker.mode})</th>
                 <td>
                   {ok(health.worker.alive)}{" "}
                   {health.worker.last_seen_s != null && (
                     <small className="muted">
-                      last seen {health.worker.last_seen_s}s ago
+                      {t("x_last_seen", { s: health.worker.last_seen_s })}
                     </small>
                   )}
                 </td>
               </tr>
               <tr>
-                <th>Jobs</th>
+                <th>{t("n_jobs")}</th>
                 <td>
                   {Object.entries(health.jobs)
-                    .map(([k, v]) => `${k}: ${v}`)
+                    .map(([k, v]) => `${w(k)}: ${v}`)
                     .join(" · ") || "–"}
                 </td>
               </tr>
               <tr>
-                <th>Disk</th>
+                <th>{t("s_storage")}</th>
                 <td>
-                  {health.disk.free_gb} GB free · quota {health.disk.quota_gb}{" "}
-                  GB
+                  {t("x_disk", { a: health.disk.free_gb, b: health.disk.quota_gb })}
                 </td>
               </tr>
             </tbody>
@@ -579,14 +579,14 @@ export function SystemStatus() {
                 </td>
               </tr>
               <tr>
-                <th>Edge TTS (online)</th>
+                <th>Edge TTS ({t("x_online")})</th>
                 <td>
                   {ok(caps.tts.edge.installed && caps.tts.edge.enabled)}{" "}
                   <small className="muted">{caps.tts.edge.note}</small>
                 </td>
               </tr>
               <tr>
-                <th>Offline Khmer TTS</th>
+                <th>{t("x_offline_khmer")}</th>
                 <td>
                   {ok(false)}{" "}
                   <small className="muted">{caps.tts.offline_khmer.note}</small>
@@ -594,7 +594,7 @@ export function SystemStatus() {
               </tr>
               {caps.khmer_word_breaks && (
                 <tr>
-                  <th>Khmer word breaks (ICU)</th>
+                  <th>{t("x_word_breaks")} (ICU)</th>
                   <td>
                     {ok(caps.khmer_word_breaks.available)}{" "}
                     <small className="muted">{caps.khmer_word_breaks.engine} — {caps.khmer_word_breaks.note}</small>
@@ -602,22 +602,22 @@ export function SystemStatus() {
                 </tr>
               )}
               <tr>
-                <th>Transcription (faster-whisper)</th>
+                <th>{t("mm_cat_speech")} (faster-whisper)</th>
                 <td>
                   {ok(caps.transcription.ready)}{" "}
                   <small className="muted">{caps.transcription.reason}</small>
                 </td>
               </tr>
               <tr>
-                <th>Face tracking (OpenCV)</th>
+                <th>{t("face_tracking")}</th>
                 <td>{ok(caps.face_tracking)}</td>
               </tr>
               <tr>
-                <th>Visuals</th>
+                <th>{t("visual_source")}</th>
                 <td>
-                  Uploads and local templates · Stock search{" "}
+                  {t("x_visual_sources")} · {t("x_stock")}{" "}
                   {ok(Boolean(caps.stock?.some((provider) => provider.enabled)))}{" "}
-                  · AI images {ok(Boolean(caps.ai_image?.ready))}{caps.ai_image?.backend ? ` (${caps.ai_image.backend})` : ""}
+                  · {t("x_ai_images")} {ok(Boolean(caps.ai_image?.ready))}{caps.ai_image?.backend ? ` (${caps.ai_image.backend})` : ""}
                 </td>
               </tr>
             </tbody>

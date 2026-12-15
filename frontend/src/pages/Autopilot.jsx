@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Spinner, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 function useLoad(path) {
   const [data, setData] = useState(null);
@@ -63,7 +64,7 @@ export function Trial() {
         <>
           <p>{tr.active ? `${t("ap_trial_day")} ${tr.day}/${tr.days} (${tr.start_day} → ${tr.end_day})` : tr.finished ? `${t("ap_trial_done")} (${tr.start_day} → ${tr.end_day})` : t("ap_trial_off")}</p>
           <div className="row">
-            {!tr.active && <button disabled={busy} onClick={() => window.confirm(t("ap_trial_confirm")) && act("/api/trial/start")}><FiPlay aria-hidden="true" /> {t("ap_trial_start")}</button>}
+            {!tr.active && <button disabled={busy} onClick={async () => (await ask(t("ap_trial_confirm"))) && act("/api/trial/start")}><FiPlay aria-hidden="true" /> {t("ap_trial_start")}</button>}
             {tr.active && <button className="ghost" disabled={busy} onClick={() => act("/api/trial/stop")}><FiSquare aria-hidden="true" /> {t("ap_trial_stop")}</button>}
           </div>
           {d.days?.length > 0 && (

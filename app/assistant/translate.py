@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import unicodedata
 from pathlib import Path
 
 from .. import languages, lexicon
@@ -40,6 +41,15 @@ def merge_cues(cues: list[dict], max_chars: int = 220, gap: float = 0.6) -> list
     return segs
 
 
+SCRIPTS = {"en": ("LATIN",), "km": ("KHMER", "LATIN")}  # letters a translation may contain; Latin names stay Latin
+
+
+def wrong_letters(text: str, target: str) -> str:
+    """Letters of a third script in a translation: small models sometimes put Telugu or Thai words into Khmer."""
+    ok = SCRIPTS.get(target)
+    return "".join(c for c in text if c.isalpha() and not unicodedata.name(c, "").startswith(ok)) if ok else ""
+
+
 def translate_segments(settings, segs: list[dict], target: str, source: str, check=None) -> tuple[list[str], str]:  # type: ignore[no-untyped-def]
     from .metadata import _language
 
@@ -59,6 +69,15 @@ def translate_segments(settings, segs: list[dict], target: str, source: str, che
             schema, 0.2, target)
         model = d.get("_llm", model)
         got = {int(x.get("i", -1)): " ".join(str(x.get("text", "")).split()) for x in d.get("items", []) if isinstance(x, dict)}
+        bad = [i for i, t in got.items() if 0 <= i < len(batch) and wrong_letters(t, target)]
+        if bad:  # one more try for these lines only; lines that stay wrong are reported to the person who checks the text
+            again = common_llm(settings, (
+                f"Translate each numbered subtitle line from {common.lang_name(source)} into {_language(target)}. Write only with "
+                f"{common.lang_name(target)} letters, never with another alphabet. Keep the same numbering, one output item per input line.\n"
+                + common.untrusted("SUBTITLE LINES", "\n".join(f"{i}: {batch[i]['text']}" for i in bad), 8000)), schema, 0.5, target)
+            for x in again.get("items", []):
+                if isinstance(x, dict) and x.get("i") in bad and (t := " ".join(str(x.get("text", "")).split())) and not wrong_letters(t, target):
+                    got[x["i"]] = t
         for i, s in enumerate(batch):
             t = got.get(i, "").strip()
             out.append(t or s["text"])  # never drop a line; untranslated lines are reported below
@@ -115,6 +134,9 @@ def run_draft(ctx: JobContext) -> tuple[list[str], dict]:
         notes.append(f"{same} of {len(segs)} line(s) came back untranslated; edit them before rendering.")
     if common.lang_matches(target, common.script_lang(" ".join(texts))) is False:
         notes.append(f"The translation does not look like {common.lang_name(target)}; check it.")
+    odd = [wrong_letters(t, target) for t in texts]
+    if any(odd):
+        notes.append(f"{sum(map(bool, odd))} line(s) contain letters that are not {common.lang_name(target)}; they are marked below.")
     return [], {"segments": [{"start": round(s["start"], 2), "end": round(s["end"], 2), "source": s["text"], "text": t}
                              for s, t in zip(segs, texts, strict=True)],
                 "source_lang": source, "target_lang": target, "model": model, "notes": notes}
@@ -186,6 +208,9 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     det = common.script_lang(" ".join(texts))
     if common.lang_matches(target, det) is False:
         notes.append(f"The translation does not look like {common.lang_name(target)} (detected {det}); check it.")
+    odd_lines = sum(1 for t in texts if wrong_letters(t, target))
+    if odd_lines:
+        notes.append(f"{odd_lines} line(s) contain letters that are not {common.lang_name(target)}; check them before publishing.")
     tsegs = [dict(s, text=t) for s, t in zip(segs, texts, strict=True)]
     file = p.get("file") or ""
     tag = f"{Path(file).stem or 'video'}-{target}"
@@ -295,7 +320,8 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
 
         if edited and not model:
             raise ProviderError("translated by hand")  # no AI call for a manual translation
-        title = translate_text(ctx.settings, vctx["title"], target)["text"][:150] or title
+        own = translate_text(ctx.settings, vctx["title"], target)["text"][:150]
+        title = own if own and not wrong_letters(own, target) else title  # rather the original title than one in a wrong alphabet
     except ProviderError:
         pass
     pairs = [{"start": round(s["start"], 2), "end": round(s["end"], 2), "source": s["text"], "translation": t}

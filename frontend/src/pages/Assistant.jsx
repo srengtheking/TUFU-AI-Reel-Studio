@@ -80,7 +80,7 @@ export function VideoPicker({ videos, sel, setSel, compact }) {
 
 // ---------------------------------------------------------------- review
 function ReviewTab({ sel, status }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const a = useAction();
   const [useAi, setUseAi] = useState(true);
   const [useVision, setUseVision] = useState(false);
@@ -123,7 +123,7 @@ function ReviewTab({ sel, status }) {
             <table className="table">
               <tbody>
                 {r.checks.map((c) => (
-                  <tr key={c.id}><td><span className={`chip ${STATUS_CLASS[c.status]}`}>{c.status}</span></td><td>{c.label}</td><td className="small">{c.detail}</td></tr>
+                  <tr key={c.id}><td><span className={`chip ${STATUS_CLASS[c.status]}`}>{w(c.status)}</span></td><td>{c.label}</td><td className="small">{c.detail}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -333,7 +333,7 @@ function CoverTab({ sel }) {
             <Field label={t("as_cover_text")}><input value={form.text} maxLength={90} onChange={(e) => setForm({ ...form, text: e.target.value })} /></Field>
             <Field label={t("as_position")}><Select value={form.position} onChange={(v) => setForm({ ...form, position: v })} options={["top", "center", "bottom"]} /></Field>
             <Field label={t("as_text_color")}><input type="color" value={form.color} onChange={(e) => setForm({ ...form, color: e.target.value.toUpperCase() })} /></Field>
-            <Field label="Style"><Select value={form.style} onChange={(v) => setForm({ ...form, style: v })} options={["bold", "boxed", "plain"]} /></Field>
+            <Field label={t("ms_style")}><Select value={form.style} onChange={(v) => setForm({ ...form, style: v })} options={["bold", "boxed", "plain"]} /></Field>
           </div>
           <div className="row gap wrap">
             <button onClick={() => a.run(async () => setMade(await api("/api/assistant/covers/text", { method: "POST", json: { ...vbody(sel), frame, ...form } })))} disabled={a.busy || !frame}>{t("as_render_cover")}</button>
@@ -383,8 +383,9 @@ export function TranslateTab({ sel, status }) {
 
 // ---------------------------------------------------------------- social preview + queue for approval
 function PhoneMock({ p, platform }) {
+  const { t } = useI18n();
   const tags = (p.hashtags || "").split(/\s+/).filter(Boolean);
-  const name = p.accounts?.[0]?.name || "Your account";
+  const name = p.accounts?.[0]?.name || t("x_your_account");
   return (
     <div className={`phone phone-${platform}`}>
       <video src={p.video_url} controls playsInline preload="metadata" />
@@ -393,7 +394,7 @@ function PhoneMock({ p, platform }) {
         {platform === "youtube" && <div className="phone-title">{p.title}</div>}
         <div className="phone-desc">{(platform === "tiktok" ? p.title : p.description || "").slice(0, 160)}</div>
         <div className="phone-tags">{tags.slice(0, platform === "tiktok" ? 5 : 8).join(" ")}</div>
-        {p.ai_disclosure && p.ai_generated && <div className="phone-label">AI-generated</div>}
+        {p.ai_disclosure && p.ai_generated && <div className="phone-label">{t("x_ai_generated")}</div>}
       </div>
       <div className="phone-side" aria-hidden="true"><span>♥</span><span>💬</span><span>↗</span></div>
     </div>
@@ -605,7 +606,7 @@ export function AssistantPanel() {
   const v = useSelectedVideo();
   return (
     <>
-      <button type="button" className="as-fab" onClick={() => { setOpen(!open); if (!open) v.reload(); }} aria-expanded={open}
+      <button type="button" className="top-btn" onClick={() => { setOpen(!open); if (!open) v.reload(); }} aria-expanded={open}
         aria-label={open ? t("as_close_panel") : t("as_open_panel")} title={open ? t("as_close_panel") : t("as_open_panel")}>
         {open ? <FiX aria-hidden="true" /> : <FiMessageSquare aria-hidden="true" />}
       </button>
@@ -638,7 +639,7 @@ export default function Assistant({ tab: initial }) {
       </header>
       <ErrorBox error={v.error} />
       <VideoPicker videos={v.videos} sel={v.sel} setSel={v.setSel} />
-      {status && status.text_ai && !status.text_ai.available && <p className="small muted">Text AI: {status.text_ai.reason || "unavailable"}</p>}
+      {status && status.text_ai && !status.text_ai.available && <p className="small muted">{t("text_ai")}: {status.text_ai.reason || t("unavailable")}</p>}
       {v.sel && (only ? <TranslateTab sel={v.sel} status={status} /> : (
         <>
           <div className="tabs" role="tablist">

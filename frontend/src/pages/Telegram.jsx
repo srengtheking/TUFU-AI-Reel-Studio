@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 function useLoad(path) {
   const [data, setData] = useState(null);
@@ -74,7 +75,7 @@ export default function TelegramBot() {
           {d.token.source !== "env" && <button disabled={busy || !token.trim()} onClick={() => act(async () => { const r = await api("/api/telegram/token", { method: "PUT", json: { token } }); setToken(""); return r; }, t("saved"))}><FiSave aria-hidden="true" /> {t("tg_save_token")}</button>}
           <button className="ghost" disabled={busy || !d.token.configured} onClick={() => act(() => api("/api/telegram/test", { method: "POST" }), (r) => `@${r.bot_username}: OK`)}><FiRefreshCw aria-hidden="true" /> {t("tg_test")}</button>
           <button className="ghost" disabled={busy || !d.token.configured} onClick={() => act(() => api("/api/telegram/test-message", { method: "POST" }), (r) => r.note)}><FiSend aria-hidden="true" /> {t("tg_test_msg")}</button>
-          {d.token.source === "ui" && <button className="danger" disabled={busy} onClick={() => window.confirm(t("tg_disconnect_confirm")) && act(() => api("/api/telegram/token", { method: "DELETE" }), t("saved"))}><FiSlash aria-hidden="true" /> {t("tg_disconnect")}</button>}
+          {d.token.source === "ui" && <button className="danger" disabled={busy} onClick={async () => (await ask(t("tg_disconnect_confirm"), { danger: true })) && act(() => api("/api/telegram/token", { method: "DELETE" }), t("saved"))}><FiSlash aria-hidden="true" /> {t("tg_disconnect")}</button>}
         </div>
       </section>
 
@@ -117,7 +118,7 @@ export default function TelegramBot() {
 }
 
 export function Approvals() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [d, error, load] = useLoad("/api/approvals?limit=30");
   const [busy, setBusy] = useState(false);
@@ -138,8 +139,8 @@ export function Approvals() {
               return (
                 <tr key={a.id}>
                   <td><b>{title}</b><br /><small className="muted">[{a.id.slice(0, 6)}] {fmtDate(a.updated_at)}</small></td>
-                  <td><span className="badge">{a.status}</span></td>
-                  <td>{live.map((x) => <div key={x.id}><small>{x.platform} {x.account}: {x.approval}{x.approved_by ? ` ${t("ap_by")} ${x.approved_by}` : ""} · {x.post_status}{x.url ? <> · <a href={x.url} target="_blank" rel="noreferrer">link</a></> : null}</small></div>)}</td>
+                  <td><span className="badge">{t(`st_${a.status}`)}</span></td>
+                  <td>{live.map((x) => <div key={x.id}><small>{x.platform} {x.account}: {t(`tgt_${x.approval}`)}{x.approved_by ? ` ${t("ap_by")} ${x.approved_by}` : ""} · {w(x.post_status)}{x.url ? <> · <a href={x.url} target="_blank" rel="noreferrer">{t("open")}</a></> : null}</small></div>)}</td>
                   <td className="row">
                     {open.includes(a.status) && live.some((x) => x.approval === "pending") && <button className="small" disabled={busy} onClick={() => act(() => api(`/api/approvals/${a.id}/approve`, { method: "POST", json: { meta_rev: a.meta_rev } }))}><FiCheck aria-hidden="true" /> {t("ap_approve")}</button>}
                     {open.includes(a.status) && <button className="small ghost" disabled={busy} onClick={() => act(() => api(`/api/approvals/${a.id}/reject`, { method: "POST", json: {} }))}><FiX aria-hidden="true" /> {t("ap_reject")}</button>}

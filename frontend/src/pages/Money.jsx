@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const PLAT = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const PREFIX = { youtube: "yt_", facebook: "fb_", tiktok: "tt_" };
@@ -132,7 +133,7 @@ function Revenue() {
     }
   };
   const del = async (id) => {
-    if (!window.confirm(t("mo_confirm_delete"))) return;
+    if (!(await ask(t("mo_confirm_delete"), { danger: true }))) return;
     await api(`/api/money/entries/${id}`, { method: "DELETE" }).catch(setError);
     load();
   };

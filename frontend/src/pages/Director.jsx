@@ -75,7 +75,7 @@ export default function Director() {
 }
 
 function NewDirection({ opts, onDone }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [projects, setProjects] = useState([]);
   const [o, setO] = useState({ project_id: "", version: 0, genre: "", mode: "auto", aspect: "9:16", clip_seconds: 5 });
@@ -111,7 +111,7 @@ function NewDirection({ opts, onDone }) {
           <span>{o.version ? `v${o.version}` : o.project_id ? t("dr_prepare_sb") : "—"}</span>
         </Field>
         <Field label={t("dr_style")}>
-          <Pick value={o.genre} onChange={set("genre")} options={[["", t("dr_style_auto")], ...Object.entries(opts.styles)]} />
+          <Pick value={o.genre} onChange={set("genre")} options={[["", t("dr_style_auto")], ...Object.entries(opts.styles).map(([k, v]) => [k, w(k) === k ? v : w(k)])]} />
         </Field>
         <Field label={t("dr_mode")}>
           <Pick value={o.mode} onChange={set("mode")} options={opts.modes.map((m) => [m, t(`dr_mode_${m}`)])} />
@@ -129,7 +129,7 @@ function NewDirection({ opts, onDone }) {
 }
 
 function Production({ id, opts, onChange }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [pr, setPr] = useState(null);
   const [error, setError] = useState(null);
@@ -161,7 +161,7 @@ function Production({ id, opts, onChange }) {
       <>
         <section className="card">
           <h2>
-            {pr.title} <span className="chip">{pr.status}</span>
+            {pr.title} <span className="chip">{w(pr.status)}</span>
           </h2>
           <p>{t("dr_preparing")}</p>
           <button className="btn" onClick={load} aria-label={t("dr_refresh")}>
@@ -178,7 +178,7 @@ function Production({ id, opts, onChange }) {
     <>
       <section className="card">
         <h2>
-          {pr.title} <span className="chip">{pr.status}</span>
+          {pr.title} <span className="chip">{w(pr.status)}</span>
         </h2>
         <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
           <button className="btn primary" disabled={busy} onClick={() => act("start", {}, t("dr_started"))}>
@@ -187,7 +187,7 @@ function Production({ id, opts, onChange }) {
           <button className="btn" disabled={!busy} onClick={() => act("pause", undefined, t("dr_paused"))}>
             <FiPause aria-hidden="true" /> {t("dr_pause")}
           </button>
-          <Pick value={vis.genre} disabled={busy} onChange={(g) => act("style", { genre: g }, t("dr_restyled"))} options={Object.entries(opts.styles)} />
+          <Pick value={vis.genre} disabled={busy} onChange={(g) => act("style", { genre: g }, t("dr_restyled"))} options={Object.entries(opts.styles).map(([k, v]) => [k, w(k) === k ? v : w(k)])} />
           <button className="btn" onClick={() => act("review", undefined, t("dr_reviewed"))}>
             {t("dr_review_movie")}
           </button>
@@ -276,7 +276,7 @@ function Production({ id, opts, onChange }) {
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 
 function Shot({ s, busy, opts, act }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const [edit, setEdit] = useState(false);
   const d = s.direction || {};
   const [e, setE] = useState({ angle: d.camera?.angle || "", movement: d.camera?.movement || "", emotion: d.emotion || "neutral" });
@@ -288,7 +288,7 @@ function Shot({ s, busy, opts, act }) {
   return (
     <details className="shot" style={{ marginTop: 8 }}>
       <summary>
-        <b>{s.id}</b> <span className={`chip ${DONE.includes(s.status) ? "done" : s.status === "needs_owner_review" ? "failed" : ""}`}>{s.status}</span>{" "}
+        <b>{s.id}</b> <span className={`chip ${DONE.includes(s.status) ? "done" : s.status === "needs_owner_review" ? "failed" : ""}`}>{w(s.status)}</span>{" "}
         {d.description} · {s.seconds} s{s.attempts.length ? ` · ${fill(t("dr_tries"), { n: s.attempts.length })}` : ""}
       </summary>
       <div className="row" style={{ gap: 16, alignItems: "start", flexWrap: "wrap" }}>
@@ -354,7 +354,7 @@ function Shot({ s, busy, opts, act }) {
       {edit && (
         <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "end", marginTop: 6 }}>
           <Field label={t("dr_angle")}>
-            <Pick value={e.angle} onChange={(v) => setE({ ...e, angle: v })} options={["eye level", "low angle", "high angle", "overhead"].map((x) => [x, x])} />
+            <Pick value={e.angle} onChange={(v) => setE({ ...e, angle: v })} options={["eye level", "low angle", "high angle", "overhead"].map((x) => [x, w(x)])} />
           </Field>
           <Field label={t("dr_movement")}>
             <input value={e.movement} maxLength={200} onChange={(ev) => setE({ ...e, movement: ev.target.value })} />
@@ -372,7 +372,7 @@ function Shot({ s, busy, opts, act }) {
 }
 
 function Review({ review, pipeline }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   if (!review) return null;
   const o = review.objective;
   return (
@@ -410,7 +410,7 @@ function Review({ review, pipeline }) {
       <ol className="small">
         {pipeline.map((s) => (
           <li key={s.step}>
-            {s.label}: <span className={`chip ${STEP_CHIP[s.status] ?? ""}`}>{s.status}</span> {s.detail && <span className="muted">{s.detail}</span>}
+            {s.label}: <span className={`chip ${STEP_CHIP[s.status] ?? ""}`}>{w(s.status)}</span> {s.detail && <span className="muted">{s.detail}</span>}
           </li>
         ))}
       </ol>

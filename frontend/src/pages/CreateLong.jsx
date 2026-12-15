@@ -139,7 +139,7 @@ export default function CreateLong({ initial }) {
       };
       const j = await api("/api/render/long", { method: "POST", json: body });
       setJobId(j.id);
-      toast(`${t("queued")}: ${clips.length || "auto"} clip(s)`);
+      toast(`${t("queued")}: ${clips.length || t("x_auto")} ${t("x_clips")}`);
     } catch (e) {
       setError(e);
     }

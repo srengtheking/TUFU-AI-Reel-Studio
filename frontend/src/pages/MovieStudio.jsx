@@ -30,7 +30,7 @@ export default function MovieStudio({ id }) {
 }
 
 function Projects() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [opts, setOpts] = useState(null);
   const [list, setList] = useState(null);
@@ -123,7 +123,7 @@ function Projects() {
               onChange={set("genre")}
               options={(opts?.genres || []).map((g) => ({
                 value: g,
-                label: human(g),
+                label: w(g) === g ? human(g) : w(g),
               }))}
             />
           </Field>
@@ -133,7 +133,7 @@ function Projects() {
               onChange={set("style")}
               options={(opts?.styles || []).map((g) => ({
                 value: g,
-                label: human(g),
+                label: w(g) === g ? human(g) : w(g),
               }))}
             />
           </Field>

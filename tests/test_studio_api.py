@@ -284,3 +284,21 @@ def test_long_dub_is_mixed_in_groups(settings):
     out = _group_dubs(ctx, parts, 26)
     assert len(out) == 3 and all(p.is_file() for _, p, _ in out)
     assert _group_dubs(ctx, parts[:5], 26) == parts[:5]
+
+
+def test_translation_with_a_third_alphabet_is_retried_then_reported(settings, monkeypatch):
+    from app.assistant import translate
+
+    assert translate.wrong_letters("ទឹក Angkor ២០", "km") == "" and translate.wrong_letters("నీరు ធម្មជាតិ", "km") == "నర"
+    assert translate.wrong_letters("plain café", "en") == "" and translate.wrong_letters("ទឹក", "en") != ""
+    answers = [{"items": [{"i": 0, "text": "నీరు ល្អ"}, {"i": 1, "text": "ផឹកទឹក"}]}, {"items": [{"i": 0, "text": "ទឹកល្អ"}]}]
+    asked: list[str] = []
+
+    def fake(s, prompt, *a, **k):  # noqa: ANN001, ANN002, ANN003
+        asked.append(prompt)
+        return answers[len(asked) - 1] | {"_llm": "ollama:test"}
+
+    monkeypatch.setattr(translate, "common_llm", fake)
+    segs = [{"start": 0, "end": 1, "text": "Good water"}, {"start": 1, "end": 2, "text": "Drink water"}]
+    assert translate.translate_segments(settings, segs, "km", "en")[0] == ["ទឹកល្អ", "ផឹកទឹក"]
+    assert len(asked) == 2 and "Good water" in asked[1] and "Drink water" not in asked[1]  # only the wrong line is asked again

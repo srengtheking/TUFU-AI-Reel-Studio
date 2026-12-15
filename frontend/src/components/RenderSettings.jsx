@@ -103,10 +103,10 @@ const GRADE_CSS = {
 };
 
 export function CaptionPreview({ options, sample, aspect }) {
+  const { t } = useI18n();
   const c = options.captions;
   const fx = options.effects || {};
-  const ratio =
-    aspect === "1:1" ? "1 / 1" : aspect === "16:9" ? "16 / 9" : "9 / 16";
+  const ratio = (aspect || "9:16").replace(":", " / ");
   const pos =
     c.position === "top"
       ? { top: "12%" }
@@ -128,9 +128,7 @@ export function CaptionPreview({ options, sample, aspect }) {
       style={{
         aspectRatio: ratio,
         backgroundColor: options.brand.primary,
-        backgroundImage: `linear-gradient(160deg, ${options.brand.primary}, ${options.brand.accent})`,
         filter: GRADE_CSS[fx.grade] || undefined,
-        boxShadow: fx.vignette ? "inset 0 0 60px 20px rgba(0,0,0,0.65)" : undefined,
         borderTop: fx.letterbox ? "10px solid #000" : undefined,
         borderBottom: fx.letterbox ? "10px solid #000" : undefined,
       }}
@@ -148,7 +146,7 @@ export function CaptionPreview({ options, sample, aspect }) {
           key={`${c.animation}-${sample}`}
           style={style}
         >
-          {sample || "Captions look like this"}
+          {sample || t("e_caption_sample")}
         </span>
       )}
     </div>
@@ -163,7 +161,9 @@ export function RenderSettings({
   sampleText,
   showVoice = true,
   onApplyPreset,
+  sections, // e.g. ["voice"]: only these groups, in one column and without the caption preview
 }) {
+  const has = (s) => !sections || sections.includes(s);
   const { t } = useI18n();
   const toast = useToast();
   const [busyTrack, setBusyTrack] = useState("");
@@ -257,9 +257,9 @@ export function RenderSettings({
     }
   }
   return (
-    <div className="settings-grid">
+    <div className={sections ? "settings-one" : "settings-grid"}>
       <div className="settings-col">
-        {showVoice && (
+        {showVoice && has("voice") && (
           <fieldset>
             <legend>{t("voice")}</legend>
             <Select
@@ -398,7 +398,7 @@ export function RenderSettings({
                 </button>
                 <audio ref={audioRef} hidden />
                 {caps && !caps.tts.edge.enabled && (
-                  <p className="warn">Edge TTS disabled on server.</p>
+                  <p className="warn">{t("e_edge_off")}</p>
                 )}
               </>
             )}
@@ -413,7 +413,7 @@ export function RenderSettings({
             )}
           </fieldset>
         )}
-        {caps?.presets?.length > 0 && (
+        {has("template") && caps?.presets?.length > 0 && (
           <fieldset>
             <legend>{t("video_template")}</legend>
             <div className="preset-grid">
@@ -432,7 +432,7 @@ export function RenderSettings({
             </div>
           </fieldset>
         )}
-        <fieldset>
+        {has("music") && (<fieldset>
           <legend>{t("music")}</legend>
           {caps?.music?.length > 0 && (
             <div className="track-row" role="group" aria-label={t("builtin_tracks")}>
@@ -515,8 +515,8 @@ export function RenderSettings({
               </div>
             </>
           )}
-        </fieldset>
-        <fieldset>
+        </fieldset>)}
+        {has("export") && (<fieldset>
           <legend>{t("export_preset")}</legend>
           <div className="grid-2">
             <Field label={t("aspect")}>
@@ -524,9 +524,10 @@ export function RenderSettings({
                 value={options.aspect}
                 onChange={(v) => onChange({ ...options, aspect: v })}
                 options={[
-                  { value: "9:16", label: "9:16 Reels/Shorts/TikTok" },
-                  { value: "1:1", label: "1:1 Square" },
-                  { value: "16:9", label: "16:9 Landscape" },
+                  { value: "9:16", label: `9:16 · ${t("e_ar_vertical")}` },
+                  { value: "4:5", label: `4:5 · ${t("e_ar_portrait")}` },
+                  { value: "1:1", label: `1:1 · ${t("e_ar_square")}` },
+                  { value: "16:9", label: `16:9 · ${t("e_ar_wide")}` },
                 ]}
               />
             </Field>
@@ -566,8 +567,8 @@ export function RenderSettings({
               />
             </Field>
           </div>
-        </fieldset>
-        <fieldset>
+        </fieldset>)}
+        {has("effects") && (<fieldset>
           <legend>{t("effects")}</legend>
           <Field label={t("grade")}>
             <Select
@@ -585,10 +586,10 @@ export function RenderSettings({
             <Toggle checked={!!fx.flicker} onChange={(v) => set("effects", "flicker", v)} label={t("flicker")} />
             <Toggle checked={!!fx.progress_bar} onChange={(v) => set("effects", "progress_bar", v)} label={t("progress_bar")} />
           </div>
-        </fieldset>
+        </fieldset>)}
       </div>
       <div className="settings-col">
-        <fieldset>
+        {has("captions") && (<fieldset>
           <legend>{t("captions")}</legend>
           <Toggle
             checked={options.captions.enabled}
@@ -600,7 +601,7 @@ export function RenderSettings({
               <Select
                 value={options.captions.style}
                 onChange={(v) => set("captions", "style", v)}
-                options={["bold", "clean", "boxed", "highlight"]}
+                options={["bold", "clean", "boxed", "highlight"].map((v) => ({ value: v, label: t(`cs_${v}`) }))}
               />
             </Field>
             <Field label={t("animation")}>
@@ -617,7 +618,7 @@ export function RenderSettings({
               <Select
                 value={options.captions.position}
                 onChange={(v) => set("captions", "position", v)}
-                options={["bottom", "center", "top"]}
+                options={["bottom", "center", "top"].map((v) => ({ value: v, label: t(`e_pos_${v}`) }))}
               />
             </Field>
             <Field label={t("color")}>
@@ -666,8 +667,8 @@ export function RenderSettings({
             </Field>
           </div>
           <p className="muted small">{t("approx_captions")}</p>
-        </fieldset>
-        <fieldset>
+        </fieldset>)}
+        {has("brand") && (<fieldset>
           <legend>{t("brand_kit")}</legend>
           <div className="grid-2">
             <Field label={t("watermark")}>
@@ -681,12 +682,7 @@ export function RenderSettings({
               <Select
                 value={options.brand.position}
                 onChange={(v) => set("brand", "position", v)}
-                options={[
-                  "top-right",
-                  "top-left",
-                  "bottom-right",
-                  "bottom-left",
-                ]}
+                options={["top-right", "top-left", "bottom-right", "bottom-left"].map((v) => ({ value: v, label: t(`e_wm_${v}`) }))}
               />
             </Field>
           </div>
@@ -697,12 +693,12 @@ export function RenderSettings({
             assets={assets}
             onChange={(v) => set("brand", "logo_asset_id", v)}
           />
-        </fieldset>
-        <CaptionPreview
+        </fieldset>)}
+        {!sections && <CaptionPreview
           options={options}
           sample={(sampleText || "").slice(0, 70)}
           aspect={options.aspect}
-        />
+        />}
       </div>
     </div>
   );

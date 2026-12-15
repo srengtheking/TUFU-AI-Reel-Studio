@@ -17,6 +17,11 @@ def _bool(name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _loopback(url: str) -> str:
+    """Windows tries IPv6 first for "localhost" and waits two seconds before IPv4; local model servers listen on 127.0.0.1."""
+    return url.replace("://localhost:", "://127.0.0.1:", 1) if os.name == "nt" else url
+
+
 def _float(name: str, default: float) -> float:
     raw = os.getenv(name)
     try:
@@ -291,13 +296,13 @@ def _auto_url(value: str, port: int) -> str:
 def get_settings() -> Settings:
     s = Settings(
         data_dir=Path(os.getenv("DATA_DIR", "data")).resolve(),
-        ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
+        ollama_url=_loopback(os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")),
         ollama_model=os.getenv("OLLAMA_MODEL", "qwen2.5:3b"),
         ollama_model_km=os.getenv("OLLAMA_MODEL_KM", "gemma3:4b").strip(),
         ollama_gpu_url=os.getenv("OLLAMA_GPU_URL", "auto").strip().rstrip("/") or "auto",
         ollama_km_constrained=os.getenv("OLLAMA_KM_CONSTRAINED", "true").strip().lower()
         in ("1", "true", "yes"),
-        voxcpm_url=os.getenv("VOXCPM_URL", "").strip().rstrip("/"),
+        voxcpm_url=_loopback(os.getenv("VOXCPM_URL", "").strip().rstrip("/")),
         voxcpm_timeout=int(os.getenv("VOXCPM_TIMEOUT", "1200") or 1200),
         voxcpm_cfg=float(os.getenv("VOXCPM_CFG", "2.0") or 2.0),
         voxcpm_steps=int(os.getenv("VOXCPM_STEPS", "10") or 10),
@@ -330,13 +335,13 @@ def get_settings() -> Settings:
         whisper_device=os.getenv("WHISPER_DEVICE", "cpu"),
         whisper_compute_type=os.getenv("WHISPER_COMPUTE_TYPE", "int8"),
         whisper_allow_download=_bool("WHISPER_ALLOW_DOWNLOAD", False),
-        comfyui_url=_auto_url(os.getenv("COMFYUI_URL", ""), 8188),
+        comfyui_url=_loopback(_auto_url(os.getenv("COMFYUI_URL", ""), 8188)),
         comfyui_checkpoint=os.getenv("COMFYUI_CHECKPOINT", ""),
         comfyui_workflow=os.getenv("COMFYUI_WORKFLOW", ""),
         comfyui_timeout=_int("COMFYUI_TIMEOUT", 600),
-        imagegen_url=os.getenv("IMAGEGEN_URL", "").strip().rstrip("/"),
+        imagegen_url=_loopback(os.getenv("IMAGEGEN_URL", "").strip().rstrip("/")),
         imagegen_timeout=_int("IMAGEGEN_TIMEOUT", 900),
-        voiceclean_url=os.getenv("VOICECLEAN_URL", "").strip().rstrip("/"),
+        voiceclean_url=_loopback(os.getenv("VOICECLEAN_URL", "").strip().rstrip("/")),
         voiceclean_timeout=_int("VOICECLEAN_TIMEOUT", 1800),
         voice_cleaner_enabled=_bool("VOICE_CLEANER_ENABLED", True),
         voice_auto_clean_enabled=_bool("VOICE_AUTO_CLEAN_ENABLED", True),

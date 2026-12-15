@@ -5,6 +5,7 @@ import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Modal, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { PubStatus } from "./Publisher.jsx";
 import { AgentPanel } from "./Agent.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const VIEW_DAYS = { day: 1, week: 7, month: 31 };
@@ -178,7 +179,7 @@ export default function ContentCalendar() {
                       {s.enabled ? <FiPause aria-hidden="true" /> : <FiPlay aria-hidden="true" />} {s.enabled ? t("pause") : t("resume")}
                     </button>
                     <button className="ghost small" onClick={() => setEditing(s)}>{t("edit")}</button>
-                    <button className="ghost small danger-text" onClick={() => window.confirm(t("confirm_delete")) && act(`/api/schedules/${s.id}`, "DELETE")} aria-label={t("delete")}><FiTrash2 aria-hidden="true" /></button>
+                    <button className="ghost small danger-text" onClick={async () => (await ask(t("confirm_delete"), { danger: true })) && act(`/api/schedules/${s.id}`, "DELETE")} aria-label={t("delete")}><FiTrash2 aria-hidden="true" /></button>
                   </td>
                 </tr>
               ))}

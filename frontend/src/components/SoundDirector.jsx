@@ -90,7 +90,7 @@ export default function SoundDirector({ pid, version, quality, busy, stamp, onRu
 }
 
 function SceneEditor({ pid, version, quality, scene, meta, busy, onSaved, onRun }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [plan, setPlan] = useState(scene?.plan);
   if (!scene || !plan) return null;
@@ -147,7 +147,7 @@ function SceneEditor({ pid, version, quality, scene, meta, busy, onSaved, onRun 
         <ul className="muted">
           {res.issues.map((i, k) => (
             <li key={k}>
-              {i.type}: {i.detail}
+              {w(i.type)}: {i.detail}
             </li>
           ))}
         </ul>

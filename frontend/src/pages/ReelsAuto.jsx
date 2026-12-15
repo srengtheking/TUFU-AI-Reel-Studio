@@ -4,6 +4,7 @@ import { api, fmtDate, fmtTime, isActive, loadLocal, saveLocal } from "../api.js
 import { useI18n } from "../i18n.jsx";
 import { JobActions, JobPanel, useJob } from "../components/JobPanel.jsx";
 import { AssetPicker, ErrorBox, Field, Progress, Select, Spinner, StatusChip, Toggle, Uploader, useAssets, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const KEY = "tufu.draft.reels";
 const DEFAULTS = {
@@ -228,7 +229,7 @@ function ImportHistory({ onPick }) {
 }
 
 function ReelSettings({ cfg, set }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   return (
     <details open>
       <summary>{t("reel_settings")}</summary>
@@ -252,7 +253,7 @@ function ReelSettings({ cfg, set }) {
           <Select value={cfg.aspect} onChange={(v) => set("aspect", v)} options={[{ value: "9:16", label: "9:16 (Reels/Shorts/TikTok)" }, { value: "1:1", label: "1:1" }, { value: "16:9", label: "16:9" }]} />
         </Field>
         <Field label={t("resolution")}>
-          <Select value={cfg.quality} onChange={(v) => set("quality", v)} options={[{ value: "final", label: "1080p (final)" }, { value: "preview", label: "720p (fast preview)" }]} />
+          <Select value={cfg.quality} onChange={(v) => set("quality", v)} options={[{ value: "final", label: `1080p (${w("final")})` }, { value: "preview", label: `720p (${w("fast preview")})` }]} />
         </Field>
       </div>
       <div className="row wrap gap">
@@ -392,7 +393,7 @@ function SchedulePanel({ jobId, clips }) {
   const [err, setErr] = useState(null);
   useEffect(() => { api("/api/publish/accounts").then(setAccounts).catch(() => setAccounts([])); }, []);
   async function schedule(approve) {
-    if (approve && !window.confirm(t("approve_confirm"))) return;
+    if (approve && !(await ask(t("approve_confirm")))) return;
     setErr(null);
     try {
       const tg = Object.entries(targets).filter(([, v]) => v.on).map(([id, v]) => {

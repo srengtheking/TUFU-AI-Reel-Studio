@@ -4,6 +4,7 @@ import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { KeyField } from "./AIVideo.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const PLATFORM_LABEL = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const FINAL = ["published", "scheduled", "draft", "sent_to_inbox", "failed", "cancelled"];
@@ -29,7 +30,7 @@ export function PubStatus({ status }) {
 
 // ---------------------------------------------------------------- Social accounts
 export function SocialAccounts() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const plats = usePoll("/api/publish/platforms");
   const accs = usePoll("/api/publish/accounts");
@@ -82,7 +83,7 @@ export function SocialAccounts() {
     accs.reload();
   };
   const remove = async (a) => {
-    if (!window.confirm(t("confirm_disconnect"))) return;
+    if (!(await ask(t("confirm_disconnect"), { danger: true }))) return;
     try {
       const r = await api(`/api/publish/accounts/${a.id}`, { method: "DELETE" });
       toast(r.note);
@@ -120,7 +121,7 @@ export function SocialAccounts() {
                   {a.avatar_url ? <img src={a.avatar_url} alt="" width={40} height={40} className="avatar" referrerPolicy="no-referrer" /> : <span className="avatar" />}
                   <div>
                     <strong>{a.name}</strong>
-                    <div className="small muted">{PLATFORM_LABEL[a.platform]} · {a.kind}</div>
+                    <div className="small muted">{PLATFORM_LABEL[a.platform]} · {w(a.kind)}</div>
                   </div>
                 </div>
                 <div className="small">
@@ -261,7 +262,7 @@ export function PublishForm({ videoJobId }) {
       return n;
     });
   const submit = async (approve) => {
-    if (approve && !window.confirm(form.scheduled_at ? t("confirm_schedule") : t("confirm_publish"))) return;
+    if (approve && !(await ask(form.scheduled_at ? t("confirm_schedule") : t("confirm_publish")))) return;
     setBusy(true);
     setError(null);
     try {
@@ -433,10 +434,10 @@ export function AutoPublisher() {
                     </td>
                     <td className="row gap wrap">
                       {j.remote_url && <a className="button ghost small" href={j.remote_url} target="_blank" rel="noreferrer noopener"><FiExternalLink aria-hidden="true" /></a>}
-                      {j.status === "awaiting_approval" && <button className="small" onClick={() => window.confirm(t("confirm_publish")) && act(j.id, "approve")}><FiCheck aria-hidden="true" /> {t("approve")}</button>}
+                      {j.status === "awaiting_approval" && <button className="small" onClick={async () => (await ask(t("confirm_publish"))) && act(j.id, "approve")}><FiCheck aria-hidden="true" /> {t("approve")}</button>}
                       {["awaiting_approval", "queued", "retry", "uploading"].includes(j.status) && <button className="ghost small" onClick={() => act(j.id, "cancel")}>{t("cancel")}</button>}
                       {["failed", "cancelled"].includes(j.status) && <button className="ghost small" onClick={() => act(j.id, "retry")}>{t("retry")}</button>}
-                      {j.status !== "uploading" && <button className="ghost small danger-text" onClick={() => window.confirm(t("confirm_delete_record")) && act(j.id, "", "DELETE")}>{t("delete")}</button>}
+                      {j.status !== "uploading" && <button className="ghost small danger-text" onClick={async () => (await ask(t("confirm_delete_record"), { danger: true })) && act(j.id, "", "DELETE")}>{t("delete")}</button>}
                     </td>
                   </tr>
                 ))}
@@ -451,7 +452,7 @@ export function AutoPublisher() {
 
 // ---------------------------------------------------------------- History + analytics
 export function PublishHistory() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const [platform, setPlatform] = useState("");
   const jobs = usePoll(`/api/publish/jobs${platform ? `?platform=${platform}` : ""}`);
   const [m, setM] = useState({});
@@ -477,7 +478,7 @@ export function PublishHistory() {
                   <tr key={j.id}>
                     <td>{fmtDate(j.published_at || j.updated_at)}</td>
                     <td>{PLATFORM_LABEL[j.platform]} · {j.account_name}</td>
-                    <td>{j.title}<div className="small muted">{j.privacy}</div></td>
+                    <td>{j.title}<div className="small muted">{w(j.privacy)}</div></td>
                     <td><PubStatus status={j.status} />{j.status === "failed" && <div className="small danger-text">{j.error}</div>}</td>
                     <td>{j.remote_url ? <a href={j.remote_url} target="_blank" rel="noreferrer noopener">{t("open")}</a> : "—"}</td>
                     <td>

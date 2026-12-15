@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const TABS = ["review", "proofread", "dictionary"];
 const SEV = { error: "failed", warn: "queued", info: "" };
@@ -150,7 +151,7 @@ function Dictionary() {
     }
   };
   const del = async (it) => {
-    if (!window.confirm(`${t("delete")} "${it.term}"?`)) return;
+    if (!(await ask(`${t("delete")} "${it.term}"?`, { danger: true }))) return;
     await api(`/api/lexicon/${it.id}`, { method: "DELETE" }).catch(setError);
     load();
   };

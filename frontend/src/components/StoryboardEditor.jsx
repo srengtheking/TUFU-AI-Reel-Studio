@@ -22,7 +22,7 @@ let TRANSITIONS = [
   "zoomin",
   "cut",
 ];
-const TEMPLATES = ["aurora", "sunset", "ocean", "midnight", "forest", "brand"];
+export const TEMPLATES = ["aurora", "sunset", "ocean", "midnight", "forest", "brand"];
 
 export function newScene(i) {
   return {
@@ -42,9 +42,10 @@ export function newScene(i) {
 
 /** Simple proportional timeline; click a block to jump to that scene. */
 export function Timeline({ scenes, onSelect, active }) {
+  const { t } = useI18n();
   const total = scenes.reduce((a, s) => a + Number(s.duration || 0), 0) || 1;
   return (
-    <div className="timeline" aria-label="Timeline">
+    <div className="scene-strip" aria-label={t("e_timeline")}>
       {scenes.map((s, i) => (
         <button
           key={s.id}
@@ -65,7 +66,7 @@ export function Timeline({ scenes, onSelect, active }) {
   );
 }
 
-function CueEditor({ scene, onChange, onClose }) {
+export function CueEditor({ scene, onChange, onClose }) {
   const { t } = useI18n();
   const toast = useToast();
   const [cues, setCues] = useState(scene.caption_cues || []);
@@ -94,7 +95,7 @@ function CueEditor({ scene, onChange, onClose }) {
           <tr>
             <th>{t("start_t")}</th>
             <th>{t("end_t")}</th>
-            <th>Text</th>
+            <th>{t("e_text")}</th>
             <th />
           </tr>
         </thead>
@@ -126,7 +127,7 @@ function CueEditor({ scene, onChange, onClose }) {
                   rows={2}
                   value={c.text}
                   onChange={(e) => set(i, "text", e.target.value)}
-                  aria-label="Text"
+                  aria-label={t("e_text")}
                 />
               </td>
               <td>
@@ -247,7 +248,7 @@ function SceneCard({
       onDrop={onDrop}
       onFocus={setActive}
       onClick={setActive}
-      aria-label={`Scene ${index + 1}`}
+      aria-label={t("e_scene_n", { n: index + 1 })}
     >
       <div
         className={`scene-visual ${dropOn ? "drop-on" : ""}`}
@@ -269,7 +270,7 @@ function SceneCard({
               : origin === "upload"
                 ? t("src_upload")
                 : origin === "builtin"
-                  ? "Built-in"
+                  ? t("e_builtin")
                   : t("src_template_lbl")}
         </span>
         {asset ? (
@@ -280,7 +281,7 @@ function SceneCard({
           )
         ) : (
           <div className="tpl">
-            <span>{scene.template}</span>
+            <span>{t(`tp_${scene.template || "midnight"}`)}</span>
           </div>
         )}
         {uploading != null && <Progress value={Math.round(uploading * 100)} label={t("upload")} />}
@@ -373,14 +374,14 @@ function SceneCard({
             <Select
               value={scene.motion}
               onChange={(v) => set("motion", v)}
-              options={MOTIONS}
+              options={MOTIONS.map((m) => ({ value: m, label: t(`mv_${m}`) }))}
             />
           </Field>
           <Field label={t("transition")}>
             <Select
               value={scene.transition}
               onChange={(v) => set("transition", v)}
-              options={TRANSITIONS}
+              options={TRANSITIONS.map((m) => ({ value: m, label: t(`tx_${m}`) }))}
               disabled={index === 0}
             />
           </Field>
@@ -389,7 +390,7 @@ function SceneCard({
               <Select
                 value={scene.template || "midnight"}
                 onChange={(v) => set("template", v)}
-                options={TEMPLATES}
+                options={TEMPLATES.map((m) => ({ value: m, label: t(`tp_${m}`) }))}
               />
             </Field>
           ) : asset.kind === "video" ? (
@@ -416,7 +417,7 @@ function SceneCard({
           />
         </Field>
         {scene.visual_prompt && (
-          <small className="muted">AI visual idea: {scene.visual_prompt}</small>
+          <small className="muted">{t("e_visual_idea")}: {scene.visual_prompt}</small>
         )}
         {scene.keywords && (
           <small className="muted">
@@ -477,7 +478,7 @@ function defaultQuery(scene) {
 }
 
 /** Search licensed stock media (or generate an AI image) for one scene. */
-function FindVisual({ scene, caps, aspect, onPick, onClose }) {
+export function FindVisual({ scene, caps, aspect, onPick, onClose }) {
   const { t } = useI18n();
   const toast = useToast();
   const providers = (caps?.stock || []).filter((p) => p.enabled);
@@ -558,7 +559,7 @@ function FindVisual({ scene, caps, aspect, onPick, onClose }) {
               <Select
                 value={provider}
                 onChange={setProvider}
-                aria-label="Provider"
+                aria-label={t("provider")}
                 options={providers.map((p) => ({ value: p.name, label: t(`vs_${p.name}`) }))}
               />
               {kinds.length > 1 && (

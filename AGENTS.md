@@ -96,3 +96,12 @@ The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by 
 ## Windows release verification
 
 Use [SETUP_GUIDE.md](SETUP_GUIDE.md) for a fresh checkout and [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md) for an existing installation. Use a separate Compose project, localhost port and data directory when checking a release. Record exact results in TEST_REPORT.md and keep provider and account checks distinct from simulated tests.
+
+## Interface (since the 2026-12 redesign)
+
+Read [docs/FRONTEND_ARCHITECTURE.md](docs/FRONTEND_ARCHITECTURE.md) and [docs/UI_UX_DESIGN_SYSTEM.md](docs/UI_UX_DESIGN_SYSTEM.md) before changing `frontend/`.
+- Flat solid colours only (no gradient, shadow, glow or glass). Colours come from `styles/tokens.css`.
+- Every label needs an English and a Khmer entry in `src/locales/`. No Thai.
+- A new page goes into `routes.js` and `pages.jsx`. Use `kit.jsx` components, `useLive` for polling and `ask()` for confirmations.
+- Show only real data and real states; never sample numbers or pretended progress.
+- Check with `npm.cmd test`, `npm.cmd run build` and `npm.cmd run test:e2e` in `frontend`.

@@ -49,12 +49,13 @@ export function Field({ label, hint, children, inline }) {
 }
 
 export function Select({ value, onChange, options, ...rest }) {
+  const { w } = useI18n();
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} {...rest}>
       {options.map((o) =>
         typeof o === "string" ? (
           <option key={o} value={o}>
-            {o}
+            {w(o)}
           </option>
         ) : (
           <option key={o.value} value={o.value}>
@@ -172,6 +173,9 @@ export function Uploader({
   const [busy, setBusy] = useState([]);
   const [license, setLicense] = useState("user-owned");
   const inputRef = useRef(null);
+  // files finish one after another: each result must reach the callback of the current render, not of the first one
+  const done = useRef(onUploaded);
+  done.current = onUploaded;
 
   async function handle(files) {
     const list = Array.from(files || []);
@@ -185,7 +189,7 @@ export function Uploader({
           onProgress: (p) =>
             setBusy((b) => b.map((x) => (x.id === id ? { ...x, p } : x))),
         });
-        onUploaded && onUploaded(asset);
+        done.current?.(asset);
       } catch (e) {
         toast(`${f.name}: ${e.message}`, "error");
       } finally {
@@ -232,10 +236,10 @@ export function Uploader({
             value={license}
             onChange={setLicense}
             options={[
-              { value: "user-owned", label: "I own it" },
-              { value: "CC0", label: "CC0 / public domain" },
-              { value: "CC-BY 4.0", label: "CC-BY 4.0 (attribution)" },
-              { value: "licensed", label: "Licensed for this use" },
+              { value: "user-owned", label: t("lic_own") },
+              { value: "CC0", label: t("lic_cc0") },
+              { value: "CC-BY 4.0", label: t("lic_ccby") },
+              { value: "licensed", label: t("lic_licensed") },
             ]}
           />
         </Field>

@@ -1515,3 +1515,17 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
   renders ~500 px wide; it is not a valid phone check.
 - Tests: `npm.cmd run build` OK; `pytest tests/test_languages.py tests/test_realvideo.py` 43 passed; ruff clean.
   Running container received the new assets via `docker cp`; a rebuild (`start-studio.ps1`) makes it permanent.
+
+
+## 2026-12-15 Complete interface redesign (branch feature/complete-ui-ux-redesign)
+- New flat design system, five-group navigation, 52 pages, English/Khmer locale files, light and dark themes. Details and open
+  points: `docs/IMPLEMENTATION_PROGRESS.md`; evidence: `docs/TEST_REPORT.md`; screenshots: `docs/screenshots/`.
+- Backend additions: studio metrics, overview, search, waveforms, posters, model manager, editable translations, 4:5, clip speed,
+  rotation, framing, volume and sound effects. Existing addresses unchanged. Translations are checked for a third alphabet
+  (gemma3:4b wrote Telugu words into Khmer); one retry, then the line is marked. Local model addresses use 127.0.0.1 on Windows.
+- Evidence: pytest 608 passed, then 511 passed again for the files affected by the last edits; ruff clean; interface unit tests 23
+  passed; browser tests 15 passed natively and 15 passed against a separate Docker container (healthy, empty storage, publishing off,
+  removed afterwards).
+- Not done: no real upload, no Telegram approval, no model download, Compose stack with the real data not started.
+- Next action: owner starts the studio with the new image (`scripts\start-studio.ps1`), checks the pages with real data, then
+  merges the branch. After that: Khmer texts for messages that come from the server.

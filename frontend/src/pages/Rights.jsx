@@ -9,7 +9,7 @@ const OVERALL = { ready: "done", review: "queued", risky: "failed", blocked: "fa
 const PLAT = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 
 export function RightsTab({ sel }) {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [r, setR] = useState(null);
   const [dups, setDups] = useState(true);
@@ -79,9 +79,9 @@ export function RightsTab({ sel }) {
             <table className="table">
               <thead><tr><th>{t("ri_asset")}</th><th>{t("ri_licence")}</th><th>{t("ri_commercial")}</th><th></th></tr></thead>
               <tbody>{r.licences.map((x, i) => (
-                <tr key={i}><td>{x.name} <span className="small muted">{x.kind}</span></td><td>{x.license || "—"}</td>
+                <tr key={i}><td>{x.name} <span className="small muted">{w(x.kind)}</span></td><td>{x.license || "—"}</td>
                   <td>{x.commercial === true ? t("ri_yes") : x.commercial === false ? t("ri_no") : "?"}</td>
-                  <td><span className={`chip ${CLS[x.status]}`}>{x.status}</span> <span className="small muted">{x.note}</span></td></tr>
+                  <td><span className={`chip ${CLS[x.status]}`}>{w(x.status)}</span> <span className="small muted">{x.note}</span></td></tr>
               ))}</tbody>
             </table>
           )}

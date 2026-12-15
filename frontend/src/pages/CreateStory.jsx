@@ -213,7 +213,7 @@ export default function CreateStory({ mode, initial }) {
           )}
           <Field
             label={
-              mode === "image" ? `${t("narration")} (optional)` : t("topic")
+              mode === "image" ? `${t("narration")} (${t("e_optional")})` : t("topic")
             }
           >
             <textarea
@@ -230,7 +230,7 @@ export default function CreateStory({ mode, initial }) {
             />
           </Field>
           <Field
-            label={`${t("images")} ${mode === "image" ? "" : "(optional)"}`}
+            label={`${t("images")} ${mode === "image" ? "" : `(${t("e_optional")})`}`}
           >
             <div className="thumb-row">
               {images.map(
@@ -255,8 +255,7 @@ export default function CreateStory({ mode, initial }) {
           </Field>
           {mode === "text" && images.length > 0 && (
             <p className="muted small">
-              Images will be assigned to scenes in order after building the
-              storyboard.
+              {t("e_images_in_order")}
             </p>
           )}
           <div className="row end gap">
@@ -318,7 +317,7 @@ export default function CreateStory({ mode, initial }) {
                   })
                 }
               >
-                Use my {images.length} image(s) for scenes
+                {t("e_use_images", { n: images.length })}
               </button>
             )}
           <div className="row end gap">

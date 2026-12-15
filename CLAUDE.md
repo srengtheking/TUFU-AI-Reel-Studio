@@ -96,3 +96,12 @@ The wrapper: one Codex run at a time (`.codex-runs/codex.lock`); `read-only` by 
 ## Migration release handoff
 
 Use [SETUP_GUIDE.md](SETUP_GUIDE.md), [MIGRATION_GUIDE.md](MIGRATION_GUIDE.md), [TEST_REPORT.md](TEST_REPORT.md) and [NEXT_TASK.md](NEXT_TASK.md) for release verification and outstanding work. Use a separate Compose project with scratch storage and publishing disabled for release smoke tests.
+
+## Interface (since the 2026-12 redesign)
+
+Read [docs/FRONTEND_ARCHITECTURE.md](docs/FRONTEND_ARCHITECTURE.md) and [docs/UI_UX_DESIGN_SYSTEM.md](docs/UI_UX_DESIGN_SYSTEM.md) before changing `frontend/`.
+- Flat solid colours only (no gradient, shadow, glow or glass). Colours come from `styles/tokens.css`.
+- Every label needs an English and a Khmer entry in `src/locales/`. No Thai.
+- A new page goes into `routes.js` and `pages.jsx`. Use `kit.jsx` components, `useLive` for polling and `ask()` for confirmations.
+- Show only real data and real states; never sample numbers or pretended progress.
+- Check with `npm.cmd test`, `npm.cmd run build` and `npm.cmd run test:e2e` in `frontend`.

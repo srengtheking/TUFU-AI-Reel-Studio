@@ -1,9 +1,10 @@
-import { FiAlertTriangle, FiBell, FiCheck, FiCpu, FiDatabase, FiDollarSign, FiFileText, FiPause, FiPlay, FiRefreshCw, FiSave, FiSkipForward, FiSquare, FiTrash2 } from "react-icons/fi";
+import { FiAlertTriangle, FiCheck, FiCpu, FiDatabase, FiDollarSign, FiFileText, FiPause, FiPlay, FiRefreshCw, FiSave, FiSkipForward, FiSquare, FiTrash2 } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtBytes, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Health, Trial } from "./Autopilot.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const PLAT = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 const ST = { done: "done", running: "running", waiting: "queued", pending: "", failed: "failed", skipped: "cancelled", cancelled: "cancelled",
@@ -35,7 +36,7 @@ function Readiness({ r }) {
 
 // ------------------------------------------------------------------ control center
 function Control() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const toast = useToast();
   const [st, error, load] = useLoad("/api/master");
   const [busy, setBusy] = useState(false);
@@ -56,8 +57,8 @@ function Control() {
   };
   if (!st) return <section className="card"><ErrorBox error={error} />{!error && <Spinner />}</section>;
   const mode = st.agent_state.mode;
-  const setMode = (m) => {
-    const reason = m === "stopped" ? prompt(t("ma_stop_reason")) : "";
+  const setMode = async (m) => {
+    const reason = m === "stopped" ? await ask(t("ma_stop_reason"), { danger: true, title: t("ma_estop"), action: t("ma_estop"), input: {} }) : "";
     if (m === "stopped" && reason === null) return;
     act(() => api("/api/master/state", { method: "POST", json: { mode: m, reason: reason || "" } }), t(`ma_state_${m}`));
   };
@@ -103,9 +104,9 @@ function Control() {
         <h2>{t("ma_today")} {st.run?.day ? `— ${st.run.day}` : ""}</h2>
         {!st.run?.id ? <Empty>{st.config.enabled ? t("ma_no_run_yet") : t("ma_not_started")}</Empty> : (
           <>
-            <p className="muted">{st.run.message} · <span className={`chip ${ST[st.run.status] || ""}`}>{st.run.status}</span></p>
+            <p className="muted">{st.run.message} · <span className={`chip ${ST[st.run.status] || ""}`}>{w(st.run.status)}</span></p>
             <div className="row wrap">
-              {(st.run.tasks || []).map((x) => <span key={x.id} className={`chip ${ST[x.status]}`} title={x.error}>{t(`ma_k_${x.kind}`)}: {x.status}</span>)}
+              {(st.run.tasks || []).map((x) => <span key={x.id} className={`chip ${ST[x.status]}`} title={x.error}>{t(`ma_k_${x.kind}`)}: {w(x.status)}</span>)}
             </div>
             {!st.items.length ? null : (
               <div className="table-wrap"><table className="table">
@@ -162,7 +163,7 @@ function Control() {
 const STEPS = ["accounts", "money", "content", "langs", "production", "publishing", "permissions", "start"];
 
 function Wizard() {
-  const { t, lang } = useI18n();
+  const { t, lang, w } = useI18n();
   const toast = useToast();
   const [step, setStep] = useState(0);
   const [cfg, setCfg] = useState(null);
@@ -220,7 +221,7 @@ function Wizard() {
         <>
           {connected.length ? <ul className="notes">{connected.map((a) => <li key={a.id}><span className="chip done">{t("ma_connected")}</span> {PLAT[a.platform]}: {a.name}</li>)}</ul>
             : <Empty>{t("ma_no_accounts")}</Empty>}
-          {accs.filter((a) => a.status !== "connected").map((a) => <p key={a.id} className="muted">{PLAT[a.platform]}: {a.name} — {a.status}</p>)}
+          {accs.filter((a) => a.status !== "connected").map((a) => <p key={a.id} className="muted">{PLAT[a.platform]}: {a.name} — {w(a.status)}</p>)}
           <a className="button ghost" href="#/accounts">{t("ma_go_accounts")}</a>
         </>
       )}
@@ -489,7 +490,7 @@ export function PayoutCenter() {
             <thead><tr><th>{t("po_platform")}</th><th>{t("po_period")}</th><th>{t("po_amount")}</th><th>{t("po_status")}</th><th>{t("po_paid_on")}</th><th>{t("po_last4")}</th><th /></tr></thead>
             <tbody>{d.payouts.map((x) => (
               <tr key={x.id}><td>{PLAT[x.platform]}</td><td>{x.period}</td><td>{x.amount} {x.currency}</td><td>{t(`po_p_${x.status}`)}</td><td>{x.paid_on}</td><td>{x.masked_ref}</td>
-                <td><button className="ghost small" aria-label={t("delete")} onClick={() => confirm(t("po_delete_q")) && run(() => api(`/api/payouts/${x.id}`, { method: "DELETE" }), t("po_deleted"))}><FiTrash2 aria-hidden="true" /></button></td></tr>
+                <td><button className="ghost small" aria-label={t("delete")} onClick={async () => (await ask(t("po_delete_q"), { danger: true })) && run(() => api(`/api/payouts/${x.id}`, { method: "DELETE" }), t("po_deleted"))}><FiTrash2 aria-hidden="true" /></button></td></tr>
             ))}</tbody>
           </table></div>
         )}

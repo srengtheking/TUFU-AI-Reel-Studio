@@ -4,6 +4,7 @@ import { api, fmtDate, loadLocal, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import { AssetPicker, AssetThumb, Empty, ErrorBox, Field, Select, Spinner, Toggle, useAssets, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const COST_LABEL = { free: "cost_free", free_trial: "cost_free_trial", paid: "cost_paid", unknown: "cost_unknown" };
 
@@ -48,7 +49,7 @@ export function addClipToStoryboard(asset, prompt, seconds) {
     caption_cues: [],
   };
   saveLocal("tufu.draft.text", { ...draft, storyboard: { ...sb, scenes: [...(sb.scenes || []), scene] } });
-  location.hash = "#/create/text";
+  location.hash = "#/editor";
 }
 
 const DRAFT = (mode) => `tufu.draft.aivideo.${mode}`;
@@ -160,6 +161,7 @@ export default function AIVideo({ mode }) {
         <p className="muted">{t(mode === "image" ? "i2v_d" : "t2v_d")}</p>
       </header>
       <ErrorBox error={provErr} />
+      <ErrorBox error={error} />
       {data && !data.enabled && <p className="warn">{t("video_disabled")}</p>}
       {data && !providers.some((p) => p.ready) && (
         <p className="warn">
@@ -304,7 +306,7 @@ function AIVideoResult({ id, prompt, onClear }) {
 }
 
 function RecentGenerations() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const [rows, setRows] = useState(null);
   useEffect(() => {
     api("/api/video/generations?limit=20").then(setRows).catch(() => setRows([]));
@@ -328,7 +330,7 @@ function RecentGenerations() {
               <td>{fmtDate(r.created_at)}</td>
               <td>{r.provider} · {r.model}</td>
               <td>
-                <span className={`chip ${r.status === "succeeded" ? "done" : r.status}`}>{r.status}</span>
+                <span className={`chip ${r.status === "succeeded" ? "done" : r.status}`}>{w(r.status)}</span>
                 {r.error && <div className="small muted">{r.error.slice(0, 160)}</div>}
               </td>
               <td className="ellipsis" title={r.prompt}>{r.prompt}</td>
@@ -360,7 +362,7 @@ export function KeyField({ name, info, label, onSaved, publicValue }) {
     }
   };
   const remove = async () => {
-    if (!window.confirm(t("confirm_remove_key"))) return;
+    if (!(await ask(t("confirm_remove_key"), { danger: true }))) return;
     try {
       await api(`/api/settings/keys/${name}`, { method: "DELETE" });
       onSaved && onSaved();
@@ -390,7 +392,7 @@ function QuotaBar({ name, q, onReset }) {
   if (!q?.tracked) return null;
   const pct = Math.min(100, Math.round((100 * q.used_s) / Math.max(1, q.limit_s)));
   const reset = async () => {
-    if (!window.confirm(t("quota_reset_confirm"))) return;
+    if (!(await ask(t("quota_reset_confirm")))) return;
     try {
       await api(`/api/video/providers/${name}/quota/reset`, { method: "POST" });
       onReset && onReset();

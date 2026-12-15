@@ -4,6 +4,7 @@ import { api } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { PLATFORM_LABEL, useSelectedVideo, VideoPicker } from "./Assistant.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const fmt = (v) => (v === null || v === undefined ? null : Math.round(v).toLocaleString());
 
@@ -30,7 +31,7 @@ function Metric({ name, v }) {
 }
 
 export function OrganicBoost() {
-  const { t } = useI18n();
+  const { t, w } = useI18n();
   const [s, setS] = useState(null);
   const [times, setTimes] = useState(null);
   const [error, setError] = useState(null);
@@ -98,7 +99,7 @@ export function OrganicBoost() {
         <h2>{t("og_plan")}</h2>
         <div className="grid-2">
           <Field label={t("og_category")}><Select value={form.category} onChange={(v) => setForm({ ...form, category: v })}
-            options={[...cats.map((c) => ({ value: c.id, label: c.en + " / " + c.km })), { value: "custom", label: "Custom" }]} /></Field>
+            options={[...cats.map((c) => ({ value: c.id, label: c.en + " / " + c.km })), { value: "custom", label: w("custom") }]} /></Field>
           <Field label={t("as_language")}><Select value={form.lang} onChange={(v) => setForm({ ...form, lang: v })} options={[{ value: "km", label: "ខ្មែរ" }, { value: "en", label: "English" }]} /></Field>
           <Field label={t("og_days")}><input type="number" min={1} max={14} value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} /></Field>
           <Field label={t("og_per_day")}><input type="number" min={1} max={6} value={form.per_day} onChange={(e) => setForm({ ...form, per_day: Number(e.target.value) })} /></Field>
@@ -159,7 +160,7 @@ export function PaidPromotion() {
             <h2>{t("pd_new")}</h2>
             <VideoPicker videos={v.videos} sel={v.sel} setSel={v.setSel} compact />
             <div className="grid-2">
-              <Field label="Platform"><Select value={form.platform} onChange={(x) => setForm({ ...form, platform: x })} options={Object.keys(PLATFORM_LABEL).map((k) => ({ value: k, label: PLATFORM_LABEL[k] }))} /></Field>
+              <Field label={t("x_platform")}><Select value={form.platform} onChange={(x) => setForm({ ...form, platform: x })} options={Object.keys(PLATFORM_LABEL).map((k) => ({ value: k, label: PLATFORM_LABEL[k] }))} /></Field>
               <Field label={t("pd_objective")}><Select value={form.objective} onChange={(x) => setForm({ ...form, objective: x })} options={st.objectives} /></Field>
               <Field label={t("pd_budget")}><input type="number" min={1} max={10000} step={0.5} value={form.budget_usd} onChange={(e) => setForm({ ...form, budget_usd: Number(e.target.value) })} /></Field>
               <Field label={t("pd_days")}><input type="number" min={1} max={30} value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })} /></Field>
@@ -191,8 +192,8 @@ export function PaidPromotion() {
                   )}
                   {p.status !== "cancelled" && (
                     <div className="row gap wrap">
-                      <button className="ghost" onClick={() => {
-                        const b = window.prompt(t("pd_change_budget"), String(p.budget_usd));
+                      <button className="ghost" onClick={async () => {
+                        const b = await ask(t("pd_change_budget"), { input: { label: t("pd_budget"), value: String(p.budget_usd), required: true } });
                         if (b && Number(b) > 0) call(() => api(`/api/assistant/paid/plans/${p.id}`, { method: "PUT", json: { budget_usd: Number(b), days: p.days } }));
                       }}>{t("pd_change_budget")}</button>
                       <button className="ghost" onClick={() => call(() => api(`/api/assistant/paid/plans/${p.id}/cancel`, { method: "POST" }))}>{t("pd_cancel")}</button>

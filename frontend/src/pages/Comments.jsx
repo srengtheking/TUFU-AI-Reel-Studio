@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const KIND_CLS = { question: "", complaint: "failed", praise: "done", spam: "cancelled", other: "" };
 
@@ -27,8 +28,8 @@ function CommentCard({ c, replyEnabled, onChange }) {
   const draft = () => run("draft", () => api(`/api/comments/${c.id}/draft`, { method: "POST", json: { use_llm: useLlm } }));
   const save = () => run("save", () => api(`/api/comments/${c.id}/draft`, { method: "PUT", json: { text } }));
   const ignore = (on) => run("ignore", () => api(`/api/comments/${c.id}/ignore`, { method: "POST", json: { ignored: on } }));
-  const post = () => {
-    if (!window.confirm(`${t("cm_confirm_post")}\n\n“${text.trim()}”`)) return;
+  const post = async () => {
+    if (!(await ask(`${t("cm_confirm_post")}\n\n“${text.trim()}”`))) return;
     run("post", async () => {
       const r = await api(`/api/comments/${c.id}/reply`, { method: "POST", json: { text: text.trim(), confirm: true } });
       toast(t("cm_posted"));
@@ -125,7 +126,7 @@ export default function Comments() {
     }
   };
   const enable = async () => {
-    if (!window.confirm(t("cm_enable_confirm"))) return;
+    if (!(await ask(t("cm_enable_confirm")))) return;
     try {
       const r = await api("/api/publish/oauth/youtube/start?comments=true", { method: "POST" });
       window.open(r.url, "_blank", "noopener");

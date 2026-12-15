@@ -4,14 +4,20 @@
   "version": "0.5.0",
   "scripts": {
     "build": "node build.mjs",
-    "watch": "node build.mjs --watch"
+    "watch": "node build.mjs --watch",
+    "test": "node --test \"tests/unit/*.test.mjs\"",
+    "test:e2e": "playwright test -c tests/e2e/playwright.config.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource/kantumruy-pro": "5.3.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-icons": "5.5.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "esbuild": "0.25.0"
-  }
+  },
+  "type": "module"
 }

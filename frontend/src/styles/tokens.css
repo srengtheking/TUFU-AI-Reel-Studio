@@ -1,0 +1,110 @@
+/* Design tokens. Flat solid colours only: no gradients, glows or glass. See docs/UI_UX_DESIGN_SYSTEM.md. */
+@font-face {
+  font-family: "Inter";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2")
+    format("woff2");
+  unicode-range:
+    U+0100-0130, U+0132-0151, U+0154-02BA, U+1E00-1E9F, U+1EF2-1EFF,
+    U+20A0-20AB, U+20AD-20C0;
+}
+@font-face {
+  font-family: "Kantumruy Pro";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/kantumruy-pro/files/kantumruy-pro-khmer-400-normal.woff2")
+    format("woff2");
+  unicode-range: U+1780-17FF, U+19E0-19FF, U+200C-200D, U+25CC;
+}
+@font-face {
+  font-family: "Kantumruy Pro";
+  font-weight: 600;
+  font-display: swap;
+  src: url("@fontsource/kantumruy-pro/files/kantumruy-pro-khmer-600-normal.woff2")
+    format("woff2");
+  unicode-range: U+1780-17FF, U+19E0-19FF, U+200C-200D, U+25CC;
+}
+@font-face {
+  font-family: "Kantumruy Pro";
+  font-weight: 700;
+  font-display: swap;
+  src: url("@fontsource/kantumruy-pro/files/kantumruy-pro-khmer-700-normal.woff2")
+    format("woff2");
+  unicode-range: U+1780-17FF, U+19E0-19FF, U+200C-200D, U+25CC;
+}
+
+:root {
+  /* surfaces */
+  --bg: #0b0f19;
+  --side: #111827;
+  --panel: #1e293b;
+  --panel-2: #2a374c; /* raised: hover, chips, secondary buttons */
+  --field: #111827; /* sunken: inputs, tracks, wells */
+  --line: #334155;
+  /* text */
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  /* brand */
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+  --accent-ink: #ffffff;
+  --accent-text: #c4b5fd; /* accent as text on dark surfaces */
+  --accent-soft: #2e2459; /* selected rows, notices */
+  --secondary: #2563eb;
+  --secondary-text: #93c5fd;
+  /* states: base colour for bars and dots, -text for words, -soft for backgrounds */
+  --success: #16a34a;
+  --success-fill: #15803d;
+  --success-soft: #14352a;
+  --ok: #4ade80;
+  --warning: #d97706;
+  --warn: #fbbf24;
+  --warning-soft: #3b2c16;
+  --error: #dc2626;
+  --danger: #fca5a5;
+  --error-soft: #42202a;
+  --overlay: rgb(2 6 23 / 72%);
+  /* shape and type */
+  --radius: 10px;
+  --radius-s: 8px;
+  --control: 38px;
+  --font:
+    "Inter", "Kantumruy Pro", "Noto Sans Khmer", "Khmer OS", system-ui,
+    "Segoe UI", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "Kantumruy Pro", monospace;
+  --side-w: 248px;
+  --top-h: 60px;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f1f5f9;
+  --side: #ffffff;
+  --panel: #ffffff;
+  --panel-2: #e8edf4;
+  --field: #f8fafc;
+  --line: #cbd5e1;
+  --text: #0f172a;
+  --muted: #475569;
+  --accent-text: #6d28d9;
+  --accent-soft: #ede9fe;
+  --secondary-text: #1d4ed8;
+  --success-soft: #dcfce7;
+  --ok: #166534;
+  --warn: #92400e;
+  --warning-soft: #fef3c7;
+  --danger: #b91c1c;
+  --error-soft: #fee2e2;
+  --overlay: rgb(15 23 42 / 55%);
+  color-scheme: light;
+}

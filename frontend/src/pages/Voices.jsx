@@ -13,6 +13,7 @@ import {
   useAssets,
   useToast,
 } from "../components/ui.jsx";
+import { ask } from "../lib/confirm.jsx";
 
 const EMPTY = {
   name: "",
@@ -150,7 +151,7 @@ export default function Voices() {
     }
   }
   async function remove(p) {
-    if (!confirm(`${t("delete")} “${p.name}”?`)) return;
+    if (!(await ask(`${t("delete")} “${p.name}”?`, { danger: true }))) return;
     try {
       await api(`/api/voices/presets/${p.id}`, { method: "DELETE" });
       reload();
@@ -250,8 +251,8 @@ export default function Voices() {
               value={form.engine}
               onChange={(v) => set("engine", v)}
               options={[
-                { value: "voxcpm", label: "VoxCPM2 (local)" },
-                { value: "edge", label: "Edge TTS (online)" },
+                { value: "voxcpm", label: `VoxCPM2 (${t("x_local")})` },
+                { value: "edge", label: `Edge TTS (${t("x_online")})` },
               ]}
             />
           </Field>
