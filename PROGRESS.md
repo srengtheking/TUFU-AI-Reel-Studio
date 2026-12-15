@@ -1527,5 +1527,5 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
   passed; browser tests 15 passed natively and 15 passed against a separate Docker container (healthy, empty storage, publishing off,
   removed afterwards).
 - Not done: no real upload, no Telegram approval, no model download, Compose stack with the real data not started.
-- Next action: owner starts the studio with the new image (`scripts\start-studio.ps1`), checks the pages with real data, then
+- Next action: owner starts the studio with the new image (`scripts\start-studio.ps1 -Build`), checks the pages with real data, then
   merges the branch. After that: Khmer texts for messages that come from the server.
