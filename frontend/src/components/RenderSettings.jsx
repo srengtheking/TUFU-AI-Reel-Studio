@@ -1,6 +1,6 @@
 import { FiPlay } from "react-icons/fi";
 import { useEffect, useRef, useState } from "react";
-import { api, loadLocal } from "../api.js";
+import { api, loadLocal, setBlob } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { VoxStatus } from "../pages/Voices.jsx";
 import {
@@ -248,7 +248,7 @@ export function RenderSettings({
         },
       });
       const blob = await res.blob();
-      audioRef.current.src = URL.createObjectURL(blob);
+      setBlob(audioRef.current, blob);
       await audioRef.current.play();
     } catch (e) {
       toast(e.message, "error");

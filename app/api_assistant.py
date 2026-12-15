@@ -399,7 +399,7 @@ class TranslateRenderIn(BaseModel):
     """Render a reviewed translation over a finished reel or an uploaded video."""
 
     target_lang: LangCode
-    segments: list[SegmentIn] = Field(min_length=1, max_length=2000)
+    segments: list[SegmentIn] = Field(min_length=1, max_length=5000)  # as many as a draft accepts
     job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
     file: str = Field(default="", pattern=r"^([\w.-]{1,120}\.mp4)?$")
     asset_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")

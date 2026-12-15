@@ -22,6 +22,8 @@ for (const [width, height, lang, theme] of SIZES) {
       localStorage.setItem("tufu.theme", JSON.stringify(t));
     }, [lang, theme]);
     const found = [];
+    // E2E_READONLY=1: look at a studio with real data without being able to change anything in it
+    if (process.env.E2E_READONLY) await page.route("**/*", (r) => (r.request().method() === "GET" ? r.continue() : (found.push(`tried ${r.request().method()} ${r.request().url()}`), r.abort())));
     let route = "";
     const note = (what) => found.push(`${route}: ${what}`);
     page.on("console", (m) => m.type() === "error" && note(m.text().slice(0, 200)));

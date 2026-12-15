@@ -1,6 +1,6 @@
 import { FiBookOpen, FiCheck, FiClock, FiDownload, FiEdit3, FiPlay, FiSave, FiTrash2, FiUpload, FiX } from "react-icons/fi";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, fmtDate } from "../api.js";
+import { api, fmtDate, setBlob } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { ask } from "../lib/confirm.jsx";
@@ -38,7 +38,7 @@ function usePreview() {
     setBusy(true);
     try {
       const res = await api("/api/tts/preview", { method: "POST", json: { text: text.slice(0, 600), lang, provider: "edge" } });
-      audio.current.src = URL.createObjectURL(await res.blob());
+      setBlob(audio.current, await res.blob());
       await audio.current.play();
     } catch (e) {
       toast(e.message, "error");

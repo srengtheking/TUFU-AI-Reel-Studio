@@ -71,10 +71,13 @@ def translate_segments(settings, segs: list[dict], target: str, source: str, che
         got = {int(x.get("i", -1)): " ".join(str(x.get("text", "")).split()) for x in d.get("items", []) if isinstance(x, dict)}
         bad = [i for i, t in got.items() if 0 <= i < len(batch) and wrong_letters(t, target)]
         if bad:  # one more try for these lines only; lines that stay wrong are reported to the person who checks the text
-            again = common_llm(settings, (
-                f"Translate each numbered subtitle line from {common.lang_name(source)} into {_language(target)}. Write only with "
-                f"{common.lang_name(target)} letters, never with another alphabet. Keep the same numbering, one output item per input line.\n"
-                + common.untrusted("SUBTITLE LINES", "\n".join(f"{i}: {batch[i]['text']}" for i in bad), 8000)), schema, 0.5, target)
+            try:
+                again = common_llm(settings, (
+                    f"Translate each numbered subtitle line from {common.lang_name(source)} into {_language(target)}. Write only with "
+                    f"{common.lang_name(target)} letters, never with another alphabet. Keep the same numbering, one output item per input line.\n"
+                    + common.untrusted("SUBTITLE LINES", "\n".join(f"{i}: {batch[i]['text']}" for i in bad), 8000)), schema, 0.5, target)
+            except ProviderError:
+                again = {}  # keep the first answer; its wrong lines are marked for review
             for x in again.get("items", []):
                 if isinstance(x, dict) and x.get("i") in bad and (t := " ".join(str(x.get("text", "")).split())) and not wrong_letters(t, target):
                     got[x["i"]] = t
@@ -223,6 +226,8 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError("This file has no picture to translate over")
     even = (w // 2 * 2, h // 2 * 2)
     size = opts.size if clip else even
+    if edited and clip:
+        opts.captions.enabled = bool(p.get("burn", True))  # the Translator's own switch, not the one of the original reel
 
     def subtitle_cues(end: float) -> list[cap.Cue]:
         fs = round(min(size) * 0.062)

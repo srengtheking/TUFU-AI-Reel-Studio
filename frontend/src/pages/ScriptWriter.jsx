@@ -32,7 +32,9 @@ export default function ScriptWriter() {
     setBusy(true);
     setError(null);
     try {
-      set({ sb: await api("/api/storyboard", { method: "POST", json: { topic: d.topic, lang: d.lang, seconds: Number(d.seconds), provider: d.provider, asset_ids: [] } }) });
+      const sb = await api("/api/storyboard", { method: "POST", json: { topic: d.topic, lang: d.lang, seconds: Number(d.seconds), provider: d.provider, asset_ids: [] } });
+      saveLocal(KEY, { ...loadLocal(KEY, d), sb }); // writing takes a minute: keep the script when this page was left meanwhile
+      set({ sb });
     } catch (e) {
       setError(e);
     } finally {

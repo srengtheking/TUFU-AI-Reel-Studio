@@ -130,5 +130,12 @@
   "x_subjects": "តួ/វត្ថុ",
   "x_auto": "ស្វ័យប្រវត្តិ",
   "x_clips": "ឃ្លីប",
-  "x_your_account": "គណនីរបស់អ្នក"
+  "x_your_account": "គណនីរបស់អ្នក",
+  "word_approve": "បានអនុម័ត",
+  "word_cancel": "បានបោះបង់",
+  "word_edit": "បានកែ",
+  "word_reason": "បានបន្ថែមមូលហេតុ",
+  "word_regenerate": "បានស្នើកំណែថ្មី",
+  "word_reject": "បានបដិសេធ",
+  "word_requested": "បានស្នើសុំការអនុម័ត"
 }

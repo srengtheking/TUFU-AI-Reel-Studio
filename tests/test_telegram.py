@@ -236,6 +236,39 @@ def test_platform_specific_approval_and_web_sync(client, settings, bot, video_jo
     assert service.get(settings, p1["id"])["status"] == "queued"
 
 
+@pytest.mark.parametrize("first", ["published", "draft", "failed", "queued"])
+def test_second_platform_can_still_be_approved_after_the_first_was_posted(settings, video_job, first):  # noqa: ANN001
+    from app import approvals
+    from app.publish import service
+
+    yt, fb = _account(settings), _account(settings, platform="facebook", remote="P1", name="My page")
+    p1, p2 = _post(settings, video_job, yt), _post(settings, video_job, fb)
+    aid = approvals.list_requests(settings)[0]["id"]
+    approvals.approve(settings, aid, "web", platform="youtube")
+    if first != "queued":
+        service._update(settings, p1["id"], status=first)
+    approvals.sync(settings, aid)
+    assert approvals.status(settings, aid)["status"] == approvals.PARTIAL
+    approvals.approve(settings, aid, "web", platform="facebook")
+    assert service.get(settings, p2["id"])["status"] == "queued"
+
+
+@pytest.mark.parametrize(("posts", "expected"), [
+    (("published", "published"), "PUBLISHED"), (("published", "draft"), "PARTIALLY_PUBLISHED"), (("sent_to_inbox", "draft"), "DELIVERED"),
+    (("scheduled", "scheduled"), "DELIVERED"), (("draft", "failed"), "DELIVERED"), (("published", "failed"), "PARTIALLY_PUBLISHED")])
+def test_published_means_public(settings, video_job, posts, expected):  # noqa: ANN001
+    """A Facebook draft, a TikTok inbox upload or a post scheduled on the platform is delivered, not published."""
+    from app import approvals
+    from app.publish import service
+
+    ids = [_post(settings, video_job, a)["id"] for a in (_account(settings), _account(settings, platform="facebook", remote="P1", name="My page"))]
+    aid = approvals.list_requests(settings)[0]["id"]
+    approvals.approve(settings, aid, "web")
+    for pid, st in zip(ids, posts, strict=True):
+        service._update(settings, pid, status=st)
+    assert approvals.sync(settings, aid) == expected
+
+
 def test_edit_invalidates_approval_and_old_buttons(settings, bot, video_job):
     from app import approvals
     from app.publish import service

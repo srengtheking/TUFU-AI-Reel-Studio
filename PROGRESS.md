@@ -1529,3 +1529,12 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
 - Not done: no real upload, no Telegram approval, no model download, Compose stack with the real data not started.
 - Next action: owner starts the studio with the new image (`scripts\start-studio.ps1 -Build`), checks the pages with real data, then
   merges the branch. After that: Khmer texts for messages that come from the server.
+
+
+## 2026-12-15 Review of the redesign
+- Report: `docs/CODEX_REVIEW_REPORT.md` (own review plus a separate read-only Codex review). 16 confirmed bugs fixed; the important ones:
+  drafts shown as published, changes accepted from other websites, remaining platforms not approvable after the first one was posted.
+- Evidence: pytest 626 passed; ruff clean; 23 interface unit tests; 15 browser workflows on Windows; 22 browser tests against a separate
+  Docker container (removed afterwards); 52 pages read-only on the running studio.
+- Not done: real publishing and real Telegram decisions.
+- Next action: restart the studio with the rebuilt image, then add the missing dashboard shortcuts and Khmer server messages.

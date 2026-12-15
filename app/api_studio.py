@@ -156,6 +156,7 @@ class ModelName(BaseModel):
 
 class ModelRemove(ModelName):
     confirm: bool = False
+    engine: str = Field(default="", max_length=40)  # the Ollama server shown on the page; a model can exist on two
 
 
 class ModelChoice(BaseModel):
@@ -220,4 +221,4 @@ def model_default(b: ModelChoice) -> dict:
 def model_remove(b: ModelRemove) -> dict:
     if not b.confirm:
         raise HTTPException(400, "Confirm that this model should be deleted from the disk")
-    return _model(modelhub.remove, get_settings(), b.name)
+    return _model(modelhub.remove, get_settings(), b.name, b.engine)

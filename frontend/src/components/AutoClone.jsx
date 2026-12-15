@@ -157,6 +157,7 @@ export default function AutoClone({ asset, onSaved }) {
         throw new Error(
           (await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`,
         );
+      if (tryUrl) URL.revokeObjectURL(tryUrl);
       setTryUrl(URL.createObjectURL(await r.blob()));
     } catch (err) {
       setError(err);

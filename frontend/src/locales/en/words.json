@@ -130,5 +130,12 @@
   "x_subjects": "Subjects",
   "x_auto": "automatic",
   "x_clips": "clips",
-  "x_your_account": "Your account"
+  "x_your_account": "Your account",
+  "word_approve": "Approved",
+  "word_cancel": "Cancelled",
+  "word_edit": "Edited",
+  "word_reason": "Reason added",
+  "word_regenerate": "New version requested",
+  "word_reject": "Rejected",
+  "word_requested": "Approval requested"
 }

@@ -237,7 +237,8 @@ def video_clip(
     view = framing(w, h, sc)
     post = f",{grade}" if grade else ""
     src_dur, src_px = _clip_info(src)
-    if speed == 1.0 and 0 < src_dur - trim_start < seconds - 0.05 and src_dur - trim_start <= 8 and 0 < src_px <= 1280 * 1280:
+    keeps_sound = bool(sc and sc.clip_volume > 0)  # sound cannot follow a backwards picture
+    if speed == 1.0 and not keeps_sound and 0 < src_dur - trim_start < seconds - 0.05 and src_dur - trim_start <= 8 and 0 < src_px <= 1280 * 1280:
         # short, small clip (e.g. a 2-5 s AI video) under a longer scene: play forward then backward (boomerang)
         # instead of jumping back to the first frame. Buffered at the clip's own size (<= ~0.4 GB), scaled after.
         clip_frames = max(1, int((src_dur - trim_start) * FPS))

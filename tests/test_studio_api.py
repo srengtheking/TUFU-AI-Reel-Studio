@@ -199,6 +199,49 @@ def test_default_model_choice_is_used_and_cleared_on_remove(client, settings, mo
     assert fake.models == ["qwen2.5:3b"] and ollama.with_choice(settings).ollama_model == settings.ollama_model
 
 
+def test_model_space_is_measured_where_ollama_stores_models(settings, monkeypatch):
+    """Not on the drive of the studio's data folder: Docker keeps the Ollama volume on its own disk, Windows in the user folder."""
+    import shutil
+    from types import SimpleNamespace
+
+    from app import hardware
+
+    sizes = {"ollama": 7, "/": 900}
+    seen = []
+
+    def usage(path):  # noqa: ANN001
+        seen.append(str(path))
+        key = "ollama" if "models-here" in str(path) else "/" if str(path) in ("/", "\\") else "data"
+        return SimpleNamespace(total=1000 * 1024**3, used=0, free=sizes.get(key, 500) * 1024**3)
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    monkeypatch.setattr(hardware, "host_snapshot", lambda s: {"available": True, "drives": [{"letter": "C:", "free_gb": 12.5}, {"letter": "D:", "free_gb": 107}]})
+    folder = settings.data_dir / "models-here"
+    folder.mkdir()
+    monkeypatch.setenv("OLLAMA_MODELS", str(folder))
+    monkeypatch.setattr(hardware, "docker_gpu", lambda: {"in_docker": False})
+    assert modelhub.machine(settings)["disk_free_gb"] == 7
+    monkeypatch.setattr(hardware, "docker_gpu", lambda: {"in_docker": True})
+    assert modelhub.machine(settings)["disk_free_gb"] == 12.5  # the smaller of Docker's disk and the Windows drive below it
+
+
+def test_model_is_removed_only_from_the_ollama_that_was_confirmed(client, settings, monkeypatch):
+    fake = FakeOllama(monkeypatch, ["gemma3:1b"])
+    monkeypatch.setattr(ollama, "gpu_url", lambda s: "http://gpu:11434")
+    body = {"name": "gemma3:1b", "confirm": True}
+    assert client.post("/api/models/remove", json=body | {"engine": "Somewhere else"}).status_code == 400
+    assert client.post("/api/models/remove", json=body | {"engine": "Ollama (Windows GPU)"}).status_code == 200
+    assert [u for m, u, _ in fake.calls if m == "DELETE"] == ["http://gpu:11434/api/delete"]
+
+
+def test_pausing_a_download_is_not_reported_as_paused_early():
+    p = modelhub._pulls["x:1b"] = modelhub.Pull("x:1b", "http://o", status="downloading")
+    assert modelhub.pause("x:1b")["status"] == "pausing" == modelhub.downloads()[0]["status"]
+    assert modelhub._pull_actions(p) == []
+    p.status = "paused"
+    assert p.view()["status"] == "paused" and modelhub._pull_actions(p) == ["resume"]
+
+
 # ------------------------------------------------------------------ renderer options
 def test_framing_default_is_the_old_crop():
     assert framing(720, 1280) == framing(720, 1280, Scene()) == cover(720, 1280)
@@ -302,3 +345,56 @@ def test_translation_with_a_third_alphabet_is_retried_then_reported(settings, mo
     segs = [{"start": 0, "end": 1, "text": "Good water"}, {"start": 1, "end": 2, "text": "Drink water"}]
     assert translate.translate_segments(settings, segs, "km", "en")[0] == ["ទឹកល្អ", "ផឹកទឹក"]
     assert len(asked) == 2 and "Good water" in asked[1] and "Drink water" not in asked[1]  # only the wrong line is asked again
+
+
+def test_failed_second_try_keeps_the_first_translation(settings, monkeypatch):
+    from app.assistant import translate
+    from app.providers import ProviderError
+
+    calls = []
+
+    def fake(*a, **k):  # noqa: ANN002, ANN003
+        calls.append(1)
+        if len(calls) > 1:
+            raise ProviderError("the model stopped")
+        return {"items": [{"i": 0, "text": "నీరు ល្អ"}], "_llm": "ollama:test"}
+
+    monkeypatch.setattr(translate, "common_llm", fake)
+    assert translate.translate_segments(settings, [{"start": 0, "end": 1, "text": "Good water"}], "km", "en")[0] == ["నీరు ល្អ"]
+
+
+def test_short_clip_with_its_own_sound_is_not_played_backwards(client, media_dir, run_jobs, settings, tmp_path, monkeypatch):
+    """Sound cannot follow the forward-backward loop, so a clip that keeps its sound repeats forwards."""
+    from app.context import JobContext
+
+    clip = tmp_path / "short.mp4"
+    ff("-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-f", "lavfi", "-i", "sine=f=400", "-t", "2", "-pix_fmt", "yuv420p", str(clip))
+    v = upload(client, clip)
+    graphs = []
+    real = JobContext.ffmpeg
+    monkeypatch.setattr(JobContext, "ffmpeg", lambda self, args, **k: graphs.append(" ".join(map(str, args))) or real(self, args, **k))
+    for volume in (0, 1):
+        graphs.clear()
+        r = client.post("/api/render/story", json={"title": "x", "storyboard": {"title": "x", "scenes": [
+            {"asset_id": v["id"], "duration": 5, "clip_volume": volume, "transition": "cut", "motion": "none"}]},
+            "options": {"quality": "preview", "voice": {"provider": "none"}, "captions": {"enabled": False}}})
+        run_jobs()
+        j = client.get(f"/api/jobs/{r.json()['id']}").json()
+        assert j["status"] == "done", j["error"]
+        assert any("reverse" in g for g in graphs) is (volume == 0)
+
+
+def test_other_websites_cannot_change_anything(client, media_dir):
+    """A page on the internet that is open in the same browser can send simple requests to localhost; the studio refuses them."""
+    evil = {"Origin": "https://evil.example"}
+    with (media_dir / "landscape.jpg").open("rb") as f:
+        assert client.post("/api/assets", files={"file": f}, headers=evil).status_code == 403
+    assert client.post("/api/approvals/0123456789abcdef/cancel", headers=evil).status_code == 403
+    assert client.post("/api/approvals/0123456789abcdef/cancel", headers={"Origin": "null"}).status_code == 403
+    assert client.post("/api/master/stop", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.get("/api/assets").json() == []
+    # the studio's own pages, on any address it is served from, and tools without an Origin still work
+    for host in ("localhost:8090", "192.168.1.5:8090", "studio.home"):
+        r = client.post("/api/models/pause", json={"name": "x:1b"}, headers={"Host": host, "Origin": f"http://{host}"})
+        assert r.status_code == 400 and "not downloading" in r.json()["detail"]
+    assert client.post("/api/models/pause", json={"name": "x:1b"}).status_code == 400

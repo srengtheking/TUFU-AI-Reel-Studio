@@ -3,7 +3,7 @@ import {
   LuSkipForward, LuTrash2, LuUndo2, LuZoomIn, LuZoomOut,
 } from "react-icons/lu";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { api, fmtTime, isActive, loadLocal, saveLocal } from "../api.js";
+import { api, fmtTime, isActive, loadLocal, saveLocal, storeLocal } from "../api.js";
 import { useJob } from "../components/JobPanel.jsx";
 import { Button, EmptyState, Segmented, Tabs, VideoPlayer } from "../components/kit.jsx";
 import { JobControls, videoOf } from "../components/Reel.jsx";
@@ -38,7 +38,7 @@ function toProject(d, lang) {
 
 function saveNow(p) {
   const old = loadLocal(DRAFT, {}) || {};
-  saveLocal(DRAFT, {
+  return storeLocal(DRAFT, {
     seconds: 30, topic: "", provider: "manual", images: [], scheduled_for: "", ...old, lang: p.lang, title: p.title, options: p.options,
     storyboard: { title: p.title, lang: p.lang, source: p.source, scenes: p.scenes },
   });
@@ -108,12 +108,29 @@ export default function VideoEditor({ fresh }) {
 
   // autosave: the same draft the step-by-step page uses. A new project replaces it only after the first change.
   const touched = useRef(!fresh);
+  const unsaved = useRef(null);
+  const [saved, setSaved] = useState(true);
+  const flush = useCallback(() => {
+    if (!unsaved.current) return;
+    setSaved(saveNow(unsaved.current));
+    unsaved.current = null;
+  }, []);
   useEffect(() => {
     if (h.past.length) touched.current = true;
     if (!touched.current) return undefined;
-    const id = setTimeout(() => saveNow(p), 400);
+    unsaved.current = p;
+    const id = setTimeout(flush, 400);
     return () => clearTimeout(id);
-  }, [p, h.past.length]);
+  }, [p, h.past.length, flush]);
+  useEffect(() => {
+    // capture: before the next page is built, because it may read the same draft
+    window.addEventListener("hashchange", flush, true);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("hashchange", flush, true);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [flush]);
   useEffect(() => saveLocal("tufu.editor.zoom", zoom), [zoom]);
   useEffect(() => {
     if (job?.status === "done") setView("file");
@@ -229,7 +246,7 @@ export default function VideoEditor({ fresh }) {
       <header className="ed-bar">
         <input className="ed-title" value={p.title} maxLength={200} placeholder={t("e_untitled")} aria-label={t("title")} onChange={(e) => { const v = e.target.value; change((x) => ({ ...x, title: v }), "title"); }} />
         <Segmented label={t("language")} value={p.lang} onChange={(v) => change((x) => ({ ...x, lang: v, options: { ...x.options, voice: { ...x.options.voice, voice: "" } } }))} options={[{ value: "en", label: "English" }, { value: "km", label: "ខ្មែរ" }]} />
-        <span className="muted small ed-saved">{t("e_autosaved")}</span>
+        <span className={`small ed-saved ${saved ? "muted" : "danger-text"}`} role={saved ? undefined : "alert"}>{t(saved ? "e_autosaved" : "e_save_failed")}</span>
         <span className="spacer" />
         <Button variant="ghost" icon={LuPlus} onClick={startNew}>{t("e_new")}</Button>
         {blank && previous && <Button variant="ghost" icon={LuUndo2} onClick={() => change(() => toProject(previous, p.lang))}>{t("e_previous", { name: previous.title || t("e_untitled") })}</Button>}

@@ -9,6 +9,7 @@ function createStore(path, interval, reduce) {
   let state = { data: null, error: null, at: 0 };
   let timer;
   let busy = false;
+  let again = false;
   const subs = new Set();
   const emit = (next) => {
     state = next;
@@ -22,7 +23,10 @@ function createStore(path, interval, reduce) {
       timer = setTimeout(load, state.error ? Math.max(wait(), 5000) : wait());
   };
   async function load() {
-    if (busy) return;
+    if (busy) {
+      again = true; // something changed while the answer was on its way: ask once more
+      return;
+    }
     busy = true;
     try {
       const d = await api(path);
@@ -35,7 +39,10 @@ function createStore(path, interval, reduce) {
       emit({ ...state, error });
     } finally {
       busy = false;
-      plan();
+      if (again) {
+        again = false;
+        load();
+      } else plan();
     }
   }
   const onVisible = () => (document.hidden ? clearTimeout(timer) : load());

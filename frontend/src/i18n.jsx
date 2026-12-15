@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState } from "react";
-import { loadLocal, saveLocal } from "./api.js";
+import { loadLocal, saveLocal, setErrorLabels } from "./api.js";
 import { translate, word } from "./locales/index.js";
 
 const I18nContext = createContext({ t: (k) => k, w: (v) => v, lang: "en", setLang: () => {} });
@@ -19,6 +19,7 @@ export function I18nProvider({ children }) {
     }),
     [lang],
   );
+  setErrorLabels((key) => translate(lang, key));
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

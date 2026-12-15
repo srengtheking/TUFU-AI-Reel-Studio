@@ -479,7 +479,10 @@ function Cast({ pid }) {
         method: "POST",
       });
       if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
-      new Audio(URL.createObjectURL(await r.blob())).play();
+      const url = URL.createObjectURL(await r.blob());
+      const sound = new Audio(url);
+      sound.onended = () => URL.revokeObjectURL(url);
+      await sound.play();
     } catch (e) {
       toast(String(e.message || e));
     }

@@ -11,7 +11,9 @@ disk space (``MIN_FREE_DISK_GB`` stays free) and the memory of this computer.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -65,6 +67,19 @@ def compatibility(need_gb: float | None, hw: dict, *, gpu_gb: float | None = Non
     return {"level": "no", "note": f"Needs about {need_gb:g} GB of memory; this computer has {ram:g} GB."}
 
 
+def model_space(settings: Settings) -> float:
+    """Free GB where Ollama stores its models, which is rarely the drive of the studio's data folder. In Docker it is a volume
+    on Docker's own disk, whose size is also limited by the Windows drive below it (C: unless it was moved)."""
+    if hardware.docker_gpu()["in_docker"]:
+        host = hardware.host_snapshot(settings)
+        drives = [d for d in host.get("drives") or [] if str(d.get("letter", "")).upper() == "C:"] if host.get("available") else []
+        return round(min([shutil.disk_usage("/").free / 1024**3, *[float(d["free_gb"]) for d in drives if d.get("free_gb") is not None]]), 1)
+    folder = Path(os.getenv("OLLAMA_MODELS") or Path.home() / ".ollama" / "models")
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    return round(shutil.disk_usage(folder).free / 1024**3, 1)
+
+
 def machine(settings: Settings) -> dict:
     """RAM/VRAM behind the compatibility labels: this process' view, or the Windows snapshot when running in Docker."""
     mem, gpu = hardware.memory(), hardware.nvidia()
@@ -77,7 +92,7 @@ def machine(settings: Settings) -> dict:
             g = host["nvidia"][0]
             vram, name, source = round((g.get("vram_total_mb") or 0) / 1024, 1), g.get("name", ""), "Windows host"
     return {"ram_gb": mem["total_gb"], "ram_free_gb": mem["available_gb"], "vram_gb": vram, "gpu": name, "gpu_source": source,
-            "disk_free_gb": hardware.disk(settings)["free_gb"], "min_free_gb": settings.min_free_disk_gb}
+            "disk_free_gb": model_space(settings), "min_free_gb": settings.min_free_disk_gb}
 
 
 # ------------------------------------------------------------------ installs (Ollama pulls)
@@ -93,7 +108,8 @@ class Pull:
 
     def view(self) -> dict:
         pct = round(100 * self.completed / self.total, 1) if self.total else None
-        return {"name": self.name, "status": self.status, "completed": self.completed, "total": self.total, "percent": pct, "error": self.error}
+        status = "pausing" if self.stop.is_set() and self.status in ACTIVE else self.status
+        return {"name": self.name, "status": status, "completed": self.completed, "total": self.total, "percent": pct, "error": self.error}
 
 
 _pulls: dict[str, Pull] = {}
@@ -193,7 +209,7 @@ def pause(name: str) -> dict:
     if not p or p.status not in ACTIVE:
         raise ModelError("This model is not downloading")
     p.stop.set()
-    return {**p.view(), "status": "paused"}
+    return p.view()  # "pausing" until Ollama's stream is closed
 
 
 def downloads() -> list[dict]:
@@ -201,11 +217,16 @@ def downloads() -> list[dict]:
 
 
 # ------------------------------------------------------------------ actions on installed Ollama models
-def _url_for(settings: Settings, name: str) -> str:
-    for url in filter(None, (settings.ollama_url, ollama.gpu_url(settings))):
-        if name in ollama._tags(url, 0).get("models", []):
+def _engines(settings: Settings) -> dict[str, str]:
+    """The Ollama servers of this studio, by the name shown on the page."""
+    return {k: v for k, v in (("Ollama", settings.ollama_url), ("Ollama (Windows GPU)", ollama.gpu_url(settings))) if v}
+
+
+def _url_for(settings: Settings, name: str, engine: str = "") -> str:
+    for label, url in _engines(settings).items():
+        if engine in ("", label) and name in ollama._tags(url, 0).get("models", []):
             return url
-    raise ModelError(f"'{name}' is not installed")
+    raise ModelError(f"'{name}' is not installed" + (f" in {engine}" if engine else ""))
 
 
 def _call(method: str, url: str, body: dict, timeout: float, failed: str) -> dict:
@@ -217,9 +238,9 @@ def _call(method: str, url: str, body: dict, timeout: float, failed: str) -> dic
         raise ModelError(f"{failed}: {str(e)[:160]}") from e
 
 
-def remove(settings: Settings, name: str) -> dict:
+def remove(settings: Settings, name: str, engine: str = "") -> dict:
     name = valid_name(name)
-    _call("DELETE", _url_for(settings, name) + "/api/delete", {"model": name}, 30, f"Ollama could not remove {name}")
+    _call("DELETE", _url_for(settings, name, engine) + "/api/delete", {"model": name}, 30, f"Ollama could not remove {name}")
     ollama._status_cache.clear()
     _pulls.pop(name, None)
     for key in ollama.CHOICE_KEYS.values():
@@ -288,16 +309,18 @@ def _row(**kw: Any) -> dict:
 
 
 def _pull_actions(p: Pull | None) -> list[str]:
-    return ["install"] if not p or p.status == "done" else ["pause"] if p.status in ACTIVE else ["resume"]
+    if not p or p.status == "done":
+        return ["install"]
+    if p.status in ACTIVE:
+        return [] if p.stop.is_set() else ["pause"]
+    return ["resume"]
 
 
 def _ollama_rows(settings: Settings, hw: dict) -> list[dict]:
     rows: dict[str, dict] = {}
     defaults = {"default": ollama.with_choice(settings).ollama_model, "khmer": ollama.km_settings(settings).ollama_model}
     reach = False
-    for label, url in (("Ollama", settings.ollama_url), ("Ollama (Windows GPU)", ollama.gpu_url(settings))):
-        if not url:
-            continue
+    for label, url in _engines(settings).items():
         try:
             tags = httpx.get(url + "/api/tags", timeout=2).json().get("models") or []
             loaded = {m.get("name"): m for m in httpx.get(url + "/api/ps", timeout=2).json().get("models") or []}

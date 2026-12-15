@@ -49,6 +49,7 @@ const OK = [
   "PUBLISHING",
   "PUBLISHED",
   "PARTIALLY_PUBLISHED",
+  "DELIVERED",
 ];
 const BAD = ["REJECTED", "EXPIRED", "CANCELLED", "FAILED"];
 const FILTERS = { open: OPEN, approved: OK, closed: BAD, all: null };
@@ -63,6 +64,8 @@ const toneOf = (s) =>
 const titleOf = (a) =>
   a.targets.find((x) => x.title)?.title || a.video_job_id.slice(0, 8);
 const matches = (a, f) => !FILTERS[f] || FILTERS[f].includes(a.status);
+const stateOf = (a) =>
+  a && JSON.stringify([a.updated_at, a.status, a.targets.map((x) => [x.approval, x.post_status])]);
 const platform = (p) => PLATFORM_LABEL[p] || p;
 /** Seconds since 1970 -> value of a datetime-local input in this computer's time zone. */
 const toInput = (ts) =>
@@ -300,8 +303,9 @@ function Targets({ list }) {
   );
 }
 
-function Detail({ id, onChanged }) {
-  const { t } = useI18n();
+/** ``version`` changes when the list shows a newer state, for example a decision made in Telegram. */
+function Detail({ id, version, onChanged }) {
+  const { t, w } = useI18n();
   const toast = useToast();
   const [a, setA] = useState(null);
   const [error, setError] = useState(null);
@@ -313,7 +317,7 @@ function Detail({ id, onChanged }) {
   );
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, version]);
   if (!a)
     return error ? (
       <ErrorState error={error} onRetry={load} />
@@ -490,7 +494,7 @@ function Detail({ id, onChanged }) {
           {a.decisions.map((x) => (
             <li key={x.id}>
               {fmtDate(x.created_at)} ·{" "}
-              <strong>{x.action.replace(/[_:]/g, " ")}</strong> ·{" "}
+              <strong>{x.action.split(":").map(w).join(" ")}</strong> ·{" "}
               {[
                 x.actor,
                 x.detail?.reason && t(`rr_${x.detail.reason}`),
@@ -599,6 +603,7 @@ export default function ApprovalCenter({ id }) {
                 <Detail
                   key={current}
                   id={current}
+                  version={stateOf(all.find((a) => a.id === current))}
                   onChanged={() => {
                     live.refresh();
                     refreshLive("/api/overview");

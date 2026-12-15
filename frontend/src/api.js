@@ -17,6 +17,12 @@ function detailMessage(detail) {
   return JSON.stringify(detail);
 }
 
+// Set by the language provider, so errors made here are shown in the chosen language too.
+let label = (key, text) => text;
+export const setErrorLabels = (f) => {
+  label = f;
+};
+
 export async function api(path, { method = "GET", json, form, signal } = {}) {
   const opts = { method, signal, headers: {} };
   if (json !== undefined) {
@@ -29,7 +35,10 @@ export async function api(path, { method = "GET", json, form, signal } = {}) {
     res = await fetch(path, opts);
   } catch (e) {
     if (e.name === "AbortError") throw e;
-    throw new ApiError("Cannot reach the studio server. Is it running?", 0);
+    throw new ApiError(
+      label("err_offline", "Cannot reach the studio server. Is it running?"),
+      0,
+    );
   }
   const type = res.headers.get("content-type") || "";
   const data = type.includes("application/json") ? await res.json() : res;
@@ -79,7 +88,7 @@ export function uploadAsset(
           ),
         );
     };
-    xhr.onerror = () => reject(new ApiError("Upload failed: network error", 0));
+    xhr.onerror = () => reject(new ApiError(label("err_upload", "Upload failed: network error"), 0));
     xhr.send(form);
   });
 }
@@ -120,12 +129,24 @@ export function loadLocal(key, fallback) {
     return fallback;
   }
 }
-export function saveLocal(key, value) {
+/** Save in this browser; false when its storage is full or blocked. */
+export function storeLocal(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    /* storage unavailable */
+    return false;
   }
+}
+/** The same without an answer, so it can be the whole body of an effect. */
+export function saveLocal(key, value) {
+  storeLocal(key, value);
+}
+
+/** Give a sound or picture element a new blob and release the one it had. */
+export function setBlob(element, blob) {
+  if (element.src.startsWith("blob:")) URL.revokeObjectURL(element.src);
+  element.src = URL.createObjectURL(blob);
 }
 
 /** Poll a background job until it ends. Resolves with the finished job, rejects if it failed. */

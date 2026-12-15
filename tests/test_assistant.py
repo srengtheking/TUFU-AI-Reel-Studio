@@ -260,6 +260,23 @@ def test_translate_reel_to_khmer_with_dub(client, reel, settings, run_jobs, fake
     assert next(c for c in r["checks"] if c["id"] == "language")["status"] == "pass"
 
 
+def test_reviewed_translation_follows_the_burn_choice(client, reel, settings, run_jobs, fake_llm, fake_tts, monkeypatch):
+    """The reel was cut from a long video with burned captions; the Translator's own switch decides for the translated copy."""
+    from app.media import long
+
+    used = []
+    real = long.render_long
+    monkeypatch.setattr(long, "render_long", lambda ctx, req: used.append(req.options.captions.enabled) or real(ctx, req))
+    seg = {"start": 0, "end": 3, "source": "Hello", "text": "សួស្តី"}
+    for burn in (False, True):
+        job = client.post("/api/assistant/translate/render", json=reel | {"target_lang": "km", "segments": [seg], "audio": "subtitles", "burn": burn}).json()
+        run_jobs()
+        j = client.get(f"/api/jobs/{job['id']}").json()
+        assert j["status"] == "done", j["error"]
+        assert j["result"]["captions_burned"] is burn
+    assert used == [False, True]
+
+
 def test_merge_cues_into_sentences():
     from app.assistant.translate import merge_cues
 

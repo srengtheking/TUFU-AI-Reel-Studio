@@ -61,6 +61,16 @@ def create_app() -> FastAPI:
     app = FastAPI(title="TUFU AI Reel Studio", version=VERSION, lifespan=lifespan)
 
     @app.middleware("http")
+    async def same_site_only(request: Request, call_next):  # type: ignore[no-untyped-def]
+        """There is no login, so a page of another website must not be able to change anything through the owner's browser."""
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            other = origin is not None and origin.partition("://")[2].lower() != request.headers.get("host", "").lower()
+            if other or request.headers.get("sec-fetch-site") == "cross-site":
+                return JSONResponse({"detail": "Requests from other websites are refused"}, status_code=403)
+        return await call_next(request)
+
+    @app.middleware("http")
     async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
         resp = await call_next(request)
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")

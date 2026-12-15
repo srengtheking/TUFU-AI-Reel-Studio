@@ -27,8 +27,9 @@ log = logging.getLogger("tufu.approvals")
 GENERATING, QUALITY_REVIEW, WAITING, APPROVED, PARTIAL = "GENERATING", "QUALITY_REVIEW", "WAITING_APPROVAL", "APPROVED", "PARTIALLY_APPROVED"
 REJECTED, CHANGES, REGENERATING, EXPIRED, SCHEDULED = "REJECTED", "CHANGES_REQUESTED", "REGENERATING", "EXPIRED", "SCHEDULED"
 PUBLISHING, PUBLISHED, PARTIAL_PUB, FAILED, CANCELLED = "PUBLISHING", "PUBLISHED", "PARTIALLY_PUBLISHED", "FAILED", "CANCELLED"
+DELIVERED = "DELIVERED"  # accepted by the platform but not public: Facebook draft, TikTok inbox, or scheduled there
 STATES = [GENERATING, QUALITY_REVIEW, WAITING, APPROVED, PARTIAL, REJECTED, CHANGES, REGENERATING, EXPIRED, SCHEDULED, PUBLISHING,
-          PUBLISHED, PARTIAL_PUB, FAILED, CANCELLED]
+          PUBLISHED, PARTIAL_PUB, DELIVERED, FAILED, CANCELLED]
 OPEN = (GENERATING, QUALITY_REVIEW, WAITING, PARTIAL, CHANGES)  # a person can still decide
 DECIDABLE = (WAITING, PARTIAL, CHANGES)
 FROZEN = (REJECTED, CANCELLED, REGENERATING, EXPIRED)  # derived status is not recomputed
@@ -911,15 +912,16 @@ def derive(settings: Settings, aid: str) -> str:
     ap = [t for t in tgs if t["status"] == "approved"]
     if not ap:
         return EXPIRED if all(t["status"] == "expired" for t in tgs) else WAITING
+    if any(t["status"] == "pending" for t in tgs):
+        return PARTIAL  # the others can still be decided, whatever happened to the approved posts meanwhile
     posts = [service.get(settings, t["publish_job_id"]) for t in ap]
     st = [p["status"] for p in posts if p]
-    done = [s for s in st if s in POST_DONE]
     if any(s in ("uploading", "processing") for s in st):
         return PUBLISHING
-    if done and len(done) == len(tgs):
-        return PUBLISHED
-    if done:
-        return PARTIAL_PUB
+    if "published" in st:
+        return PUBLISHED if st.count("published") == len(tgs) else PARTIAL_PUB
+    if any(s in POST_DONE for s in st) and not any(s in ("queued", "retry") for s in st):
+        return DELIVERED
     if st and all(s in ("failed", "cancelled") for s in st):
         return FAILED
     if any(p and p["status"] in ("queued", "retry") and (p.get("scheduled_at") or 0) > time.time() + 60 for p in posts):

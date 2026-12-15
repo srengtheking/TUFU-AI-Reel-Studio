@@ -11,7 +11,7 @@ const CATS = ["text", "voice", "speech", "image", "video", "lipsync", "sound"];
 const HEALTH = { ready: "ok", unavailable: "bad", not_installed: "off", unknown: "off" };
 const COMPAT = { ok: "ok", slow: "warn", no: "bad", unknown: "" };
 const COMMERCIAL = { yes: "ok", conditional: "warn", no: "bad", check: "warn", unknown: "" };
-const PULLING = ["starting", "downloading", "verifying"];
+const PULLING = ["starting", "downloading", "verifying", "pausing"];
 const gb = (v) => (v == null ? "–" : `${v} GB`);
 
 /** What a download would really cost, shown before anything is downloaded. */
@@ -130,8 +130,8 @@ export default function Models() {
     if (action === "resume") return call(action, m.name, "install");
     if (action === "default" || action === "khmer") return call(action, m.name, "default", { role: action });
     if (action === "remove") {
-      if (!(await ask(t("mm_remove_q", { name: m.name, size: gb(m.disk_gb) }), { danger: true, action: t("mm_remove") }))) return undefined;
-      return call(action, m.name, "remove", { confirm: true });
+      if (!(await ask(t("mm_remove_q", { name: `${m.name} · ${m.engine}`, size: gb(m.disk_gb) }), { danger: true, action: t("mm_remove") }))) return undefined;
+      return call(action, m.name, "remove", { confirm: true, engine: m.engine });
     }
     return call(action, m.name, action);
   };

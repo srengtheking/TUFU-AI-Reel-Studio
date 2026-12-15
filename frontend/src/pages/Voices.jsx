@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FiPlay, FiTrash2 } from "react-icons/fi";
-import { api } from "../api.js";
+import { api, setBlob } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import VoiceCleaner from "../components/VoiceCleaner.jsx";
 import {
@@ -172,7 +172,7 @@ export default function Voices() {
           preset_id: p.id,
         },
       });
-      audioRef.current.src = URL.createObjectURL(await res.blob());
+      setBlob(audioRef.current, await res.blob());
       await audioRef.current.play();
     } catch (e) {
       toast(e.message, "error");
@@ -338,7 +338,7 @@ export default function Voices() {
                 <Field label={t("steps")}>
                   <input type="number" min="4" max="50" value={form.steps} onChange={(e) => set("steps", Number(e.target.value))} />
                 </Field>
-                <Field label="Seed">
+                <Field label={t("seed")}>
                   <input
                     type="number"
                     min="0"

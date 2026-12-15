@@ -7,8 +7,11 @@ import { ask } from "../lib/confirm.jsx";
 
 /** Poll a job until it finishes. Survives page reloads because the id lives in the URL/history. */
 export function useJob(id, interval = 1500) {
-  const [job, setJob] = useState(null);
+  const [seen, setJob] = useState(null);
   const [error, setError] = useState(null);
+  const job = id && seen?.id === id ? seen : null; // never the job of an earlier id
+  const active = !!isActive(job); // a retried job becomes active again: poll again
+  useEffect(() => setError(null), [id]);
   useEffect(() => {
     if (!id) return undefined;
     let stop = false;
@@ -31,7 +34,7 @@ export function useJob(id, interval = 1500) {
       stop = true;
       clearTimeout(timer);
     };
-  }, [id, interval]);
+  }, [id, interval, active]);
   return { job, setJob, error };
 }
 

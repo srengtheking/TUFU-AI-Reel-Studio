@@ -5,19 +5,20 @@ import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import { Button, Card, EmptyState, PageHead, Segmented, Steps } from "../components/kit.jsx";
 import { AssetPicker, ErrorBox, Field, Progress, Select, Toggle, useAssets, useToast } from "../components/ui.jsx";
 import { useI18n } from "../i18n.jsx";
+import { ask } from "../lib/confirm.jsx";
 import { VideoPicker, useAssistantStatus, useSelectedVideo } from "./Assistant.jsx";
 
 const KEY = "tufu.draft.translator";
 const START = {
-  from: "upload", asset: null, video: null, target: "km", spoken: "auto", analyze: null, draft: null, segments: [], cues: [], model: "", source: "",
+  from: "upload", asset: null, video: null, target: "km", spoken: "auto", analyze: null, draft: null, segments: [], edited: false, cues: [], model: "", source: "",
   audio: "dub", burn: true, gender: "female", rate: 0, volume: 0.15, job: null,
 };
 
-/** Dub or subtitle a video: transcript -> editable translation side by side -> new video with SRT and VTT. */
 /** Letters of a third alphabet in a Khmer or English line (same rule as wrong_letters in app/assistant/translate.py). */
 const ALLOWED = { en: /[\p{Script=Latin}]/u, km: /[\p{Script=Khmer}\p{Script=Latin}]/u };
 const oddLetters = (text, lang) => (ALLOWED[lang] ? [...text].filter((c) => /\p{L}/u.test(c) && !ALLOWED[lang].test(c)).join("") : "");
 
+/** Dub or subtitle a video: transcript -> editable translation side by side -> new video with SRT and VTT. */
 export default function Translator() {
   const { t } = useI18n();
   const toast = useToast();
@@ -57,7 +58,7 @@ export default function Translator() {
   const startDraft = (body) =>
     run(async () => {
       const j = await api("/api/assistant/translate/draft", { method: "POST", json: { target_lang: d.target, ...body } });
-      set({ draft: j.id, segments: [], job: null });
+      set({ draft: j.id, segments: [], edited: false, job: null });
     });
 
   // transcription finished -> translate it; translation finished -> editable lines
@@ -72,7 +73,8 @@ export default function Translator() {
       set({ segments: draft.result.segments, model: draft.result.model, source: draft.result.source_lang });
   }, [draft?.status, draft?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const begin = () => {
+  const begin = async () => {
+    if (await keepEdits()) return undefined;
     if (d.cues.length) return startDraft({ cues: d.cues });
     if (d.from === "reel") {
       const video = { job_id: reels.sel.job_id, file: reels.sel.file };
@@ -83,13 +85,17 @@ export default function Translator() {
       const json = { video_asset_id: d.asset, target_seconds: 30, transcribe: true, use_llm: false, lang: d.spoken };
       const j = await api("/api/analyze", { method: "POST", json });
       asked.current = null;
-      set({ analyze: j.id, draft: null, segments: [], job: null });
+      set({ analyze: j.id, draft: null, segments: [], edited: false, job: null });
     });
   };
-  const reset = (patch) => {
+  const keepEdits = async () => d.edited && !(await ask(t("tl_discard_q"), { danger: true, action: t("tl_discard") }));
+  const reset = async (patch) => {
+    if (await keepEdits()) return;
     asked.current = null;
-    set({ analyze: null, draft: null, segments: [], cues: [], job: null, ...patch });
+    set({ analyze: null, draft: null, segments: [], edited: false, cues: [], job: null, ...patch });
   };
+  // another video: a translation of its speech is void, a translated subtitle file still belongs to it
+  const choose = (patch) => (d.cues.length ? set({ job: null, ...patch }) : reset(patch));
   const readSubtitles = (f) =>
     f &&
     run(async () => {
@@ -124,17 +130,17 @@ export default function Translator() {
   return (
     <div className="page wide">
       <PageHead title={t("n_translator")} text={t("tl_intro")}>
-        {at > 0 && <Button variant="ghost" onClick={() => reset({})}>{t("r_start_over")}</Button>}
+        {(at > 0 || d.cues.length > 0) && <Button variant="ghost" onClick={() => reset({})}>{t("r_start_over")}</Button>}
       </PageHead>
       <Card>
         <Steps label={t("progress")} steps={["tl_s1", "tl_s2", "tl_s3", "tl_s4"].map((k, i) => ({ id: k, label: t(k), state: step(i) }))} />
       </Card>
       <div className="two-col">
         <Card title={t("tl_source")} icon={LuFilm}>
-          <Segmented label={t("tl_source")} value={d.from} onChange={(v) => reset({ from: v, video: null })}
+          <Segmented label={t("tl_source")} value={d.from} onChange={(v) => choose({ from: v, video: null })}
             options={[{ value: "upload", label: t("tl_from_video"), icon: LuUpload }, { value: "reel", label: t("tl_from_reel"), icon: LuFilm }]} />
           {d.from === "reel" ? (
-            <VideoPicker videos={reels.videos} sel={reels.sel} setSel={(v) => { reels.setSel(v); reset({ video: null }); }} compact />
+            <VideoPicker videos={reels.videos} sel={reels.sel} setSel={(v) => { reels.setSel(v); choose({ video: null }); }} compact />
           ) : (
             <div className="row gap wrap">
               <Button variant="secondary" icon={LuUpload} onClick={() => setPicker(true)}>{t(video ? "tl_other_video" : "tl_choose_video")}</Button>
@@ -218,7 +224,7 @@ export default function Translator() {
                   <p lang={d.source}>{s.source}</p>
                   <span>
                     <textarea rows={2} lang={d.target} maxLength={2000} value={s.text} aria-label={t("tl_line_n", { n: i + 1 })}
-                      onChange={(e) => set({ segments: d.segments.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} />
+                      onChange={(e) => set({ edited: true, segments: d.segments.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} />
                     {oddLetters(s.text, d.target) && <small className="danger-text">{t("tl_odd", { x: oddLetters(s.text, d.target) })}</small>}
                   </span>
                 </div>
@@ -230,7 +236,7 @@ export default function Translator() {
       {d.job && <JobPanel key={d.job} id={d.job} />}
       {picker && (
         <AssetPicker kind="video" multiple={false} initial={d.asset ? [d.asset] : []} onClose={() => setPicker(false)}
-          onDone={(ids) => { reload(); reset({ asset: ids[0] || null }); setPicker(false); }} />
+          onDone={(ids) => { reload(); choose({ asset: ids[0] || null }); setPicker(false); }} />
       )}
     </div>
   );

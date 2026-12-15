@@ -170,6 +170,8 @@
   "tl_detect": "Detect automatically",
   "tl_translate": "Translate",
   "tl_again": "Translate again",
+  "tl_discard_q": "Your corrections to this translation will be lost. Continue?",
+  "tl_discard": "Discard corrections",
   "tl_cues_read": "{n} subtitle lines read",
   "tl_using_cues": "Using your subtitle file ({n} lines) instead of listening to the video.",
   "tl_output": "New video",
@@ -280,6 +282,7 @@
   "st_PUBLISHING": "Publishing",
   "st_PUBLISHED": "Published",
   "st_PARTIALLY_PUBLISHED": "Partly published",
+  "st_DELIVERED": "Delivered, not public yet",
   "st_FAILED": "Failed",
   "st_CANCELLED": "Cancelled",
   "tgt_pending": "Waiting",
@@ -368,6 +371,7 @@
   "mm_l_unknown": "Licence unknown",
   "mm_d_starting": "Starting",
   "mm_d_downloading": "Downloading",
+  "mm_d_pausing": "Pausing",
   "mm_d_verifying": "Verifying",
   "mm_d_paused": "Paused",
   "mm_d_done": "Done",
@@ -473,6 +477,7 @@
   "e_track_sound": "Sound of {name}",
   "e_untitled": "Untitled video",
   "e_autosaved": "Saved in this browser",
+  "e_save_failed": "Not saved: this browser’s storage is full or blocked",
   "e_new": "New project",
   "e_new_q": "Start an empty project? The current one is kept and can be opened again.",
   "e_previous": "Reopen “{name}”",
@@ -519,5 +524,7 @@
   "e_clip_sound": "Clip sound",
   "e_transition_in": "Transition into this scene",
   "e_spoken": "Spoken text and captions",
-  "tl_odd": "Not letters of this language: {x}"
+  "tl_odd": "Not letters of this language: {x}",
+  "err_offline": "Cannot reach the studio server. Is it running?",
+  "err_upload": "Upload failed: network error"
 }
