@@ -283,3 +283,18 @@ def audio_encode_args() -> list[str]:
 
 def mp4_args() -> list[str]:
     return ["-movflags", "+faststart"]
+
+
+def is_h264_mp4(path: Path) -> bool:
+    data = probe(path)
+    v = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), {})
+    return ("mp4" in data.get("format", {}).get("format_name", "") and v.get("codec_name") == "h264"
+            and v.get("pix_fmt") == "yuv420p")
+
+
+def to_h264_mp4(src: Path, dest: Path, *, threads: int = 2, check: Callable[[], None] | None = None) -> None:
+    """Re-encode a clip (e.g. ComfyUI's WebM/VP9) as H.264 yuv420p MP4. The source frame rate is kept: repeated
+    frames would look like frozen motion to the motion check. CPU encoder, because the GPU may hold a video model."""
+    run(["-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264",
+         "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", *audio_encode_args(), *mp4_args(), dest],
+        threads=threads, check=check)

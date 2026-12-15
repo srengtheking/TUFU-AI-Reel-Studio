@@ -185,7 +185,13 @@ def _aivideo(ctx: JobContext) -> tuple[list[str], dict]:
         if req.fallback == "none":
             raise
         return _aivideo_fallback(ctx, req, str(e))
-    shutil.copyfile(ctx.settings.assets_dir / asset["id"] / asset["filename"], ctx.out / "video.mp4")
+    from .media.ffmpeg import is_h264_mp4, to_h264_mp4
+
+    clip = ctx.settings.assets_dir / asset["id"] / asset["filename"]
+    if is_h264_mp4(clip):
+        shutil.copyfile(clip, ctx.out / "video.mp4")
+    else:  # a reused clip stored as WebM before 2026-12-15
+        to_h264_mp4(clip, ctx.out / "video.mp4", threads=ctx.settings.ffmpeg_threads, check=ctx.check)
     return ["video.mp4"], {"asset": asset, "generation": info, "kind": "ai_video", "fallback_used": False,
                            "label": f"AI-generated video ({info.get('provider_label') or info.get('provider')}, "
                                     f"{info.get('model')}; generative motion)"}

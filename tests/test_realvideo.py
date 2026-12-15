@@ -432,3 +432,43 @@ def test_comfyui_url_auto(monkeypatch):
         assert config.get_settings().comfyui_video_cost == "paid"  # an explicit setting wins
     finally:
         config.get_settings.cache_clear()
+
+
+def test_refused_requests_hold_the_production_after_one_try(client, run_jobs, fake_video, monkeypatch, settings):
+    from app import videogen
+    from app.repository import JobRepo
+
+    calls = []
+
+    def refuse(settings, req, *a, **k):  # noqa: ANN001, ANN002, ANN003
+        calls.append(req.mode)
+        raise videogen.PolicyError("Daily AI video limit reached for comfyui (20/20)")
+
+    monkeypatch.setattr(videogen, "generate", refuse)
+    pr = _create(client, seconds=12)
+    job = client.post(f"/api/realvideo/productions/{pr['id']}/start", json={}).json()
+    run_jobs()
+    j = JobRepo(settings).get(job["id"])
+    assert calls == ["text"] and j["not_before"] >= JobRepo.HOLD_UNTIL and "Daily AI video limit" in j["message"]
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    assert out["status"] == "held" and all(s["status"] == "planned" and not s["attempts"] for s in out["shots"])
+
+
+def test_refused_image_to_video_continues_from_text(client, run_jobs, fake_video, monkeypatch):
+    from app import videogen
+
+    fake_video["script"]["sequence"] = ["generative"]
+    real, modes = videogen.generate, []
+
+    def text_only(settings, req, *a, **k):  # noqa: ANN001, ANN002, ANN003
+        modes.append(req.mode)
+        if req.mode == "image":
+            raise videogen.PolicyError("model file wan2.2_ti2v_5B_fp16.safetensors is missing")
+        return real(settings, req, *a, **k)
+
+    monkeypatch.setattr(videogen, "generate", text_only)
+    pr = _create(client)
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    assert modes == ["text", "image", "text"] and out["status"] == "cut_ready"

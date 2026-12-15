@@ -89,6 +89,16 @@ class ProviderBusy(ProviderError):
     """The provider refused a new task for now (HTTP 429/503, queue full); nothing was started. Safe to resubmit."""
 
 
+class NotSent(ProviderError):
+    """The request never became a task (server unreachable, model files missing), so it must not use up the daily limit.
+
+    ``unreachable``: the whole provider is down, so its other models cannot work either."""
+
+    def __init__(self, msg: str, *, unreachable: bool = False):
+        super().__init__(msg)
+        self.unreachable = unreachable
+
+
 class QuotaExhausted(ProviderError):
     """The provider's free quota is used up (reported by the provider or by the studio's own tracking)."""
 

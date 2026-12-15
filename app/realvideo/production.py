@@ -379,18 +379,30 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
         att: dict = {"n": len(shot["attempts"]) + 1, "round": rnd, "try": n, "seed": seed, "mode": req.mode, "at": time.time(),
                      "repair": REPAIR_WORDS[min(n - 1, len(REPAIR_WORDS) - 1)]}
         t0 = time.time()
-        try:
-            asset, info = videogen.generate(s, req, ctx.work, provider_name=st.get("provider") or "auto",
-                                            job_id=f"{ctx.job['id']}:{shot['id']}:{n}",
-                                            progress=lambda f, m, n=n, sid=shot["id"]: ctx.progress(pct, f"{sid} try {n}: {m}"), check=ctx.check)
-        except videogen.QuotaPaused:
-            raise
-        except videogen.PolicyError as e:
-            raise NeedsOwner(f"Shot {shot['id']}: no AI video provider may take it now ({e}). Hardware: {_hardware_line(s)}") from e
-        except ProviderError as e:
-            att |= {"error": str(e)[:400], "qc": {"verdict": "failed"}}
+        failed = ""
+        while True:
+            try:
+                asset, info = videogen.generate(s, req, ctx.work, provider_name=st.get("provider") or "auto",
+                                                job_id=f"{ctx.job['id']}:{shot['id']}:{n}",
+                                                progress=lambda f, m, n=n, sid=shot["id"]: ctx.progress(pct, f"{sid} try {n}: {m}"),
+                                                check=ctx.check)
+            except videogen.QuotaPaused:
+                raise
+            except videogen.PolicyError as e:
+                if req.mode == "image":  # e.g. only the local text-to-video model is installed: try text before holding
+                    notes.append(f"{shot['id']}: image-to-video cannot run now ({str(e)[:160]}); generated from text instead")
+                    image = None
+                    req = _request(shot, n, seed, st["aspect"], None, need_subject)
+                    att["mode"] = req.mode
+                    continue
+                raise NeedsOwner(f"Shot {shot['id']}: no AI video provider may take it now ({e}). Hardware: {_hardware_line(s)}") from e
+            except ProviderError as e:
+                failed = str(e) or e.__class__.__name__
+            break
+        if failed:
+            att |= {"error": failed[:400], "qc": {"verdict": "failed"}}
             shot["attempts"].append(att)
-            notes.append(f"{shot['id']} try {n}: provider error: {str(e)[:160]}")
+            notes.append(f"{shot['id']} try {n}: provider error: {failed[:160]}")
             continue
         _, clip = ctx.asset_path(asset["id"], expect="video")
         qc = motionqc.analyze(clip)

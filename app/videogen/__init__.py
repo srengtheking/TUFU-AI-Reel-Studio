@@ -31,7 +31,7 @@ from ..config import Settings
 from ..db import immediate, session
 from ..providers import ProviderError
 from . import quota
-from .base import FREE, FREE_TRIAL, PAID, UNKNOWN, ModelInfo, ProviderBusy, QuotaExhausted, VideoProvider, VideoRequest
+from .base import FREE, FREE_TRIAL, PAID, UNKNOWN, ModelInfo, NotSent, ProviderBusy, QuotaExhausted, VideoProvider, VideoRequest
 from .comfyui_video import ComfyUIVideo
 from .hfspace import HFSpaceVideo
 from .kaggle_nb import KaggleVideo
@@ -120,8 +120,8 @@ def spent_today(settings: Settings) -> float:
                                (today(settings),)).fetchone()[0])
 
 
-def _reserve(settings: Settings, name: str, cost: float) -> None:
-    """Count a request before it is sent (atomic), so concurrent jobs cannot exceed the limits."""
+def _reserve(settings: Settings, name: str, cost: float) -> str:
+    """Count a request before it is sent (atomic), so concurrent jobs cannot exceed the limits. Returns the day counted."""
     day = today(settings)
     with session(settings) as c, immediate(c):
         row = c.execute("SELECT requests FROM provider_usage WHERE provider=? AND day=?", (name, day)).fetchone()
@@ -137,6 +137,14 @@ def _reserve(settings: Settings, name: str, cost: float) -> None:
         c.execute("INSERT INTO provider_usage (provider, day, requests, cost_usd) VALUES (?, ?, 1, ?) "
                   "ON CONFLICT(provider, day) DO UPDATE SET requests=requests+1, cost_usd=cost_usd+excluded.cost_usd",
                   (name, day, cost))
+    return day
+
+
+def _unreserve(settings: Settings, name: str, day: str, cost: float) -> None:
+    """Give back a reservation whose request never reached the provider."""
+    with session(settings) as c:
+        c.execute("UPDATE provider_usage SET requests=MAX(0, requests-1), cost_usd=MAX(0, cost_usd-?) WHERE provider=? AND day=?",
+                  (cost, name, day))
 
 
 # ------------------------------------------------------------------ policy
@@ -299,7 +307,11 @@ def generate(
 
     notes: list[str] = []
     resets: list[float] = []
+    sent = False  # did any provider really get the request?
+    down: set[str] = set()  # providers that could not be reached: do not try their other models
     for p, m in choose(settings, req, provider_name, model, approve_cost):
+        if p.name in down:
+            continue
         key = cache_key(p.name, m.id, req)
         hit = _row(settings, "SELECT * FROM video_generations WHERE cache_key=? AND status='succeeded' AND asset_id IS NOT NULL "
                    "ORDER BY finished_at DESC LIMIT 1", (key,))
@@ -315,13 +327,20 @@ def generate(
                       "status, cost_usd_est, license, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?)",
                       (gid, job_id, p.name, m.id, req.mode, req.prompt, json.dumps(req.cache_dict()), None, key, est,
                        p.license_note, now, now))
+        day = ""
         try:
             est = policy(settings, p, m, req, approve_cost)  # again: an earlier attempt may have used up the quota
-            _reserve(settings, p.name, est)
+            day = _reserve(settings, p.name, est)
             prog(0.02, f"Submitting to {p.label} ({m.label})")
             req.model = m.id
             remote = _submit_with_retry(p, req, prog, check, busy_wait_s)
         except ProviderError as e:
+            refused = isinstance(e, (PolicyError, NotSent))
+            sent = sent or not refused
+            if isinstance(e, NotSent):
+                _unreserve(settings, p.name, day, est)
+                if e.unreachable:
+                    down.add(p.name)
             if isinstance(e, QuotaExhausted):
                 resets.append(quota.mark_exhausted(settings, p.name, e.reset_at, str(e), p.quota()))
             elif getattr(e, "reset_at", None):
@@ -331,10 +350,12 @@ def generate(
             if not isinstance(e, PolicyError):
                 _mark(settings, p.name, ok=False, error=msg)
             notes.append(f"{p.label}: {msg}")
+            if isinstance(e, NotSent) and not e.unreachable and not model:
+                continue  # model files missing: another model of this provider may be installed
             if provider_name != "auto":
                 if resets:
                     raise QuotaPaused(f"{p.label}: free quota used up. {msg}", resets[-1]) from e
-                raise ProviderError(msg) from e
+                raise (PolicyError if refused else ProviderError)(msg) from e
             continue  # auto mode: try the next verified provider (nothing was generated or charged)
         _update(settings, gid, status="running", remote_id=remote, cost_usd=est)
         row = _row(settings, "SELECT * FROM video_generations WHERE id=?", (gid,))
@@ -352,7 +373,8 @@ def generate(
         when = min(resets)
         raise QuotaPaused("All permitted free AI video quotas are used up until about "
                           f"{quota.fmt_time(settings, when)}. " + " | ".join(notes)[:1200], when)
-    raise ProviderError("Every AI video provider failed: " + " | ".join(notes))
+    # nothing was sent anywhere: a refusal, so callers stop instead of repeating it for every shot
+    raise (ProviderError if sent else PolicyError)("Every AI video provider failed: " + " | ".join(notes))
 
 
 def _submit_with_retry(p: VideoProvider, req: VideoRequest, prog, check, busy_wait_s: float) -> str:
@@ -387,10 +409,27 @@ def _wait_and_store(settings: Settings, p: VideoProvider, row: dict, work: Path,
         quota.consume(settings, p.name, p.quota(), time.monotonic() - t0)
 
 
+def _ensure_mp4(settings: Settings, path: Path, check) -> None:  # type: ignore[no-untyped-def]
+    """Providers may return WebM/VP9 (ComfyUI templates do); the library and downloads need a real H.264 MP4."""
+    from ..media.ffmpeg import FFmpegError, is_h264_mp4, to_h264_mp4
+
+    try:
+        if is_h264_mp4(path):
+            return
+    except FFmpegError:
+        return  # unreadable file: the upload validation rejects it with a clear message
+    tmp = path.with_suffix(".h264.mp4")
+    try:
+        to_h264_mp4(path, tmp, threads=settings.ffmpeg_threads, check=check)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def _wait_and_store_inner(settings: Settings, p: VideoProvider, row: dict, work: Path, prog, check, poll_interval: float,
                           timeout_s: float, assets, t0: float) -> tuple[dict, dict]:
     from ..assets import ingest_file
-    from ..media.ffmpeg import Cancelled
+    from ..media.ffmpeg import Cancelled, FFmpegError
 
     gid, remote, model = row["id"], row["remote_id"], row["model"]
     created = row.get("created_at") or time.time()
@@ -430,10 +469,18 @@ def _wait_and_store_inner(settings: Settings, p: VideoProvider, row: dict, work:
     dest = work / f"aivideo-{gid}.mp4"
     try:
         p.fetch(st, dest, check=check)
+        _ensure_mp4(settings, dest, check)
         asset = assets.find_by_origin(f"aivideo:{p.name}:{remote}") or ingest_file(
             dest, settings, original_name=f"ai-video-{p.name}-{gid[:8]}.mp4",
             source=f"AI video: {p.label} ({model})", license=p.license_note, origin=f"aivideo:{p.name}:{remote}",
             attribution=f"AI-generated video, {p.label} ({model})", tags=(row.get("prompt") or "")[:300], expect={"video"})
+    except Cancelled:
+        _update(settings, gid, status="cancelled", error="Cancelled by user", finished_at=time.time())
+        raise
+    except FFmpegError as e:
+        msg = f"The generated video could not be converted to MP4: {str(e)[:300]}"
+        _update(settings, gid, status="failed", error=vault.redact(settings, msg), finished_at=time.time())
+        raise ProviderError(msg) from e
     except ProviderError as e:
         _update(settings, gid, status="failed", error=vault.redact(settings, f"download/validation failed: {e}"), finished_at=time.time())
         raise

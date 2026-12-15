@@ -25,7 +25,7 @@ import httpx
 from ..providers import ProviderError
 from ..providers.comfyui import _fill
 from . import comfy_templates
-from .base import FREE, PAID, UNKNOWN, ModelInfo, TaskStatus, VideoProvider, VideoRequest
+from .base import FREE, PAID, UNKNOWN, ModelInfo, NotSent, TaskStatus, VideoProvider, VideoRequest
 
 DIMS = {"9:16": (480, 848), "16:9": (848, 480), "1:1": (640, 640), "4:5": (576, 720)}
 VIDEO_EXT = (".mp4", ".webm", ".mov", ".gif", ".webp")
@@ -139,8 +139,15 @@ class ComfyUIVideo(VideoProvider):
                 if r.status_code >= 400:
                     raise ProviderError(f"ComfyUI rejected the workflow: {r.text[:300]}")
                 return str(r.json()["prompt_id"])
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            raise self._unreachable(e) from e
         except httpx.HTTPError as e:
             raise ProviderError(f"ComfyUI request failed ({e.__class__.__name__})") from e
+
+    @staticmethod
+    def _unreachable(e: Exception) -> NotSent:
+        return NotSent(f"ComfyUI is not running or cannot be reached ({e.__class__.__name__}). Start it, then try again "
+                       "(on this PC: scripts\\start-local-ai.ps1 -Services comfyui)", unreachable=True)
 
     def _upload(self, c: httpx.Client, path: Path) -> str:
         with path.open("rb") as f:
@@ -184,11 +191,13 @@ class ComfyUIVideo(VideoProvider):
                                               steps=self.s.comfyui_video_steps)
                 probs = comfy_templates.check_against_server(graph, info)
                 if probs:
-                    raise ProviderError("ComfyUI server is not ready for this template: " + "; ".join(probs[:4]))
+                    raise NotSent("ComfyUI server is not ready for this template: " + "; ".join(probs[:4]))
                 r = c.post("/prompt", json={"prompt": graph, "client_id": uuid.uuid4().hex})
                 if r.status_code >= 400:
                     raise ProviderError(f"ComfyUI rejected the workflow: {r.text[:300]}")
                 return str(r.json()["prompt_id"])
+        except (httpx.ConnectError, httpx.ConnectTimeout) as e:
+            raise self._unreachable(e) from e
         except (httpx.HTTPError, ValueError) as e:
             raise ProviderError(f"ComfyUI request failed ({e.__class__.__name__})") from e
 

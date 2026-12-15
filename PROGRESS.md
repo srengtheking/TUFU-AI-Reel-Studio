@@ -1538,3 +1538,22 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
   Docker container (removed afterwards); 52 pages read-only on the running studio.
 - Not done: real publishing and real Telegram decisions.
 - Next action: restart the studio with the rebuilt image, then add the missing dashboard shortcuts and Khmer server messages.
+
+
+## 2026-12-15 Live local AI video test; daily limit counted requests that were never sent
+- Found: `VIDEO_DAILY_LIMIT` showed 20/20 for ComfyUI, but all 20 were ConnectErrors (two real-video jobs ran while ComfyUI was off).
+  `_reserve` counted before sending and never gave the request back. Today's counter was reset 20 -> 0 with the owner's approval.
+- Fix: `NotSent` (server unreachable, model files missing) gives the reservation back; an unreachable provider is tried once instead of
+  once per model; with no model chosen, a template without files falls through to the installed one. Hand-picked models are never swapped.
+- Live (image before the fix): job 6c34d92f, ComfyUI wan21-1.3b, 2 s 9:16, RTX 2050: succeeded in 940 s (477 s on 2026-12-12); 480x832,
+  16 fps, 33 frames, no audio; five frames inspected: boat drifts, ripples move, no visible distortion.
+- Evidence: pytest 628 passed (2 new tests); ruff clean.
+- Also found and fixed (branch fix/ai-video-mp4-and-daily-limit):
+  - ComfyUI's WebM/VP9 clip was delivered under the name `video.mp4`. New clips are stored as H.264 yuv420p MP4 at their own frame rate
+    (repeated frames would upset the motion check); older WebM clips are converted when reused by a single-clip job. The real boat clip
+    converts in 0.9 s, 33 frames kept, motion verdict unchanged (generative_motion).
+  - Real-video jobs repeated every shot after the daily limit (about 1,900 refused rows on this day). When no provider took the request,
+    `generate` now raises `PolicyError`, so the production is held after one refusal and keeps its shots; a refused image-to-video shot
+    is tried from text first.
+- Evidence: 3 new tests; full-suite result in the commit message. Not run live: a held production, and a new GPU clip on the fixed code.
+- Next action: rebuild and restart the studio (`scripts\start-studio.ps1 -Build`), then make one new clip.

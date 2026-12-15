@@ -132,3 +132,42 @@ def test_template_submit_checks_server_then_posts(comfy, media_dir):
     with pytest.raises(ProviderError, match="not ready"):
         p.submit(VideoRequest(mode="text", prompt="x", model="wan22-5b"))
     assert comfy["posted"] is None  # nothing sent when the server lacks the model
+
+
+def test_unreachable_server_does_not_use_up_the_daily_limit(comfy, monkeypatch, tmp_path):
+    from app import videogen
+    from app.videogen import comfyui_video
+    from app.videogen.base import VideoRequest
+
+    calls = []
+
+    def refuse(req: httpx.Request) -> httpx.Response:
+        calls.append(req.url.path)
+        raise httpx.ConnectError("refused", request=req)
+
+    monkeypatch.setattr(comfyui_video.ComfyUIVideo, "_client",
+                        lambda self, timeout=30: httpx.Client(base_url=self.s.comfyui_url, transport=httpx.MockTransport(refuse)))
+    s = comfy["settings"]
+    for name in ("comfyui", "auto"):
+        calls.clear()
+        with pytest.raises(videogen.PolicyError, match="not running or cannot be reached"):
+            videogen.generate(s, VideoRequest(mode="text", prompt="x"), tmp_path, provider_name=name, poll_interval=0)
+        assert calls == ["/object_info"]  # the other models of a server that is down are not tried
+        assert videogen.usage(s, "comfyui")["requests"] == 0
+
+
+def test_missing_model_files_fall_through_to_the_installed_model(comfy, monkeypatch, tmp_path):
+    from app import videogen
+    from app.providers import ProviderError
+    from app.videogen.base import VideoRequest
+
+    s = comfy["settings"]
+    comfy["info"]["UNETLoader"]["input"]["required"]["unet_name"] = [["wan2.1_t2v_1.3B_fp16.safetensors"]]
+    comfy["info"]["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"] = [["other.safetensors"]]
+    monkeypatch.setattr(videogen, "_wait_and_store", lambda settings, p, row, *a: ({"id": "a1"}, {"model": row["model"]}))
+    _, info = videogen.generate(s, VideoRequest(mode="text", prompt="x"), tmp_path, provider_name="comfyui", poll_interval=0)
+    assert info["model"] == "wan21-1.3b" and comfy["posted"]
+    assert videogen.usage(s, "comfyui")["requests"] == 1  # only the request that was really sent
+    with pytest.raises(ProviderError, match="not ready"):  # a model chosen by hand is never swapped for another one
+        videogen.generate(s, VideoRequest(mode="text", prompt="y"), tmp_path, provider_name="comfyui", model="wan22-5b", poll_interval=0)
+    assert videogen.usage(s, "comfyui")["requests"] == 1

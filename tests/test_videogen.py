@@ -493,3 +493,35 @@ def test_short_clip_boomerang_fills_scene(tmp_path, media_dir):
     R.video_clip(ctx, src, 4.0, 0.0, (360, 640), tmp_path / "out.mp4")
     i = F.media_info(tmp_path / "out.mp4")
     assert (i.width, i.height) == (360, 640) and abs(i.duration - 4.0) < 0.1
+
+
+def test_webm_clip_is_stored_and_delivered_as_h264_mp4(settings, client, fakevid, tmp_path, monkeypatch):
+    from app import videogen
+    from app.media import ffmpeg
+    from app.repository import AssetRepo
+    from app.worker import Worker
+
+    webm = tmp_path / "comfy.webm"
+    ffmpeg.run(["-f", "lavfi", "-i", "testsrc2=size=480x832:rate=16:duration=1", "-c:v", "libvpx-vp9", "-b:v", "500k",
+                "-deadline", "realtime", "-cpu-used", "8", webm])
+    monkeypatch.setattr(videogen.PROVIDERS["fake"], "fetch", lambda self, st, dest, check=None: shutil.copyfile(webm, dest))
+
+    def run_job() -> Path:
+        jid = client.post("/api/video/generate", json={"prompt": "Boat on a river"}).json()["id"]
+        assert Worker(settings).run_once()
+        job = client.get(f"/api/jobs/{jid}").json()
+        assert job["status"] == "done", job
+        ctl.append(job["result"]["asset"])
+        out = tmp_path / f"{jid}.mp4"
+        out.write_bytes(client.get(job["outputs"][0]).content)
+        return out
+
+    ctl: list = []
+    out = run_job()
+    info = ffmpeg.media_info(out)
+    assert ffmpeg.is_h264_mp4(out) and (info.width, info.height, info.frames) == (480, 832, 16)  # 16 fps kept
+    a = AssetRepo(settings).get(ctl[0]["id"])
+    stored = settings.assets_dir / a["id"] / a["filename"]
+    assert a["filename"].endswith(".mp4") and ffmpeg.is_h264_mp4(stored)
+    shutil.copyfile(webm, stored)  # like a clip stored before the fix: the reused clip is converted on delivery
+    assert ffmpeg.is_h264_mp4(run_job()) and len(fakevid["submits"]) == 1
