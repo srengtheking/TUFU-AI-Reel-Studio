@@ -69,6 +69,8 @@
   "dr_pause_before": "pause",
   "dr_lipsync": "lip sync",
   "dr_sound": "Sound",
+  "dr_objective": "Purpose",
+  "dr_previous": "After the previous shot",
   "dr_continuity": "Continuity",
   "dr_revisions": "Revisions",
   "dr_checks": "Checks",

@@ -110,7 +110,7 @@ def test_khmer_screenplay_is_translated_and_flagged(client, run_jobs, writer, mo
     sp = client.get(f"/api/movie-projects/{p['id']}").json()["screenplay"]
     sc = sp["scenes"][0]
     assert sc["narration"].startswith("ខ្មែរ") and sc["narration_en"].startswith("The jungle")
-    assert sc["dialogue"][0]["line_en"].startswith("The gold") and any("please review" in n for n in sp["notes"])
+    assert sc["dialogue"][0]["line_en"].startswith("The gold") and any("please read them" in n for n in sp["notes"])
 
 
 def test_offline_template_without_text_ai(client, run_jobs, monkeypatch):
@@ -417,3 +417,11 @@ def test_manual_khmer_edit_updates_the_still_in_english_note(client, run_jobs, w
                          "dialogue": [d | {"line": KM + "។", "line_en": d["line"]} for d in sc["dialogue"]]})
     notes = client.get(f"/api/movie-projects/{p['id']}/screenplays/1").json()["notes"]
     assert not any("still in English" in n for n in notes)
+
+
+def test_owner_decides_who_is_seen_before_generation(client, run_jobs, writer):
+    p = _project(client)
+    client.post(f"/api/movie-projects/{p['id']}/screenplay")
+    run_jobs()
+    r = client.put(f"/api/movie-projects/{p['id']}/screenplays/1/scenes/1", json={"characters": [" Vann ", "Vann", ""], "visual": "Vann waves."}).json()["scene"]
+    assert r["characters"] == ["Vann"] and r["visual"] == "Vann waves." and r["narration"]

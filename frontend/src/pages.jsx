@@ -60,12 +60,14 @@ const ContentCalendar = page(() => import("./pages/Schedule.jsx"));
 const Models = page(() => import("./pages/Models.jsx"));
 const JobQueue = page(() => import("./pages/JobQueue.jsx"));
 const Monitor = page(() => import("./pages/Monitor.jsx"));
+const Production = page(() => import("./pages/Production.jsx"));
 const Hardware = page(() => import("./pages/Hardware.jsx"));
 
 /** First part of the address -> page. ``key`` restarts a page when its sub-address changes. */
 export const PAGES = {
   dashboard: () => <Dashboard />,
   projects: ({ sub }) => <Projects id={sub} key={sub || "list"} />,
+  production: () => <Production />,
   media: () => <MediaLibrary />,
   brand: () => <BrandKit />,
   create: ({ sub }) =>

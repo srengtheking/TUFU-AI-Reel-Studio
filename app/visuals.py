@@ -27,6 +27,9 @@ AI_STYLE = "vertical composition, natural light, high detail, photographic"
 MIN_VIDEO_QUALITY = 0.3  # skip clips that would be upscaled more than ~3x after cropping
 
 
+MAX_LOOKS = 4  # pictures per scene a vision model may look at
+
+
 def _stock_order(settings: Settings, source: str, kind: str) -> list[str]:
     avail = stock.enabled(settings, kind)
     if source in stock.PROVIDERS:
@@ -54,7 +57,11 @@ def _try_stock(
     tags: str,
     check: Callable[[], None] | None,
     notes: list[str],
+    fits: Callable[[dict], dict] | None = None,
 ) -> tuple[dict, stock.StockItem] | None:
+    """``fits``: looks at a downloaded picture and says whether it belongs to the sentence; a "no" tries the next candidate
+    (at most MAX_LOOKS looks per scene; after that nothing unchecked is taken)."""
+    looks = 0
     orientation = (
         "portrait"
         if size[1] > size[0]
@@ -98,6 +105,16 @@ def _try_stock(
                 except ProviderError as e:
                     notes.append(f"{prov} {item.id}: {e}")
                     continue
+                if fits:
+                    if looks >= MAX_LOOKS:
+                        notes.append(f"No fitting stock picture among {looks} candidates")
+                        return None
+                    looks += 1
+                    verdict = fits(asset)
+                    if verdict["fit"] == "no":
+                        used.add(item.origin)
+                        notes.append(f"{prov}: rejected '{item.title[:40]}': {verdict['why']}")
+                        continue
                 if q != query:
                     notes.append(f"broadened search to '{q}'")
                 return asset, item
@@ -245,6 +262,12 @@ def auto_visuals(
                 entry["notes"].append(
                     f"AI image generation unavailable ({ai_st.get('reason') or 'not set up'}); used fallback"
                 )
+        def look(a: dict, sc: Scene = sc, entry: dict = entry, query: str = query) -> dict:
+            from .realvideo import visualqc
+
+            entry["match"] = visualqc.fits(settings, settings.assets_dir / a["id"] / a["filename"], a["kind"], sc.narration, sb.title, query)
+            return entry["match"]
+
         # 2. stock
         if (
             not chosen
@@ -266,6 +289,7 @@ def auto_visuals(
                     query,
                     check,
                     entry["notes"],
+                    look,
                 )
                 if got:
                     a, item = got

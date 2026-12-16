@@ -165,3 +165,23 @@ def test_rewriting_keeps_the_number_of_lines(settings, monkeypatch):
     assert research.without_unproven(settings, "A.\nB.", "en", bad) == "One.\nTwo."
     assert research.without_unproven(settings, "A.\nB.\nC.", "en", bad) == ""
     assert research.without_unproven(settings, "A.", "en", []) == ""
+
+
+def test_film_lines_are_rewritten_judged_and_flagged(settings, monkeypatch):
+    from app import khmer_quality
+    from app.moviestudio import screenplay
+    from app.providers import llm
+
+    draft, natural = "ខ្ញុំទៅផ្ទះរបស់ខ្ញុំ។", "ខ្ញុំទៅផ្ទះវិញ។"
+    scenes = [{"seq": 1, "title": "A", "narration": draft, "narration_en": "I go home.",
+               "dialogue": [{"character": "Sok", "line": CLEAN, "line_en": "Angkor Wat is in Siem Reap."}]},
+              {"seq": 2, "title": "B", "narration": draft, "narration_en": "I go home.", "edited": 1, "dialogue": []}]
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"lines": [{"id": 0, "khmer": natural}, {"id": 1, "khmer": "ปราสาท នគរវត្ត"}, {"id": 9, "khmer": natural}]})
+    _judge(monkeypatch, [[_issue("ខេត្តសៀមរាប", "")]])
+    left = screenplay.polish_khmer(settings, {"title": "T", "idea": "I"}, scenes)
+    assert scenes[0]["narration"] == natural
+    assert scenes[0]["dialogue"][0]["line"] == CLEAN  # the rewrite had Thai letters in it: the draft stays
+    assert scenes[1]["narration"] == draft  # the owner's own text is never changed
+    assert [(x["scene"], x["code"]) for x in left] == [(1, "khmer")]
+    monkeypatch.setattr(khmer_quality, "can_judge", lambda s: False)
+    assert khmer_quality.polish_lines(settings, [{"en": "a", "km": draft, "who": "x"}]) == ([draft], [])

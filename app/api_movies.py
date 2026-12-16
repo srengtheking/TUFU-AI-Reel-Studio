@@ -172,6 +172,7 @@ class SceneEdit(BaseModel):
     narration: str | None = Field(default=None, max_length=1500)
     narration_en: str | None = Field(default=None, max_length=1500)  # English original of a translated narration
     dialogue: list[dict] | None = Field(default=None, max_length=12)
+    characters: list[str] | None = Field(default=None, max_length=12)  # who is seen; names from the character library
     visual: str | None = Field(default=None, max_length=500)
     camera: str | None = Field(default=None, max_length=80)
     shot: str | None = Field(default=None, max_length=40)
@@ -188,6 +189,8 @@ def edit_scene(
     s = get_settings()
     p = _project(pid)
     ch = b.model_dump(exclude_none=True)
+    if "characters" in ch:
+        ch["characters"] = list(dict.fromkeys(str(n).strip()[:60] for n in ch["characters"] if str(n).strip()))
     if "dialogue" in ch:
         ch["dialogue"] = [
             {

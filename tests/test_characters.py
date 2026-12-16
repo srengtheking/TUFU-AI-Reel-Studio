@@ -172,3 +172,26 @@ def test_humans_are_fully_clothed_animals_not_and_a_rejected_sheet_gets_a_new_se
         client.post(f"/api/movie-projects/{p['id']}/characters/references", json={"ids": [vann["id"]], "new_seed": new})
         run_jobs()
     assert seeds[0] == vann["reference"]["seed"] and seeds[1] != seeds[0]
+
+
+def test_realistic_reference_is_one_person_and_the_best_try_is_kept(client, run_jobs, writer, monkeypatch, tmp_path, settings):
+    from app.moviestudio import characters
+    from app.providers import imagegen
+    from app.realvideo import visualqc
+
+    prompt = characters.reference_prompt("realistic", {"look": "thin old man", "age": "about 70", "voice_type": "elder_male"}, "Ven")
+    assert "one person" in prompt and "70 years old" in prompt and "sheet" not in prompt
+
+    def gen(settings, prompt, out_dir, *, seed=None, **kw):  # noqa: ANN001
+        f = tmp_path / f"{seed}.png"
+        f.write_bytes(str(seed).encode())
+        return f, {"checkpoint": "m", "seed": seed}
+
+    faults = iter([["2 figures", "wrong hair"], ["wrong shirt"], ["a", "b"], ["a", "b"], ["a", "b"]] * 9)
+    monkeypatch.setattr(imagegen, "generate", gen)
+    monkeypatch.setattr(visualqc, "sheet", lambda *a: {"status": "fail", "faults": next(faults), "seen": ""})
+    p = _with_screenplay(client, run_jobs, monkeypatch)
+    cid = next(c for c in client.get(f"/api/movie-projects/{p['id']}/characters").json()["characters"] if c["name"] == "Sokha")["id"]
+    first = characters.get(settings, cid)["reference"]["seed"]
+    ref = characters.make_reference(settings, cid)["reference"]
+    assert ref["seed"] == first + 1 and ref["check"]["status"] == "fail" and ref["check"]["faults"] == ["wrong shirt"]

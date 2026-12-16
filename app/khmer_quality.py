@@ -143,6 +143,44 @@ def improve(settings: Settings, text: str, topic: str = "", names: tuple[str, ..
     return second | {"text": fixed, "original": text, "corrected": n, "before": first["issues"]}
 
 
+def polish_lines(settings: Settings, lines: list[dict], story: str = "") -> tuple[list[str], list[dict]]:
+    """Film lines were translated word for word; say them as a Cambodian would, then let the second model judge them.
+    ``lines``: {"en", "km", "who", "where"}. Returns the best Khmer per line and the problems that remain ({"line": index, ...}).
+    A rewritten line is used only when the rules find no error in it."""
+    from .assistant import common
+    from .providers import llm, ollama
+
+    best, left = [x["km"] for x in lines], []
+    if not lines or not can_judge(settings):
+        return best, left
+    s = ollama.km_settings(settings)
+    schema = {"type": "object", "required": ["lines"], "properties": {"lines": {"type": "array", "items": {
+        "type": "object", "required": ["id", "khmer"], "properties": {"id": {"type": "integer"}, "khmer": {"type": "string"}}}}}}
+    for a in range(0, len(lines), 12):
+        part = range(a, min(a + 12, len(lines)))
+        table = "\n".join(f"{i}. [{lines[i]['who']}; {lines[i].get('where', '')}] EN: {lines[i]['en']} | DRAFT: {lines[i]['km']}" for i in part)
+        prompt = ("You are a Cambodian screenwriter. The drafts below were translated word for word from English and sound foreign. "
+                  "Write each line again in natural Khmer, as a Cambodian audience expects it in a film. Keep the meaning, the speaker's age and relation "
+                  "(correct pronouns such as តា, ចៅ, លោកតា, ខ្ញុំ) and the length or shorter. Replace English images that make no sense in Khmer by plain words. "
+                  "Dialogue is everyday spoken Khmer, narration is simple literary Khmer. No English words, no notes.\n\n"
+                  + common.untrusted("STORY", story, 1500) + "\n" + common.untrusted("LINES", table, 9000))
+        d = llm.generate_json(s, prompt, schema, system=common.GUARD, temperature=0.4)
+        for x in d.get("lines") or []:
+            i, km = x.get("id"), str(x.get("khmer") or "").strip()
+            if i in part and km and len(km) <= max(40, 1.6 * len(best[i])) and not any(q["severity"] == "error" for q in rules(km)["issues"]):
+                best[i] = km
+        for issue in judge(settings, "\n".join(best[i] for i in part), story[:300], "film dialogue and narration", "\n".join(lines[i]["en"] for i in part)):
+            i = next((i for i in part if issue["quote"] in best[i]), None)
+            if i is None:
+                continue
+            fixed, n = apply_fixes(best[i], [issue])
+            if n and not any(q["severity"] == "error" for q in rules(fixed)["issues"]):
+                best[i] = fixed
+            elif issue["severity"] == "error":
+                left.append(issue | {"line": i})
+    return best, left
+
+
 def summary(r: dict, n: int = 3) -> str:
     bad = [i for i in r["issues"] if i["severity"] == "error"]
     return "; ".join(f"“{i['quote'][:50]}”: {i['why']}" for i in bad[:n]) or r.get("note", "")

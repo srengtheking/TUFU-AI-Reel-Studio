@@ -251,6 +251,23 @@ def _positions(subjects: list[dict]) -> dict[str, tuple[str, str]]:
     return out
 
 
+def _objective(scene: dict, shot: dict, spoken: list[dict]) -> str:
+    """What the viewer must understand from this shot."""
+    acts = ", ".join(f"{s['character']} {s['action']}" for s in shot.get("subjects") or []) or "the place"
+    said = "; ".join(str(d.get("line_en") or d.get("line") or "") for d in spoken)
+    return (f"{scene.get('title') or scene.get('summary') or 'Scene'}: {acts}" + (f". Said: {said}" if said else ""))[:300]
+
+
+def _relation(shot: dict, prev: dict | None) -> str:
+    if not prev:
+        return "first shot of the film"
+    if int(prev["scene"]) == int(shot["scene"]):
+        return f"continues {prev['id']}: same place, light and clothes"
+    changes = [f"{k} {prev.get(f) or '?'} → {shot.get(f) or '?'}" for k, f in (("place", "location"), ("time", "time_of_day"))
+               if (prev.get(f) or "") != (shot.get(f) or "")]
+    return f"new scene after {prev['id']}" + (": " + ", ".join(changes) if changes else "")
+
+
 def direct_shot(shot: dict, scene: dict, look: dict, cast: dict[str, dict], vis: dict, prev: dict | None = None) -> dict:
     """Director fields for one planned shot (the production keeps its own status, attempts and checks)."""
     line_ids = shot.get("dialogue_lines") or []
@@ -308,6 +325,7 @@ def direct_shot(shot: dict, scene: dict, look: dict, cast: dict[str, dict], vis:
            "control": "prompt only"}
     out = {
         "direction": {
+            "objective": _objective(scene, shot, spoken), "previous": _relation(shot, prev),
             "description": f"{cam['distance']} {shot['type']} shot, {angle}, {move}" + (f" — {', '.join(names)}" if names else ""),
             "camera": cam, "performances": perf, "dialogue_direction": dlg, "emotion": emotion,
             "lighting": {"key": key, "description": light, "time_of_day": tod, "palette": vis["palette"]},
@@ -327,9 +345,9 @@ def direction_prompt(shot: dict, visual: str) -> tuple[str, str]:
     cam = d["camera"]
     acting = "; ".join(f"{p['character']} {p['facial_expression']}" + (f", {p['interaction']}" if p["interaction"] else "")
                        for p in d["performances"])
-    extra = [f"{cam['angle']}, {cam['lens']} lens, {cam['depth_of_field']}, {cam['movement']}, {cam['composition']}",
+    extra = [f"{cam['angle']}, {cam['lens']} lens, {cam['depth_of_field']}, {cam['composition']}",
              acting, f"{d['lighting']['description']}, {d['lighting']['palette']}" if d["lighting"]["palette"] else d["lighting"]["description"]]
-    base = director.video_prompt(shot, visual)
+    base = director.video_prompt(shot | {"camera": cam["movement"]}, visual)  # one camera instruction, not "static" and "push in" together
     prompt = ". ".join([base] + [x for x in extra if x])
     negative = ("static image, frozen frame, slideshow, still photo, morphing face, extra limbs, distorted hands, flicker, text, watermark, "
                 "subtitles, logo, inconsistent clothing")

@@ -13,7 +13,8 @@ def modes(settings: Settings) -> list[dict]:
 
     video = _video(settings)
     khmer = llm.order(settings)[0] == "gemini"
-    reel, film = capacity.reel(settings), capacity.film(settings, 15)
+    reel, full = capacity.reel(settings), capacity.film(settings, 15)
+    film = full if video else {"pc_minutes": full["other_minutes"]}  # pictures with camera motion need no video model
     return [
         {"id": "daily_reels", "link": "#/master", "method": STOCK, "generated_video": False, "ready": True,
          "khmer_unattended": False, "khmer_text": khmer, "estimate": reel},

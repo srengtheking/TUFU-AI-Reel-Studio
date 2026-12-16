@@ -1318,3 +1318,23 @@ def test_stock_download_rejects_oversized_file_from_content_length(stock_setting
     with pytest.raises(stock.ProviderError, match="larger than 80 MB"):
         stock.download(stock_settings, item)
     assert read == []  # nothing downloaded
+
+
+def test_a_picture_that_does_not_fit_the_sentence_is_not_used(settings, monkeypatch):
+    from app import visuals
+    from app.providers import stock
+
+    monkeypatch.setattr(stock, "status", lambda s: [{"name": "pexels", "kinds": ["image"]}])
+    items = [stock.StockItem("pexels", str(i), "image", "Angkor temple", "", f"u{i}", 1080, 1920, 0, "", "", "p", "L", f"o{i}", "") for i in range(6)]
+    monkeypatch.setattr(stock, "search", lambda *a, **k: items)
+    monkeypatch.setattr(stock, "download", lambda s, item, tags="", check=None: {"id": item.id})
+    notes: list[str] = []
+
+    def run(fits):
+        return visuals._try_stock(settings, ["pexels"], "angkor temple", "image", (1080, 1920), 4, set(), "", None, notes, fits)
+
+    got = run(lambda a: {"fit": "yes" if a["id"] == "2" else "no", "why": "a temple in Thailand"})
+    assert got and got[1].id == "2" and sum("rejected" in n for n in notes) == 2
+    looked = []
+    assert run(lambda a: looked.append(a) or {"fit": "no", "why": "x"}) is None and len(looked) == visuals.MAX_LOOKS
+    assert run(lambda a: {"fit": "unchecked", "why": "busy"})[1].id == "0"  # a busy checker does not stop production

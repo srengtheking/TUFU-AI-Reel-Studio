@@ -308,6 +308,7 @@ def edit_scene(
         "narration",
         "narration_en",
         "dialogue",
+        "characters",
         "visual",
         "camera",
         "shot",

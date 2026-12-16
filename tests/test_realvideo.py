@@ -89,7 +89,7 @@ def test_director_plans_shots_and_only_speakers_talk():
     assert len(shots) >= 3 and shots[0]["id"] == "s002-01" and shots[1]["start_frame"] == "previous_last_frame"
     acts = {s["character"]: s["action"] for sh in shots for s in sh["subjects"] if s["action"] != "talking"}
     assert acts.get("Srey") == "walking" and acts.get("Lao") == "sitting"
-    talkers = [(sh["id"], s["character"]) for sh in shots for s in sh["subjects"] if s["action"] == "talking"]
+    talkers = [(sh["id"], s["character"]) for sh in shots for s in sh["subjects"] if "speaking" in s["motion"] or s["action"] == "talking"]
     assert talkers and all(c == "Lao" for _, c in talkers)  # only the character with a line talks
     assert all((sh["lip_sync"] == "needed") == bool(sh["dialogue_lines"]) for sh in shots)
     assert all("jungle" in sh["prompt"].lower() or "temple" in sh["prompt"].lower() for sh in shots)
@@ -585,3 +585,17 @@ def test_contradictions_are_found_in_the_plan(client):
     assert contradictions("x", 3)[0].startswith("people: 3")
     pr = _create(client, prompt="Heavy rain falls from a cloudless blue sky over a village")
     assert any("weather: rain and clear sky" in n for n in pr["notes"])
+
+
+def test_plan_keeps_the_action_while_speaking_and_adds_no_strangers():
+    from app.realvideo import director, moviedirector
+
+    cast = {"dara": {"name": "Dara", "data": {"look": "a young man"}}}
+    scene = {"seq": 1, "duration_s": 5, "location": "village path", "lighting": "warm light", "visual": "Dara walks along the path.", "title": "Home",
+             "dialogue": [{"character": "Dara", "line": "I am home.", "line_en": "I am home."}]}
+    shot = director.plan_scene(scene, cast, "en")[0]
+    assert shot["subjects"][0]["action"] == "walking" and "speaking" in shot["subjects"][0]["motion"]
+    assert shot["environment_motion"] == []  # no crowd because of "village", no flicker because of "light"
+    first = dict(shot, scene=0, id="s000-01", location="market")
+    assert "place market → village path" in moviedirector._relation(shot, first)
+    assert moviedirector._objective(scene, shot, scene["dialogue"]) == "Home: Dara walking. Said: I am home."

@@ -110,6 +110,68 @@ def review(settings: Settings, shot: dict, clip: Path, before: Path | None = Non
             "note": "An AI model looked at sample frames. It can be wrong: watch the shot."}
 
 
+_SHEET = {"type": "object", "required": ["seen", "people", "faults"], "properties": {
+    "seen": {"type": "string"}, "people": {"type": "integer"}, "faults": {"type": "array", "items": {"type": "string"}}}}
+
+
+def sheet(settings: Settings, file: Path, data: dict) -> dict:
+    """Is this picture usable as the reference of one character? {"status": "pass" | "fail" | "unchecked", "seen", "faults"}"""
+    import cv2
+
+    img = cv2.imread(str(file))
+    if img is None or not available(settings):
+        return {"status": "unchecked", "seen": "", "faults": [], "note": "Not checked by a vision model: look at the picture yourself"}
+    from ..providers import gemini
+
+    look = ", ".join(str(data.get(k) or "") for k in ("age", "look") if data.get(k))
+    prompt = (f"This generated picture must be the reference of one fictional film character: {look[:500]}.\n"
+              "'seen': what is really visible. 'people': how many people or figures. 'faults': only clear differences a viewer sees at once: wrong age group, "
+              "wrong sex, wrong hair, a missing or wrong main piece of clothing or colour, broken face, hands or body. Empty when it fits.")
+    try:
+        d = gemini.generate_json(replace(settings, text_judge=True), prompt, _SHEET, temperature=0.0,
+                                 images=[cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()])
+    except ProviderError as e:
+        return {"status": "unchecked", "seen": "", "faults": [], "note": f"The picture check could not run: {str(e)[:160]}"}
+    faults = [str(f)[:200] for f in d.get("faults") or []][:6]
+    if int(d.get("people") or 1) != 1:
+        faults.insert(0, f"{d['people']} figures instead of one")
+    return {"status": "fail" if faults else "pass", "seen": str(d.get("seen") or "")[:300], "faults": faults, "note": ""}
+
+
+_FIT = {"type": "object", "required": ["seen", "fit", "why"], "properties": {
+    "seen": {"type": "string"}, "fit": {"type": "string", "enum": ["yes", "partly", "no"]}, "why": {"type": "string"}}}
+
+
+def fits(settings: Settings, file: Path, kind: str, narration: str, title: str = "", wanted: str = "") -> dict:
+    """Does a found stock picture or clip belong to this sentence? {"fit": "yes" | "partly" | "no" | "unchecked", "seen", "why"}.
+    A title can match while the picture shows something else. Only public stock media is sent, never the owner's own files."""
+    if not available(settings):
+        return {"fit": "unchecked", "seen": "", "why": "No vision model (needs Gemini)"}
+    import cv2
+
+    from ..providers import gemini
+
+    pics = frames(file, 3)
+    if kind != "video":
+        img = cv2.imread(str(file))
+        if img is None:
+            return {"fit": "unchecked", "seen": "", "why": "The picture could not be read"}
+        h, w = img.shape[:2]
+        pics = [cv2.imencode(".jpg", cv2.resize(img, (WIDTH, max(1, round(h * WIDTH / w))), interpolation=cv2.INTER_AREA))[1].tobytes()]
+    prompt = (
+        "A picture editor found this stock " + ("clip (3 frames)" if kind == "video" else "picture") + " for one sentence of a video.\n"
+        f"Video: {title[:200]}\nSentence: {narration[:600]}\nWanted: {wanted[:200]}\n\n"
+        "First say in 'seen' what is really visible. Then 'fit': yes = a viewer understands why this picture is shown here; partly = same subject area, "
+        "nothing wrong; no = another subject, a different named place or person than the sentence says, or something that misleads the viewer. "
+        "'why' is one short sentence.")
+    try:
+        d = gemini.generate_json(replace(settings, text_judge=True), prompt, _FIT, temperature=0.0, images=pics)
+    except ProviderError as e:
+        return {"fit": "unchecked", "seen": "", "why": f"The picture check could not run: {str(e)[:160]}"}
+    return {"fit": d.get("fit") if d.get("fit") in ("yes", "partly", "no") else "unchecked", "seen": str(d.get("seen") or "")[:300],
+            "why": str(d.get("why") or "")[:240]}
+
+
 def repair_words(result: dict) -> str:
     """Positive wording for the next try (a video model follows "seated in the boat" better than "not standing")."""
     unmet = [r["requirement"] for r in result.get("requirements") or [] if r["met"] == "no"]

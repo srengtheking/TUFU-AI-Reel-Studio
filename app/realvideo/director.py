@@ -57,6 +57,8 @@ ACTION_TEXT = {
     "holding": "handles an object carefully with both hands", "standing": "stands, shifting weight, blinking and breathing",
     "talking": "talks, mouth moving, small head movements and hand gestures",
 }
+# These go on while somebody speaks: "walks along the path" must not turn into a talking head that stands still.
+KEEP_WHILE_SPEAKING = ("running", "walking", "rowing", "dancing", "sitting", "holding")
 ENVIRONMENT = (
     (("jungle", "forest", "tree", "leaves", "clearing", "ព្រៃ"), "leaves and branches sway in the wind"),
     (("rain", "storm", "ភ្លៀង"), "rain falls and splashes"),
@@ -65,10 +67,10 @@ ENVIRONMENT = (
     (("smoke", "mist", "fog", "steam", "dust"), "mist drifts slowly"),
     (("sky", "cloud", "sunset", "sunrise", "dawn", "dusk"), "clouds drift across the sky"),
     (("wind", "storm", "breeze"), "wind moves hair and clothes"),
-    (("market", "crowd", "village", "street", "city"), "people move in the background"),
+    (("market", "crowd", "crowded", "busy street"), "people move in the background"),  # a village or street alone may be empty
     (("boat", "canoe"), "the boat glides on the water"),
     (("car", "bus", "motorbike", "tuk-tuk", "cart"), "a vehicle moves in the background"),
-    (("glow", "glowing", "magic", "portal", "light"), "light shimmers and changes softly"),
+    (("glow", "glowing", "magic", "portal"), "light shimmers and changes softly")  # "light" alone made every shot flicker,
 )
 EXPRESSIONS = (
     (("tense", "fear", "afraid", "ominous", "danger", "worried", "suspense"), "worried, tense expression"),
@@ -227,11 +229,14 @@ def plan_scene(scene: dict, cast: dict[str, dict], lang: str, *, clip_seconds: f
         subjects = []
         for name in focus or []:
             ch = cast.get(name.lower())
-            act = "talking" if line and name == who else action_of(_sentence_for(name, visual) or (visual if len(focus) == 1 else ""))
+            act = action_of(_sentence_for(name, visual) or (visual if len(focus) == 1 else ""))
+            speaks = bool(line) and name == who
+            if speaks and act not in KEEP_WHILE_SPEAKING:
+                act = "talking"
             own = next((d for d in lines if d.get("character") == name), None)
             subjects.append({
                 "character": name, "position": positions.get(name, "center"), "action": act,
-                "motion": ACTION_TEXT[act], "expression": expression_of(f"{(line or own or {}).get('emotion') or ''} {mood}"),
+                "motion": ACTION_TEXT[act] + (", speaking quietly" if speaks and act != "talking" else ""), "expression": expression_of(f"{(line or own or {}).get('emotion') or ''} {mood}"),
                 "look": characters.words(((ch or {}).get("data") or {}).get("look") or "", 24),
                 "safety": characters.safety_words((ch or {}).get("data") or {}) if ch else "",
             })

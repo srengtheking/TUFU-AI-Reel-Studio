@@ -199,11 +199,12 @@ def readiness(settings: Settings) -> dict:
         local = llm.order(settings)[0] == "ollama"
         add("khmer_text", "warn" if local else "ok",
             "Khmer scripts are written by the local text AI. In our test most of them contained nonsense words: read and correct every script. "
-            "They are never published automatically." if local else "Khmer scripts are written by Gemini first; read them before approving.", "#/planner")
+            "They are never published automatically." if local else "Khmer scripts are written by Gemini, checked by rules, a dictionary and a second AI model, and corrected once. "
+            "What still has faults waits for you. The check is not a native reader: read every script.", "#/planner")
     add("facts", "ok" if settings.wikimedia_contact else "warn",
         "Research and fact checks can use Wikipedia." if settings.wikimedia_contact else
-        "Wikipedia may refuse the studio: set WIKIMEDIA_CONTACT (email or website) in .env. Without it scripts are not fact-checked; "
-        "check them yourself before approving.", "#/research")
+        "Fact checks use Wikipedia. It answers without WIKIMEDIA_CONTACT, but asks for one (email or website in .env). If it ever refuses, "
+        "factual scripts wait for you.", "#/research")
     usage = shutil.disk_usage(settings.data_dir)
     free = usage.free / 1024**3
     add("disk", "ok" if free > 10 else ("warn" if free > 3 else "fail"), f"{free:.1f} GB free on the data drive.", "#/system")
