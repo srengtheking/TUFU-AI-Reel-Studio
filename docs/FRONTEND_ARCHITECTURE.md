@@ -26,6 +26,9 @@ frontend/src
 - **Video editor**: `editor/ops.js` is a set of pure functions on `{title, lang, scenes, options}`. The preview is a draft drawn by the browser. The final picture always comes from the renderer, through `POST /api/render/story`.
 - **Autopilot stages** are derived only from recorded tasks, job progress and approval records (`lib/flow.js`).
 
+- **Production page** (`#/production`): what one day can hold, the production modes with their real method (AI video, animated pictures, your own material) and the channel profiles. All times come from finished jobs on this computer (`/api/capacity`).
+- **Khmer findings** (`components/KhmerFindings.jsx`) shows the automatic check next to a script. Approving is a separate action of the owner.
+
 ## Commands (in `frontend`)
 
 | Command | What it does |
