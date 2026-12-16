@@ -73,7 +73,7 @@ def test_judge_drops_quotes_that_are_not_in_the_text(settings, gemini_api):  # n
         {"quote": "ស្ថិត", "kind": "grammar", "severity": "minor", "why": "awkward", "better": "ឋិត"}]}))
     r = khmer_quality.check(settings, CLEAN)
     assert [i["quote"] for i in r["issues"]] == ["ស្ថិត"] and r["status"] == "pass"
-    assert "gemini-3.1-flash-lite" in gemini_api["calls"][0]["url"]  # not the model that usually writes
+    assert "gemini-3.5-flash-lite" in gemini_api["calls"][0]["url"]  # not the model that usually writes
 
 
 def test_backup_models_and_fast_failure(settings, gemini_api):  # noqa: F811
@@ -81,8 +81,8 @@ def test_backup_models_and_fast_failure(settings, gemini_api):  # noqa: F811
 
     over = FakeResp(429, {"error": {"message": "quota"}})
     gemini_api["answers"].append(over)
-    assert gemini.generate_json(settings, "p", {"type": "object"})["_model"] == "gemini-3.5-flash-lite"
-    assert gemini.generate_json(settings, "p", {"type": "object"})["_model"] == "gemini-3.5-flash-lite"  # the failed one is now last
+    assert gemini.generate_json(settings, "p", {"type": "object"})["_model"] == "gemini-3.1-flash-lite"
+    assert gemini.generate_json(settings, "p", {"type": "object"})["_model"] == "gemini-3.1-flash-lite"  # the failed one is now last
     gemini_api["answers"] += [over] * 3
     n = len(gemini_api["calls"])
     with pytest.raises(ProviderError, match="429"):
@@ -91,6 +91,19 @@ def test_backup_models_and_fast_failure(settings, gemini_api):  # noqa: F811
     with pytest.raises(ProviderError, match="a moment ago"):
         gemini.generate_json(settings, "p", {"type": "object"})
     assert len(gemini_api["calls"]) == n + 3  # no request at all
+
+
+def test_broken_khmer_is_asked_again_from_another_model(settings, gemini_api):  # noqa: F811
+    from app.providers import gemini, ollama
+
+    km = ollama.km_settings(settings)
+    gemini_api["answers"] += [_answer({"text": "ดาวพุธเป็นดาวเคราะห์"}), _answer({"text": CLEAN})]
+    d = gemini.generate_json(km, "p", {"type": "object"})
+    assert d["text"] == CLEAN and d["_model"] == "gemini-3.1-flash-lite"
+    gemini_api["answers"] += [_answer({"text": "កូន៖ សុំទโทษម៉ាក់"})] * 3  # every model fails: the first answer goes to the quality director
+    assert gemini.generate_json(km, "p", {"type": "object"})["_model"] == "gemini-3.8-flash"
+    gemini_api["answers"].append(_answer({"text": "ดาวพุธ"}))  # a text that is not meant to be Khmer is left alone
+    assert gemini.generate_json(settings, "p", {"type": "object"})["text"] == "ดาวพุธ"
 
 
 def test_khmer_never_falls_back_to_the_local_model(settings, gemini_api, monkeypatch):  # noqa: F811

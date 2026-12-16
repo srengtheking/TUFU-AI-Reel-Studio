@@ -1,0 +1,8 @@
+[
+  {"name": "InfinitePlay", "about": "Short original films and stories made with AI, in Khmer and English.", "audience": "Young people in Cambodia and Khmer speakers abroad",
+   "tone": "Warm, clear, cinematic; no exaggeration", "visual_style": "Cinematic, natural light, real Cambodian places and clothes", "voice_style": "Calm storyteller",
+   "avoid": "Politics, violence, clickbait, claims without a source", "categories": ["original_story"], "langs": ["km", "en"], "seconds": 30, "times": ["12:00", "19:00"]},
+  {"name": "Khmer learning channel", "about": "Short lessons about Cambodia, science and daily life.", "audience": "Students and families", "tone": "Friendly teacher",
+   "visual_style": "Bright and simple", "voice_style": "Clear, slow enough for learners", "avoid": "Claims without a source", "categories": ["cambodian_history", "education"],
+   "langs": ["km"], "seconds": 45, "times": ["07:00", "19:00"]}
+]

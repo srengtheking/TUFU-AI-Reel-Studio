@@ -521,3 +521,67 @@ def test_lone_character_acts_as_described_even_when_not_named():
     shot = director.plan_scene(scene, cast, "en", clip_seconds=5)[0]
     assert shot["subjects"][0]["action"] == "rowing" and "stands" not in shot["prompt"]
     assert "the boat glides on the water" in shot["prompt"] and "vehicle" not in shot["prompt"]
+
+
+# ------------------------------------------------------------------ visual review (the vision model is mocked; measured live in docs)
+def _look(faults=(), unmet=(), **kw) -> dict:  # noqa: ANN001
+    return {"seen": "x", "requirements": [{"requirement": u, "met": "no", "seen": "other"} for u in unmet], "same_people": "yes", "people_note": "",
+            "faults": [{"kind": k, "what": k, "frames": [0], "confidence": c} for k, c in faults], "_model": "fake"} | kw
+
+
+def test_wrong_picture_is_generated_again_and_then_goes_to_the_owner(client, run_jobs, fake_video, monkeypatch):
+    from app.providers import gemini
+    from app.realvideo import visualqc
+
+    asked = []
+    answers = [_look([("wrong_action", "high")], ["the man sits in the boat"]), _look()]
+    monkeypatch.setattr(visualqc, "available", lambda s: True)
+    monkeypatch.setattr(gemini, "generate_json", lambda s, prompt, *a, **k: asked.append(k["images"]) or (answers.pop(0) if len(answers) > 1 else answers[0]))
+    fake_video["script"]["sequence"] = ["generative"]
+    pr = _create(client, seconds=4, prompt="An old man sits in a wooden boat")
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    out = client.get(f"/api/realvideo/productions/{pr['id']}").json()
+    a1, a2 = out["shots"][0]["attempts"]
+    assert a1["rejected_for"] == "visual" and a2["visual"]["status"] == "pass" and out["status"] == "cut_ready"
+    assert "Clearly visible: the man sits in the boat" in fake_video["calls"][1].prompt and len(asked[0]) == visualqc.FRAMES
+    # it never agrees: the tries are limited, then you decide
+    answers[:] = [_look([("wrong_action", "high")], ["x"])]
+    n = len(fake_video["calls"])
+    pr = _create(client, seconds=4, prompt="A woman raises a lantern")
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    shot = client.get(f"/api/realvideo/productions/{pr['id']}").json()["shots"][0]
+    assert shot["status"] == "needs_owner_review" and len(shot["attempts"]) == len(fake_video["calls"]) - n == pr["settings"].get("repair_attempts", 3)
+
+
+def test_visual_review_blocks_only_backed_faults(settings, tmp_path, monkeypatch):
+    from app.providers import ProviderError, gemini
+    from app.realvideo import visualqc
+
+    path = clip("generative", tmp_path / "v.mp4")
+    assert visualqc.review(settings, {"prompt": "x"}, path)["status"] == "unchecked"  # no vision model: never a pass
+    monkeypatch.setattr(visualqc, "available", lambda s: True)
+    for answer, status in ((_look([("impossible_physics", "high")]), "pass"),  # reported live for a correct rowing shot
+                           (_look([("wrong_action", "high")]), "pass"), (_look([("broken_body", "low")]), "pass"),
+                           (_look([("broken_body", "high")]), "fail")):
+        monkeypatch.setattr(gemini, "generate_json", lambda *a, _d=answer, **k: _d)
+        r = visualqc.review(settings, {"prompt": "x"}, path)
+        assert r["status"] == status and r["same_people"] == "not_asked"
+
+    def down(*a, **k):  # noqa: ANN002, ANN003
+        raise ProviderError("503")
+
+    monkeypatch.setattr(gemini, "generate_json", down)
+    assert visualqc.review(settings, {"prompt": "x"}, path)["status"] == "unchecked"
+
+
+def test_contradictions_are_found_in_the_plan(client):
+    from app.realvideo.director import contradictions
+
+    assert contradictions("A man sits in a boat at dawn") == []
+    assert contradictions("At midnight a man rows as the sunrise glows")[0].startswith("time: night and morning")
+    assert contradictions("A woman is standing and sitting", 1) and not contradictions("A woman stands, a boy sits", 2)
+    assert contradictions("x", 3)[0].startswith("people: 3")
+    pr = _create(client, prompt="Heavy rain falls from a cloudless blue sky over a village")
+    assert any("weather: rain and clear sky" in n for n in pr["notes"])

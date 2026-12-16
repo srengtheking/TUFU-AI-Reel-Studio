@@ -606,6 +606,8 @@ def continuity_plan(pr: dict, cast: dict[str, dict]) -> list[dict]:
         if la and lb and la != lb:
             out.append({"shot": b["id"], "kind": "lighting", "detail": f"lighting key {la} → {lb} inside one scene"})
     for sh in shots:
+        out += [{"shot": sh["id"], "kind": "contradiction", "detail": d + " (edit the shot before generating)"}
+                for d in director.contradictions(str(sh.get("prompt") or ""), len(sh.get("subjects") or []))]
         for s in sh.get("subjects") or []:
             ch = cast.get(s["character"].lower())
             if not ch:
@@ -672,7 +674,10 @@ def review(settings: Settings, pr: dict) -> dict:
     return {
         "objective": {"accepted": sum(s["status"] in production.DONE_SHOTS for s in shots), "failed": failed,
                       "continuity_plan": continuity_plan(pr, cast), "continuity_clips": continuity_clips(settings, pr)},
-        "not_assessed": ["acting quality, facial expressions and emotion (no local vision-language model; owner review)",
+        "visual": [{"shot": s["id"], "scene": s["scene"], "status": v["status"], "people": v.get("same_people", "not_asked"), "people_note": v.get("people_note", ""),
+                    "seen": v.get("seen", ""), "faults": v.get("faults", []), "model": v.get("model", ""), "note": v.get("note", "")}
+                   for s in shots if (v := ((s.get("accepted") or (s["attempts"][-1] if s["attempts"] else {})).get("visual")))],
+        "not_assessed": ["acting quality, facial expressions and emotion (owner review; the visual review only looks for clear faults)",
                          "dialogue/lip synchronisation (no lip-sync model)", "whether the camera direction was followed (prompt-only control)"],
     }
 

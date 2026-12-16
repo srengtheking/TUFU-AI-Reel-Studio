@@ -190,7 +190,7 @@ def from_ollama(
         f"visual_prompt is a short English description of the image to show. overlay_text is at most 6 words (optional). "
         f"Durations are seconds and should sum to about {seconds}. " + budget
     )
-    from .. import textlibrary
+    from .. import channels, textlibrary
     from ..assistant import common
 
     if lang == "km":
@@ -203,7 +203,7 @@ def from_ollama(
                    + common.untrusted("SOURCE", facts, 6000) + "\n")
     else:
         prompt += "State only facts you are sure of. Prefer a general true sentence to a doubtful number, date or name. "
-    prompt += textlibrary.examples(settings, lang, category)
+    prompt += channels.prompt(settings) + textlibrary.examples(settings, lang, category)
     system = "You are a concise short-form video scriptwriter. Reply with JSON only."
     constrained_note = ""
     if lang == "km" and settings.ollama_km_constrained and llm.order(settings)[0] == "ollama":

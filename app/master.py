@@ -507,7 +507,12 @@ def _room_today(settings: Settings, cfg: MasterConfig) -> int:
         sched = _generated_today(c, settings)
         mine = c.execute("SELECT COUNT(*) FROM agent_tasks WHERE kind='render' AND status IN ('done','waiting','running') AND started_at>=?",
                          (start,)).fetchone()[0]
-    return max(0, min(cfg.daily_target, limit - sched - mine))
+    from . import capacity
+
+    # one heavy job at a time: never plan more than fits before midnight, with a margin for other work
+    left = (start + 86400 - _local_now(settings).timestamp()) / 60
+    fits = int(left * 0.7 // max(0.5, capacity.reel(settings)["pc_minutes"]))
+    return max(0, min(cfg.daily_target, limit - sched - mine, fits))
 
 
 def _task_output(settings: Settings, run_id: str, key: str) -> dict:
@@ -752,7 +757,7 @@ def _review(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
 
 
 def _metadata(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
-    from . import topics
+    from . import channels, topics
     from .assistant import metadata
 
     it = _item(settings, t)
@@ -760,9 +765,12 @@ def _metadata(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict
     meta = topics.metadata(settings, it["topic"], it.get("script", ""), it["lang"], use_llm=cfg.use_llm)
     existing = metadata.load(settings, job["id"], "reel.mp4") or {}
     if not existing.get("title"):  # never overwrite text you edited on the Assistant page
-        metadata.save(settings, job["id"], "reel.mp4", {"title": meta["title"], "lang": it["lang"],
-                                                        "descriptions": {p: meta["description"] for p in ("youtube", "facebook", "tiktok")},
-                                                        "hashtags": meta["hashtags"], "ai_disclosure": True})
+        texts = {p: channels.post_text(settings, p, meta["description"], "")[0] for p in ("youtube", "facebook", "tiktok")}
+        tags = meta["hashtags"]
+        for p in it["platforms"]:
+            tags = channels.post_text(settings, p, "", tags)[1]
+        metadata.save(settings, job["id"], "reel.mp4", {"title": meta["title"], "lang": it["lang"], "descriptions": texts, "hashtags": tags,
+                                                        "ai_disclosure": True})
     decide(settings, "marketing", "metadata", f"Title for '{it['topic']}': {meta['title']} ({meta['source']})", meta, run_id=run["id"], item_id=it["id"])
     return meta
 

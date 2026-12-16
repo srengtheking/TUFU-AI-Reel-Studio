@@ -471,6 +471,15 @@ function Production({ id, onChange }) {
                     {a.qc?.outside_two_layers != null && ` (${Math.round(a.qc.outside_two_layers * 100)} %)`}
                     {a.subject?.checked &&
                       ` · ${a.subject.ok ? fill(t("rv_person_found"), { k: a.subject.with_person, n: a.subject.frames }) : t("rv_person_missing")}`}
+                    {a.visual && (
+                      <details className="small">
+                        <summary>{t(`vr_${a.visual.status}`)}{a.visual.same_people === "no" ? ` · ${t("vr_other_person")}` : ""}</summary>
+                        {a.visual.seen && <p>{t("vr_seen")}: {a.visual.seen}</p>}
+                        {a.visual.faults.map((f, k) => <p key={k}>{f.confidence === "high" ? "✗" : "?"} {f.what}</p>)}
+                        {a.visual.people_note && <p>{a.visual.people_note}</p>}
+                        <p className="muted">{a.visual.model ? t("vr_note") : a.visual.note}</p>
+                      </details>
+                    )}
                     {a.asset_id && (
                       <>
                         {" "}

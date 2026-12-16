@@ -94,5 +94,12 @@
   "rv_subjects": "Subject of each shot (optional)",
   "rv_subjects_hint": "Write what each shot shows. Use the main text above for the place, light and mood. An empty shot shows the main text.",
   "rv_subject_ph": "White birds fly low over the water",
-  "rv_subjects_one": "Make the length longer than one shot to give each shot its own subject."
+  "rv_subjects_one": "Make the length longer than one shot to give each shot its own subject.",
+  "vr_title": "Picture check",
+  "vr_pass": "picture: no clear fault",
+  "vr_fail": "picture: does not match",
+  "vr_unchecked": "picture: not checked",
+  "vr_seen": "What is visible",
+  "vr_other_person": "the person looks different from an earlier shot",
+  "vr_note": "An AI model looked at a few frames. It can be wrong, so watch the shot."
 }

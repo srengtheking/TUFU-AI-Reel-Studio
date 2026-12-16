@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import time
 from dataclasses import replace
 from typing import Any
@@ -22,12 +23,14 @@ import httpx
 from ..config import Settings
 from . import ProviderError
 
+log = logging.getLogger(__name__)
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_MODEL = "gemini-3.8-flash"
 # Asked in this order when the chosen model is slow, overloaded, over its limit or gone (free tier). Measured 2026-12-16: the larger models
 # often gave no answer within 120 s; the small ones took 2 to 7 s, but each had short periods of "high demand", so one backup is not enough.
-BACKUP_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
-JUDGE_MODEL = "gemini-3.1-flash-lite"
+# 3.1 comes first because it wrote clearly better Khmer than 3.5 (docs/KHMER_QUALITY.md).
+BACKUP_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
+JUDGE_MODEL = "gemini-3.5-flash-lite"
 PATIENCE_S = 60  # longest wait for a model while another one can still be asked
 SLOW_S = 600  # after such a failure the backup answers first for this long
 _slow: dict[str, float] = {}  # model -> time of its last failure
@@ -168,7 +171,8 @@ def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "
     if settings.text_judge:  # a model is a poor judge of its own mistakes
         models.sort(key=lambda m: m != JUDGE_MODEL)
     models.sort(key=lambda m: m in _slow and time.monotonic() - _slow[m] < SLOW_S)  # stable: failed ones last
-    errors = []
+    errors: list[str] = []
+    garbled: dict | None = None
     if all(m in _slow and time.monotonic() - _slow[m] < 60 for m in models):  # a long translation must not wait for each line
         raise ProviderError("Gemini did not answer a moment ago (timeout or limit). Try again in a minute.")
     for n, m in enumerate(models, 1):
@@ -176,10 +180,20 @@ def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "
             s = replace(settings, gemini_timeout=min(settings.gemini_timeout, PATIENCE_S)) if n < len(models) else settings
             d = _ask(s, key, m, prompt, schema, system, temperature, images or [])
             _slow.pop(m, None)
+            if settings.text_khmer and not settings.text_judge:
+                from .. import khmer_quality
+
+                if why := khmer_quality.garbled(d):
+                    log.warning("%s wrote broken Khmer (%s); asking another model", m, why)
+                    garbled = garbled or d | {"_model": m}
+                    errors.append(f"{m}: broken Khmer ({why})")
+                    continue
             return d | {"_model": m}
         except Unavailable as e:
             _slow[m] = time.monotonic()
             errors.append(f"{m}: {e}")
+    if garbled:
+        return garbled  # no model did better: the quality director reports it and the owner decides
     raise ProviderError("; ".join(errors))
 
 

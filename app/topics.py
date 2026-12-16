@@ -141,6 +141,7 @@ def khmer_topic_ok(text: str) -> bool:
 def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str]) -> tuple[list[str], str]:
     """English topics from the AI; for Khmer they are translated line by line and checked (the 3B local model writes
     garbled Khmer when asked to write it directly)."""
+    from . import channels
     from .providers import llm, ollama, script
 
     cat = CATEGORIES.get(category, (category, category))[0]
@@ -150,6 +151,7 @@ def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str])
     if category == "original_story":
         prompt = (f"Invent {n} different ideas for original fictional short stories that can be told in 30-60 seconds, set in everyday Cambodian life. "
                   f"No real people, brands or existing stories. Write each idea in English, at most 12 words. Avoid: {'; '.join(avoid)}")
+    prompt += channels.prompt(settings)
     schema = {"type": "object", "properties": {"topics": {"type": "array", "items": {"type": "string"}}}, "required": ["topics"]}
     d = ollama.generate_json(settings, prompt, schema, temperature=0.8)
     topics = [str(t).strip()[:200] for t in d.get("topics", []) if str(t).strip()]
@@ -178,6 +180,7 @@ def metadata(settings: Settings, topic: str, script: str, lang: str = "en", use_
     """Title, description and hashtags for a post. Uses the text AI (Gemini / Ollama) when available, else a template."""
     if use_llm:
         try:
+            from . import channels
             from .providers import llm, ollama
 
             language = "Khmer (Khmer script)" if lang == "km" else "English"
@@ -187,7 +190,7 @@ def metadata(settings: Settings, topic: str, script: str, lang: str = "en", use_
             d = ollama.generate_json(ollama.km_settings(settings) if lang == "km" else settings, (
                 f"Write social media post metadata in {language} for a short vertical video. Topic: {topic}\nScript: {script[:1500]}\n"
                 "title: at most 90 characters, no clickbait, no false claims. description: 1-3 sentences summarising only what "
-                "the script says. hashtags: 3-6 relevant hashtags."), schema, temperature=0.5)
+                "the script says. hashtags: 3-6 relevant hashtags." + channels.prompt(settings)), schema, temperature=0.5)
             tags = " ".join("#" + re.sub(r"[^\wក-៿]", "", str(h).lstrip("#")) for h in d.get("hashtags", [])[:8]
                             if str(h).strip("# "))
             return {"title": str(d.get("title", topic))[:100], "description": str(d.get("description", ""))[:2000],

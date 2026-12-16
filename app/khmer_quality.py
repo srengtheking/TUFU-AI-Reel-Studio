@@ -51,6 +51,23 @@ def rules(text: str, names: tuple[str, ...] = ()) -> dict:
     return {"issues": issues, "unknown_share": share, "unknown_words": words}
 
 
+def garbled(data: object) -> str:
+    """A quick look at a fresh answer of the text AI: what is certainly wrong with its Khmer ("" = nothing certain). Live finding (2026-12-16):
+    a small cloud model answered in Thai, mixed Thai letters into Khmer words and once wrote a paragraph of syllables without sense."""
+    def texts(x: object) -> list[str]:
+        if isinstance(x, str):
+            return [x] if textcheck.is_khmer(x) or re.search(r"[\u0E00-\u0EFF]", x) else []
+        return [t for v in (x.values() if isinstance(x, dict) else x if isinstance(x, list) else ()) for t in texts(v)]
+
+    found = texts(data)
+    for t in found:
+        bad = [i["text"] for i in textcheck.proofread(t, "km")["issues"] if i["kind"] == "script" and i["severity"] == "error"]
+        if bad or not textcheck.is_khmer(t):
+            return f"letters of another language ({', '.join(bad[:3]) or t[:20]})"
+    share, words = khmer_dict.unknown(" ".join(found)) if found else (0.0, [])
+    return f"{share:.0%} unknown words ({', '.join(words[:3])})" if share > 0.15 else ""
+
+
 def can_judge(settings: Settings) -> bool:
     """Only the cloud model may judge; the local one does not know good Khmer from bad."""
     from .providers import llm, ollama

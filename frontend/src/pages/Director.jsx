@@ -411,6 +411,20 @@ function Review({ review, pipeline }) {
           </ul>
         </>
       )}
+      {review.visual?.length > 0 && (
+        <>
+          <h3>{t("vr_title")}</h3>
+          <p className="muted small">{t("vr_note")}</p>
+          <ul className="small">
+            {review.visual.map((v) => (
+              <li key={v.shot}>
+                {v.shot}: {t(`vr_${v.status}`)}{v.people === "no" ? ` · ${t("vr_other_person")}: ${v.people_note}` : ""}
+                {v.faults.map((f) => ` · ${f.what}`).join("")} {!v.model && <span className="muted">{v.note}</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <p className="muted small">
         {t("dr_not_assessed")}: {review.not_assessed.join("; ")}
       </p>

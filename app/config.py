@@ -183,6 +183,7 @@ class Settings:
     gemini_model: str = ""  # empty = providers/gemini.py DEFAULT_MODEL
     gemini_timeout: int = 120
     khmer_local_fallback: bool = False  # true: Ollama may write Khmer when Gemini fails (its Khmer is poor)
+    visual_review: str = "auto"  # auto: a vision model (Gemini) looks at frames of generated shots | off
     text_judge: bool = False  # set for one request that checks a text: another Gemini model than the usual writer answers first
     text_khmer: bool = False  # set by providers/ollama.km_settings for one request, never from the environment
     comfyui_video_workflow: str = ""  # API-format ComfyUI video workflow JSON (external server)
@@ -406,6 +407,7 @@ def get_settings() -> Settings:
         daily_ai_budget_usd=_float("DAILY_AI_BUDGET_USD", 0.0),
         video_daily_limit=max(0, _int("VIDEO_DAILY_LIMIT", 20)),
         text_provider=os.getenv("TEXT_PROVIDER", "").strip().lower(),
+        visual_review=os.getenv("VISUAL_REVIEW", "auto").strip().lower() or "auto",
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "").strip(),
         gemini_timeout=_int("GEMINI_TIMEOUT", 120),

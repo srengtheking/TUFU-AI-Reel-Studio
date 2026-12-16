@@ -30,7 +30,7 @@ from pathlib import Path
 from ..config import Settings
 from ..db import session
 from ..providers import ProviderError
-from . import director, motionqc, subjectqc
+from . import director, motionqc, subjectqc, visualqc
 
 MODES = ("REALISTIC_VIDEO", "ANIMATED_VIDEO", "HYBRID_VIDEO", "IMAGE_MOTION")
 GENERATIVE = ("REALISTIC_VIDEO", "ANIMATED_VIDEO")
@@ -191,6 +191,7 @@ def create(settings: Settings, *, source: str, mode: str = "", title: str = "", 
     if mode == "ANIMATED_VIDEO":
         for s in shots:
             s["prompt"] = s["prompt"].replace(director.STYLE_WORDS.get("realistic", "@@"), "animated film")
+    warn = [f"{s['id']}: check the plan before generating: {c}" for s in shots for c in director.contradictions(s["prompt"], len(s["subjects"]))]
     now = time.time()
     pid = uuid.uuid4().hex
     st = {"aspect": aspect, "clip_seconds": clip_seconds, "provider": provider, "style": style, "seconds": seconds,
@@ -198,9 +199,9 @@ def create(settings: Settings, *, source: str, mode: str = "", title: str = "", 
           "repair_attempts": settings.video_repair_attempts, "gen_quality": gen_quality}
     with session(settings) as c:
         c.execute("INSERT INTO real_productions (id, title, source, project_id, storyboard_version, mode, status, settings, shots, "
-                  "notes, created_at, updated_at) VALUES (?,?,?,?,?,?, 'planned', ?, ?, '[]', ?, ?)",
+                  "notes, created_at, updated_at) VALUES (?,?,?,?,?,?, 'planned', ?, ?, ?, ?, ?)",
                   (pid, title[:200], source, project_id, version, mode, json.dumps(st, ensure_ascii=False),
-                   json.dumps([_shot_state(s) for s in shots], ensure_ascii=False), now, now))
+                   json.dumps([_shot_state(s) for s in shots], ensure_ascii=False), json.dumps(warn[:20], ensure_ascii=False), now, now))
     return get(settings, pid)  # type: ignore[return-value]
 
 
@@ -280,12 +281,22 @@ def _seed(prod_id: str, shot: dict, attempt: int) -> int:
     return int(hashlib.sha256(raw.encode()).hexdigest()[:8], 16) % (2**31 - 1)
 
 
+def _earlier(ctx, shots: list[dict], i: int) -> Path | None:  # type: ignore[no-untyped-def]
+    """The first accepted shot before this one that shows one of the same people (the same wording in a one-prompt production)."""
+    who = {s.get("character") for s in shots[i].get("subjects") or []} - {None, ""}
+    for prev in shots[:i]:
+        same = who & {s.get("character") for s in prev.get("subjects") or []} if who else prev.get("key") == shots[i].get("key")
+        if same and prev.get("accepted"):
+            return ctx.asset_path(prev["accepted"]["asset_id"], expect="video")[1]
+    return None
+
+
 def _request(shot: dict, attempt: int, seed: int, aspect: str, image: Path | None,  # type: ignore[no-untyped-def]
-             need_subject: bool = False, quality: str = ""):
+             need_subject: bool = False, quality: str = "", more: str = ""):
     from ..videogen.base import VideoRequest
 
     words = REPAIR_WORDS[min(attempt - 1, len(REPAIR_WORDS) - 1)]
-    prompt = shot["prompt"] + (f". {SUBJECT_WORDS}" if need_subject else "") + (f". {words}" if words else "")
+    prompt = shot["prompt"] + (f". {SUBJECT_WORDS}" if need_subject else "") + (f". {words}" if words else "") + (f". {more}" if more else "")
     sha = hashlib.sha256(image.read_bytes()).hexdigest() if image else ""
     return VideoRequest(mode="image" if image else "text", prompt=prompt[:1800], duration=int(min(5, max(2, round(shot["seconds"])))),
                         aspect=aspect, style="custom", motion="high" if attempt > 1 else "medium", seed=seed,
@@ -388,11 +399,12 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
     rnd = int(shot.get("retry_round") or 0)
     tried = [a for a in shot["attempts"] if int(a.get("round", 0)) == rnd]
     need_subject = any(a.get("rejected_for") == "subject_missing" for a in tried)
+    more = next((visualqc.repair_words(a["visual"]) for a in reversed(tried) if a.get("rejected_for") == "visual"), "")
     for n in range(len(tried) + 1, budget + 1):
         ctx.check()
         ctx.restart_deadline()
         seed = _seed(pr["id"], shot, n)
-        req = _request(shot, n, seed, st["aspect"], image, need_subject, st.get("gen_quality") or "")
+        req = _request(shot, n, seed, st["aspect"], image, need_subject, st.get("gen_quality") or "", more)
         att: dict = {"n": len(shot["attempts"]) + 1, "round": rnd, "try": n, "seed": seed, "mode": req.mode, "at": time.time(),
                      "repair": REPAIR_WORDS[min(n - 1, len(REPAIR_WORDS) - 1)]}
         t0 = time.time()
@@ -409,7 +421,7 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
                 if req.mode == "image":  # e.g. only the local text-to-video model is installed: try text before holding
                     notes.append(f"{shot['id']}: image-to-video cannot run now ({str(e)[:160]}); generated from text instead")
                     image = None
-                    req = _request(shot, n, seed, st["aspect"], None, need_subject, st.get("gen_quality") or "")
+                    req = _request(shot, n, seed, st["aspect"], None, need_subject, st.get("gen_quality") or "", more)
                     att["mode"] = req.mode
                     continue
                 raise NeedsOwner(f"Shot {shot['id']}: no AI video provider may take it now ({e}). Hardware: {_hardware_line(s)}") from e
@@ -434,11 +446,20 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
             if not sub["ok"]:
                 att["rejected_for"] = "subject_missing"
                 need_subject = True
+        if qc["verdict"] in motionqc.ACCEPTED and not att.get("rejected_for"):
+            ctx.progress(pct, f"{shot['id']} try {n}: looking at the picture")
+            vis = att["visual"] = visualqc.review(s, shot, clip, _earlier(ctx, shots, i))
+            if vis["status"] == "fail":
+                att["rejected_for"] = "visual"
+                more = visualqc.repair_words(vis)
+            elif vis.get("same_people") == "no":
+                notes.append(f"{shot['id']}: the person looks different from the earlier shot ({vis['people_note'][:140]})")
         shot["attempts"].append(att)
         if qc["verdict"] in motionqc.ACCEPTED and not att.get("rejected_for"):
             shot |= {"status": "accepted", "accepted": att}
             return shot
-        why = "no person found (subject check)" if att.get("rejected_for") else f"motion check '{qc['verdict']}'"
+        why = "no person found (subject check)" if att.get("rejected_for") == "subject_missing" else "visual review: " + "; ".join(
+            f["what"] for f in att["visual"]["blocking"])[:200] if att.get("rejected_for") else f"motion check '{qc['verdict']}'"
         notes.append(f"{shot['id']} try {n}: {why} — trying again" if n < budget else f"{shot['id']} try {n}: {why}")
     shot["status"] = "needs_owner_review"
     return shot
