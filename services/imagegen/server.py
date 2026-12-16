@@ -27,29 +27,54 @@ from pydantic import BaseModel, Field
 
 HF_ID = os.getenv("IMAGEGEN_HF_ID", "SimianLuo/LCM_Dreamshaper_v7")
 MODEL_DIR = Path(os.getenv("IMAGEGEN_MODEL_DIR", "/data/models/LCM_Dreamshaper_v7"))
-ALLOW_DOWNLOAD = os.getenv("IMAGEGEN_ALLOW_DOWNLOAD", "false").lower() in ("1", "true", "yes")
+ALLOW_DOWNLOAD = os.getenv("IMAGEGEN_ALLOW_DOWNLOAD", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 IDLE_UNLOAD = float(os.getenv("IMAGEGEN_IDLE_UNLOAD", "300"))
 QUEUE_WAIT = float(os.getenv("IMAGEGEN_QUEUE_WAIT", "900"))
-SLICING = os.getenv("IMAGEGEN_ATTENTION_SLICING", "false").lower() in ("1", "true", "yes")
+SLICING = os.getenv("IMAGEGEN_ATTENTION_SLICING", "false").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 THREADS = int(os.getenv("IMAGEGEN_THREADS", "0") or 0) or (os.cpu_count() or 2)
 # GPU (optional, compose.gpu.yaml): IMAGEGEN_DEVICE=auto|cpu|cuda. On CUDA the pipeline runs in fp16 with VAE
 # slicing/tiling and IMAGEGEN_OFFLOAD (model = CPU offload per sub-model, sequential = lowest VRAM, none). An
 # out-of-memory error falls back to the CPU for that image (IMAGEGEN_CPU_FALLBACK=true).
 DEVICE = os.getenv("IMAGEGEN_DEVICE", "cpu").strip().lower()
 OFFLOAD = os.getenv("IMAGEGEN_OFFLOAD", "model").strip().lower()
-CPU_FALLBACK = os.getenv("IMAGEGEN_CPU_FALLBACK", "true").lower() in ("1", "true", "yes")
+CPU_FALLBACK = os.getenv("IMAGEGEN_CPU_FALLBACK", "true").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 # Only the files the diffusers pipeline needs (skips the ONNX copies, safety checker and the 3.4 GB single-file
 # checkpoint): ~4.3 GB for LCM_Dreamshaper_v7.
 DOWNLOAD_PATTERNS = [
-    "model_index.json", "scheduler/*", "tokenizer/*", "feature_extractor/*",
-    "text_encoder/config.json", "text_encoder/model.safetensors",
-    "unet/config.json", "unet/diffusion_pytorch_model.safetensors",
-    "vae/config.json", "vae/diffusion_pytorch_model.safetensors",
+    "model_index.json",
+    "scheduler/*",
+    "tokenizer/*",
+    "feature_extractor/*",
+    "text_encoder/config.json",
+    "text_encoder/model.safetensors",
+    "unet/config.json",
+    "unet/diffusion_pytorch_model.safetensors",
+    "vae/config.json",
+    "vae/diffusion_pytorch_model.safetensors",
 ]
 
 app = FastAPI(title="TUFU image service")
 _lock = threading.Lock()
-_state: dict = {"pipe": None, "kind": None, "loaded_at": None, "last_used": 0.0, "load_s": None, "error": None}
+_state: dict = {
+    "pipe": None,
+    "kind": None,
+    "loaded_at": None,
+    "last_used": 0.0,
+    "load_s": None,
+    "error": None,
+}
 
 
 def _rss_mb() -> float:
@@ -91,11 +116,16 @@ def _load() -> None:
     t = time.time()
     cuda = _want_cuda(torch)
     pipe = DiffusionPipeline.from_pretrained(
-        str(MODEL_DIR), torch_dtype=torch.float16 if cuda else torch.float32, safety_checker=None, requires_safety_checker=False
+        str(MODEL_DIR),
+        torch_dtype=torch.float16 if cuda else torch.float32,
+        safety_checker=None,
+        requires_safety_checker=False,
     )
     kind = "sd"
     sched = getattr(pipe, "scheduler", None)
-    if sched is not None and ("LCM" in type(sched).__name__ or "lcm" in str(MODEL_DIR).lower()):
+    if sched is not None and (
+        "LCM" in type(sched).__name__ or "lcm" in str(MODEL_DIR).lower()
+    ):
         pipe.scheduler = LCMScheduler.from_config(pipe.scheduler.config)
         kind = "lcm"
     pipe.set_progress_bar_config(disable=True)
@@ -109,9 +139,18 @@ def _load() -> None:
             pipe.enable_model_cpu_offload()
         else:
             pipe.to("cuda")
-    elif SLICING:  # lower peak RAM, but measured 3x slower on CPU (20.4 s vs 6.5 s), so off by default
+    elif (
+        SLICING
+    ):  # lower peak RAM, but measured 3x slower on CPU (20.4 s vs 6.5 s), so off by default
         pipe.enable_attention_slicing()
-    _state.update(pipe=pipe, kind=kind, loaded_at=time.time(), load_s=round(time.time() - t, 1), error=None, device="cuda" if cuda else "cpu")
+    _state.update(
+        pipe=pipe,
+        kind=kind,
+        loaded_at=time.time(),
+        load_s=round(time.time() - t, 1),
+        error=None,
+        device="cuda" if cuda else "cpu",
+    )
 
 
 def _want_cuda(torch) -> bool:  # type: ignore[no-untyped-def]
@@ -119,7 +158,9 @@ def _want_cuda(torch) -> bool:  # type: ignore[no-untyped-def]
         return False
     ok = bool(torch.cuda.is_available())
     if DEVICE == "cuda" and not ok:
-        _state["error"] = "IMAGEGEN_DEVICE=cuda but PyTorch sees no CUDA GPU; using the CPU"
+        _state["error"] = (
+            "IMAGEGEN_DEVICE=cuda but PyTorch sees no CUDA GPU; using the CPU"
+        )
     return ok
 
 
@@ -144,7 +185,11 @@ def _unload() -> None:
 def _idle_reaper() -> None:
     while True:
         time.sleep(15)
-        if IDLE_UNLOAD > 0 and _state["pipe"] is not None and time.time() - _state["last_used"] > IDLE_UNLOAD:
+        if (
+            IDLE_UNLOAD > 0
+            and _state["pipe"] is not None
+            and time.time() - _state["last_used"] > IDLE_UNLOAD
+        ):
             if _lock.acquire(timeout=1):
                 try:
                     if time.time() - _state["last_used"] > IDLE_UNLOAD:
@@ -161,28 +206,50 @@ class GenerateRequest(BaseModel):
     negative: str = Field(default="", max_length=1000)
     width: int = Field(default=512, ge=256, le=1024)
     height: int = Field(default=896, ge=256, le=1024)
-    steps: int = Field(default=0, ge=0, le=60)  # 0 = model default (4 for LCM, 25 otherwise)
-    guidance: float = Field(default=-1.0, le=15.0)  # <0 = model default (8 for LCM, 7 otherwise)
+    steps: int = Field(
+        default=0, ge=0, le=60
+    )  # 0 = model default (4 for LCM, 25 otherwise)
+    guidance: float = Field(
+        default=-1.0, le=15.0
+    )  # <0 = model default (8 for LCM, 7 otherwise)
     seed: int = Field(default=0, ge=0)
 
 
 @app.get("/health")
 def health() -> dict:
     out = {
-        "ok": True, "model": HF_ID, "model_dir": str(MODEL_DIR), "model_present": _model_present(),
-        "loaded": _state["pipe"] is not None, "kind": _state["kind"], "load_s": _state["load_s"],
-        "busy": _lock.locked(), "rss_mb": _rss_mb(), "threads": THREADS, "error": _state["error"],
-        "device_setting": DEVICE, "device": _state.get("device"), "offload": OFFLOAD,
+        "ok": True,
+        "model": HF_ID,
+        "model_dir": str(MODEL_DIR),
+        "model_present": _model_present(),
+        "loaded": _state["pipe"] is not None,
+        "kind": _state["kind"],
+        "load_s": _state["load_s"],
+        "busy": _lock.locked(),
+        "rss_mb": _rss_mb(),
+        "threads": THREADS,
+        "error": _state["error"],
+        "device_setting": DEVICE,
+        "device": _state.get("device"),
+        "offload": OFFLOAD,
     }
     try:
         from importlib.metadata import version
 
         import torch
 
-        out.update(torch=torch.__version__, diffusers=version("diffusers"), cuda_available=bool(torch.cuda.is_available()))
+        out.update(
+            torch=torch.__version__,
+            diffusers=version("diffusers"),
+            cuda_available=bool(torch.cuda.is_available()),
+        )
         if torch.cuda.is_available():
             free, total = torch.cuda.mem_get_info()
-            out.update(gpu=torch.cuda.get_device_name(0), vram_free_mb=free // 2**20, vram_total_mb=total // 2**20)
+            out.update(
+                gpu=torch.cuda.get_device_name(0),
+                vram_free_mb=free // 2**20,
+                vram_total_mb=total // 2**20,
+            )
     except Exception as e:  # noqa: BLE001
         out["import_error"] = str(e)[:160]
     out["ready"] = out["model_present"] or ALLOW_DOWNLOAD
@@ -226,9 +293,18 @@ def generate(req: GenerateRequest) -> Response:
         steps = req.steps or (4 if lcm else 25)
         guidance = req.guidance if req.guidance >= 0 else (8.0 if lcm else 7.0)
         w, h = req.width // 8 * 8, req.height // 8 * 8
-        kwargs = dict(prompt=req.prompt, width=w, height=h, num_inference_steps=steps, guidance_scale=guidance,
-                      generator=torch.Generator("cpu").manual_seed(req.seed), output_type="pil")
-        if req.negative and not lcm:  # LCM ignores negative prompts (guidance is embedded)
+        kwargs = dict(
+            prompt=req.prompt,
+            width=w,
+            height=h,
+            num_inference_steps=steps,
+            guidance_scale=guidance,
+            generator=torch.Generator("cpu").manual_seed(req.seed),
+            output_type="pil",
+        )
+        if (
+            req.negative and not lcm
+        ):  # LCM ignores negative prompts (guidance is embedded)
             kwargs["negative_prompt"] = req.negative
         t = time.time()
         try:
@@ -240,13 +316,17 @@ def generate(req: GenerateRequest) -> Response:
                     raise
                 _unload()  # out of VRAM: reload on the CPU once (bounded: force_cpu stays until restart)
                 _state["force_cpu"] = True
-                _state["error"] = "CUDA out of memory; this service now uses the CPU until it is restarted"
+                _state["error"] = (
+                    "CUDA out of memory; this service now uses the CPU until it is restarted"
+                )
                 _load()
                 with torch.inference_mode():
                     img = _state["pipe"](**kwargs).images[0]
         except Exception as e:  # noqa: BLE001
             _state["error"] = f"{type(e).__name__}: {str(e)[:200]}"
-            raise HTTPException(500, f"Image generation failed: {_state['error']}") from e
+            raise HTTPException(
+                500, f"Image generation failed: {_state['error']}"
+            ) from e
         gen_s = time.time() - t
         _state["last_used"] = time.time()
         buf = io.BytesIO()
@@ -254,9 +334,15 @@ def generate(req: GenerateRequest) -> Response:
         return Response(
             buf.getvalue(),
             media_type="image/png",
-            headers={"X-Gen-Seconds": f"{gen_s:.2f}", "X-Steps": str(steps), "X-RSS-MB": str(_rss_mb()),
-                     "X-Load-Seconds": str(_state["load_s"] or 0), "X-Model": HF_ID, "X-Kind": _state["kind"] or "",
-                     "X-Device": _state.get("device") or "cpu"},
+            headers={
+                "X-Gen-Seconds": f"{gen_s:.2f}",
+                "X-Steps": str(steps),
+                "X-RSS-MB": str(_rss_mb()),
+                "X-Load-Seconds": str(_state["load_s"] or 0),
+                "X-Model": HF_ID,
+                "X-Kind": _state["kind"] or "",
+                "X-Device": _state.get("device") or "cpu",
+            },
         )
     finally:
         _lock.release()
