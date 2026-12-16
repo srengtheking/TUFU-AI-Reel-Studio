@@ -1599,7 +1599,7 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
 - Whisper base/small, Demucs, emotion and speaker models had lost their links in the migration; repaired with `scripts/repair_model_links.py`, nothing downloaded.
 - Speaker similarity failed on Docker VMM (no symlinks in Windows folders): files are copied now (`services/voiceclean`).
 - Evidence: baseline pytest 640 passed; afterwards 648 passed and 1 failed: the test expected exactly one unload request before VoxCPM2, now there are two (harmless);
-  test corrected and the voice and hardware tests run again, 47 passed; ruff clean; 23 interface unit tests; 22 browser tests against an isolated Docker
+  test corrected and the voice and hardware tests run again, 47 passed; full suite repeated on the committed code (23a4289): 649 passed in 19:04; ruff clean; 23 interface unit tests; 22 browser tests against an isolated Docker
   container; measurements in HARDWARE_BENCHMARK_REPORT.md.
 - Not done: start of the real studio (its data, Telegram and Master Agent), Docker GPU (not possible with this engine).
 - Next action: NEXT_TASK.md, first entry.
