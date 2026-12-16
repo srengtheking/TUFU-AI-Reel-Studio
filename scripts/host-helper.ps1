@@ -2,7 +2,7 @@
 # Windows programs, so this small loop does both through files in data\host (no network port is opened):
 #   status.json   written every 3 s: live GPU load and memory, which local AI services run, the last start/stop
 #   request.json  written by the studio: {"id", "action": "start"|"stop", "services": ["comfyui","imagegen","voxcpm"], "at"}
-# Only these two actions and these two service names are accepted; nothing from the file is ever run as a command.
+# Only these two actions and these service names are accepted; nothing from the file is ever run as a command.
 # After Windows slept it also renews the CPU limits of the studio's own containers, which can otherwise stay frozen.
 # start-studio.ps1 starts it hidden. By hand:
 #   powershell -ExecutionPolicy Bypass -File scripts\host-helper.ps1         (-Stop ends the running helper)

@@ -12,6 +12,7 @@ listen on `127.0.0.1` only.
 |---|---|---|---|
 | ComfyUI (portable, NVIDIA build) | local AI video: Wan 2.1 T2V 1.3B template | `..\tufu-local-ai\ComfyUI_windows_portable` | 127.0.0.1:8188 |
 | Image service (`services\imagegen`) | AI pictures: posters, character sheets, storyboard frames (LCM Dreamshaper v7) | `..\tufu-local-ai\imagegen-venv` | 127.0.0.1:8110 |
+| Voice service (`services\voxcpm`) | VoxCPM2 speech and authorised cloning, int8 language model for 4 GB cards | `..\tufu-local-ai\voxcpm-venv` | 127.0.0.1:8100 |
 | Ollama for Windows | story/screenplay writing (gemma3:4b, Khmer + English) | per-user install, tray app | 127.0.0.1:11434 |
 
 ## One-time setup (owner-approved downloads, 2026-12-11)
@@ -32,11 +33,16 @@ listen on `127.0.0.1` only.
    `https://download.pytorch.org/whl/cu128` and `diffusers==0.43.* transformers==5.26.* accelerate==1.16.* fastapi uvicorn psutil pillow`.
    The model itself was migrated with the data (`data\models\LCM_Dreamshaper_v7`).
 6. **Ollama**: `winget install --id Ollama.Ollama --scope user`, then `ollama pull gemma3:4b` (3.3 GB, Gemma terms).
+7. **Voice service venv** (2026-12-16). It shares PyTorch (2.9.1, CUDA 12.8) with the image service, so nothing large is installed twice:
+   `uv venv ..\tufu-local-ai\voxcpm-venv --python 3.12`, then a file `Lib\site-packages\tufu-shared.pth` in it with one line, the full path of
+   `imagegen-venv\Lib\site-packages`. Install `voxcpm==2.0.3` without its dependencies (`uv pip install --no-deps`) and then the packages it
+   reports as missing, among them `librosa==1.0.1`, `soundfile==0.14.0` and `cloudpickle==3.1.3`. Without `cloudpickle` normal speech works but cloning fails.
+   The model is the one the container uses (`data\models\VoxCPM2`).
 
 ## Daily use
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1          # ComfyUI + image service
+powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1          # ComfyUI, image service and voice service
 powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1 -Stop
 ```
 

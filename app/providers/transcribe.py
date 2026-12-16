@@ -212,7 +212,7 @@ def _transcribe(
     if used_model and used_model == settings.whisper_model_km:
         notes.append(
             f"Khmer transcript from '{used_model}'. In our tests about 1 in 5 characters was wrong on clean synthetic "
-            "speech and about half on real read speech (similar-sounding spellings, names, numbers): review it in "
+            "speech and about 1 in 3 on real read speech (similar-sounding spellings, names, numbers): review it in "
             "Language check, add recurring names to your dictionary, or paste the correct script to keep the timing."
         )
     if detected == "km" and out and khmer_ratio(" ".join(x["text"] for x in out)) < 0.5:
@@ -258,7 +258,7 @@ def khmer_windows(samples, spans: list[tuple[float, float]], longest: float, sho
 
 def _khmer_segments(model, samples, longest: int):  # type: ignore[no-untyped-def]
     """Decode Khmer window by window, each on its own: text carried over from the window before spreads its mistakes. A window that
-    still loops is decoded again in smaller pieces. Measured on real speech: see docs/KHMER_ACCEPTANCE.md."""
+    still loops is decoded again in smaller pieces. Measured on real speech: see docs/PRODUCTION_ACCEPTANCE.md."""
     from types import SimpleNamespace
 
     from ..textcheck import loops
