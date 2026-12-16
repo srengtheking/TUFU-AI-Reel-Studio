@@ -103,7 +103,8 @@ def plan(settings: Settings, title: str, scenes: list[dict]) -> dict:
             "subject = 2 to 4 English words naming the main real thing or place of the video, good as a photo search (example: Angkor Wat temple). "
             f"scenes = exactly {len(scenes)} entries in order. queries = 2 English photo searches of 2 to 4 words for that sentence, concrete things a camera can "
             "see; name the real place, person or object whenever the sentence is about it, never abstract words (no 'significance', 'unity', 'energy'). For a greeting or "
-            "'follow me' use the subject again. picture = one English sentence that describes a fitting photograph: who or what, the action, the place. "
+            "'follow me' use the subject again. picture = one English sentence of at most 25 words that describes a simple, ordinary photograph with one main thing: who or what, the action, the "
+            "place and country (a Khmer story happens in Cambodia). No text, letters or numbers in the picture. "
             "If the story has a person, describe that person with the same words every time."), schema, temperature=0.2)
     except ProviderError:
         return {}

@@ -1,6 +1,6 @@
 # AI production: acceptance tests
 
-Measured on 2026-12-16 on this computer (i5-12450H, 15.7 GB, RTX 2050 4 GB, Docker VMM, hybrid mode). Everything below is real
+Measured on 2026-12-16 (second round: 2026-12-17, marked below) on this computer (i5-12450H, 15.7 GB, RTX 2050 4 GB, Docker VMM, hybrid mode). Everything below is real
 inference in an isolated studio (own data folder, port 8098, publishing and Telegram off), unless a line says otherwise.
 Voices are computer-designed; no real person was cloned.
 
@@ -110,7 +110,57 @@ One real run in the isolated studio (one Khmer reel, no accounts, approval requi
 - Added because of this: the agent checks its Khmer script for impossible spelling, writes it once more, then waits for your correction. This finds
   broken spelling, not wrong meaning (it caught one of the six). Khmer from the local model, and videos whose fact check could not run, are never
   approved automatically.
-- Fact checks need `WIKIMEDIA_CONTACT` in `.env`; Wikipedia refused the studio without it.
+- Wikipedia refused the studio without `WIKIMEDIA_CONTACT` on that day. On 2026-12-17 it answered without it, with a limit on how often (docs/KHMER_QUALITY.md).
+
+## Second round, 2026-12-17: film "The flute maker" (អ្នកផលិតខ្លុយ)
+
+Branch `feat/ai-intelligence-production-quality`, isolated studio on port 8196. An old flute maker and the young woman who carries his music on.
+Story, characters and voices are invented. Files: `data/acceptance/2026-12-17/film/`. Nothing was published.
+
+| | Result |
+|---|---|
+| Shots | 4 of 4 accepted at the first try, 5 s each, all generated motion (7, 25, 29 and 44 % of the points move on their own) |
+| Time per shot | 27 to 30 min with other work on the PC (15 to 17 min when it is idle) |
+| Whole video job | 113 min, then about 1 min for assembly, check, trailer, posters and reels |
+| Film | 26.9 s: 20 s of scenes, 2.5 s title, 4 s credits; 1080×1920 H.264/AAC 30 fps (enlarged from 480×832); Khmer and English subtitles |
+| Sound | Sound Director: score, wind, footsteps on the path, a sigh, voices; -15.3 LUFS, peak below -1 dB |
+| Extras | trailer 10.4 s, 2 reels, posters 9:16 and 1:1 |
+| Quality check | 11 passed, 1 warning: shorter than the planned minute |
+
+Looked at frame by frame (by the coding agent, not by the owner):
+
+- Good: natural light, right clothes and places, whole hands, real movement of people, hair and cloth, readable Khmer subtitles.
+- **Not the same person in every shot.** Ta Ven has a fuller face and a beard in his second shot, Sreypov looks older in the field than at sunset, and the flute
+  changes from shot to shot. The AI check called the people "matching", because hair, age and clothes match. It does not recognise faces.
+- No lip sync: mouths move, but not with the words.
+- The Khmer voices were not judged by a native listener.
+- Faults found by watching and fixed: a subtitle visible through the poster, 9.6 s of still credits after 20 s of story, an English title on a Khmer film,
+  indoor hum on an open veranda.
+
+## Second round, 2026-12-17: three Master Agent days
+
+Isolated studio on port 8197, new data folder per day, limit 3 videos, categories Cambodian history and original story, no accounts, Telegram off.
+Each day: one Khmer factual reel, one Khmer story, one English reel. A second start on the same day was refused every time.
+
+| | Day 1 | Day 2 | Day 3 |
+|---|---|---|---|
+| Time for the whole day | 6.5 min for two, the third after a fault was fixed | 9.3 min | 9.0 min |
+| Khmer texts passing the check | 2 of 2 | 2 of 2 | 2 of 2 |
+| Factual scripts with every statement supported | 2 of 2 | 1 of 2; the other was held by the agent | 2 of 2 |
+| Subjects | Angkor Wat twice | three different | three different |
+| Pictures good enough to publish | no | Khmer factual: yes. English: no (a landmine sign). Story: no | Khmer factual: no (Hanoi as Angkor). English: no (a Thai queen). Story: held for a look |
+
+All reels: 1080×1920, 30 fps, H.264/AAC, 18 to 31 s, about -14 LUFS, title, description and hashtags written. No posts, because no account was connected.
+
+What was wrong and is fixed: the last video of the day was skipped; Retry did nothing for a skipped video; one subject twice a day; pictures of other countries,
+screenshots, weapons and real persons; AI pictures were not looked at; a reel with empty backgrounds counted as finished.
+
+After day 3 the checking model also gets the picture's own title. The pictures for both factual scripts of day 3 were then chosen again: the queen, the map
+of Hanoi, a rock concert and war graves were all refused. No picture was left for 1 of 5 and 2 of 5 sentences. Such a reel is held, so some subjects (royal ceremonies,
+old canals) need your own pictures. A complete agent day with this last change was **not** run.
+
+**Conclusion.** Scripts and facts are usable for assisted work. Pictures are the weak part: look at every reel before you approve it. Unattended publishing is not
+recommended, and Khmer still waits for a Khmer reader.
 
 ## What this PC can make in a day
 

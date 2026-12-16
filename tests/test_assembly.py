@@ -26,6 +26,7 @@ def _streams(path) -> list[dict]:  # noqa: ANN001
 
 def test_movie_has_titles_credits_music_ambience_and_subtitles(client, run_jobs, writer, monkeypatch, fakes, settings):  # noqa: F811
     from app.media.ffmpeg import media_info
+    from app.moviestudio import assembly
 
     p = _two_scenes(client, run_jobs, monkeypatch, settings)
     pid = p["id"]
@@ -40,7 +41,7 @@ def test_movie_has_titles_credits_music_ambience_and_subtitles(client, run_jobs,
     assert sb["status"] == "ready" and m["scenes"] == 2 and "not AI video" in m["label"]
     clips = sum(f["render"]["preview"]["duration"] for f in sb["frames"])
     assert abs(m["duration"] - (m["title_seconds"] + clips + m["credits_seconds"])) < 1.0
-    assert m["title_seconds"] == 4.5 and m["credits_seconds"] >= 7
+    assert (m["title_seconds"], m["credits_seconds"]) == assembly.card_seconds(clips, 99)  # shortened with the film
     assert "CC0" in m["music"] and m["ducking"] is True and set(m["ambience"]) == {"1", "2"}  # one bed per scene
     # loudness-normalised for phones (EBU R128 measured on the result)
     assert m["lufs"] is not None and -19 <= m["lufs"] <= -13 and m["true_peak"] <= 0
@@ -112,3 +113,23 @@ def test_ambience_credits_and_cards():
     text, styles, n = assembly.credits_text([("", "Title"), ("Cast", "")] + [("", f"Name {i}") for i in range(40)], (720, 1280))
     assert n == 44 and styles["Line"][0] * 1.5 * n <= 1280 * 0.86 + 30  # 42 rows + a gap before "Cast" and the last line
     assert assembly._esc("a {\\b1} b") == "a (/b1) b"  # no ASS override injection from story text
+
+
+def test_cards_are_in_proportion_and_a_khmer_film_opens_in_khmer():
+    from app.moviestudio import assembly
+
+    assert assembly.card_seconds(300, 20) == (4.5, 9.0)
+    assert assembly.card_seconds(21, 20) == (2.52, 4.2)  # 20 s of story: no 10 s of still credits
+    sp = {"data": {"title": "The flute maker", "title_km": "ជាងខ្លុយ"}}
+    text, _ = assembly.title_text({"title": "The flute maker"}, sp, (1080, 1920))
+    assert text.startswith("ជាងខ្លុយ") and "The flute maker" in text
+    assert assembly.title_text({"title": "ខ្លុយ"}, sp, (1080, 1920))[0].startswith("ខ្លុយ")  # the owner's Khmer title stays
+
+
+def test_poster_frame_is_taken_where_no_caption_is_shown():
+    from app.media.captions import Cue
+    from app.moviestudio.promo import clean_moment
+
+    at, clean = clean_moment(4.5, 14.5, [Cue(4.9, 8.6, "a"), Cue(9.0, 11.0, "b")])
+    assert clean and 11.0 < at < 14.0
+    assert clean_moment(0, 4, [Cue(0, 4, "a")]) == (2.0, False)

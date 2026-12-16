@@ -181,6 +181,24 @@ def polish_lines(settings: Settings, lines: list[dict], story: str = "") -> tupl
     return best, left
 
 
+def film_title(settings: Settings, title: str, story: str = "") -> str:
+    """A Khmer title for a Khmer film whose title is in English; "" when there is none that passes the rules."""
+    from .assistant import common
+    from .providers import llm, ollama
+
+    if not title.strip() or re.search(r"[\u1780-\u17ff]", title) or not can_judge(settings):
+        return ""
+    schema = {"type": "object", "required": ["khmer"], "properties": {"khmer": {"type": "string"}}}
+    prompt = ("Give the Khmer title of this film as a Cambodian cinema would print it: 1-6 words, natural Khmer, the same meaning, no English, no quotes.\n\n"
+              + common.untrusted("TITLE", title, 200) + "\n" + common.untrusted("STORY", story, 800))
+    try:
+        km = str(llm.generate_json(ollama.km_settings(settings), prompt, schema, system=common.GUARD, temperature=0.3).get("khmer") or "").strip(" \"“”«»។\n")
+    except ProviderError:
+        return ""
+    bad = len(km) > 60 or not re.search(r"[\u1780-\u17ff]", km) or re.search(r"[A-Za-z]", km)
+    return "" if bad or any(q["severity"] == "error" for q in rules(km)["issues"]) else km
+
+
 def summary(r: dict, n: int = 3) -> str:
     bad = [i for i in r["issues"] if i["severity"] == "error"]
     return "; ".join(f"“{i['quote'][:50]}”: {i['why']}" for i in bad[:n]) or r.get("note", "")

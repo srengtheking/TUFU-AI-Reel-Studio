@@ -121,6 +121,6 @@ Read [docs/KHMER_QUALITY.md](docs/KHMER_QUALITY.md) and [docs/VIDEO_MODEL_COMPAT
 - The model that wrote a text is not its only judge. Rules, word list and second model stay together: each misses what the others find.
 - A fact verdict counts only with a quoted sentence that really stands in the source. Fiction and opinion are not fact-checked.
 - The motion check does not prove that a shot is right. `realvideo/visualqc.py` looks at the picture; its answer is an opinion and retries stay limited.
-- A stock picture must fit the sentence (`visualqc.fits`); another real place, a screenshot or a chart is refused. Never send the owner's uploads to a cloud model.
+- Every stock or AI picture must fit the sentence (`visualqc.fits`); another real place, a screenshot, weapons or something impossible is refused. Reels with AI pictures are always held for a person. Never send the owner's uploads to a cloud model.
 - The same text description does not give the same person. Do not claim identity or lip sync without a model that does it.
 - Brand settings live in channel profiles (`app/channels.py`), never in code.

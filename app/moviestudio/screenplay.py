@@ -729,6 +729,8 @@ def run_retranslate(ctx: JobContext) -> tuple[list[str], dict]:
         if missing:
             notes.append(f"{missing} line(s) could not be translated and are still in English: edit them, or write a new version")
         data = dict(sp.get("data") or {})
+        if p["lang"] == "km" and not data.get("title_km"):
+            data["title_km"] = khmer_quality.film_title(s, p["title"], p["idea"])
         data["continuity"] = memory.continuity(s, p["universe"], scenes, target_seconds=float(p["minutes"]) * 60, lang=p["lang"]) + khmer_issues
         projects.save_scenes(s, pid, version, scenes)
         projects.save_screenplay(s, pid, version, status="ready", source=sp["source"], data=data, notes=notes)
@@ -850,6 +852,8 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             try:
                 ctx.progress(95, "Checking the Khmer lines")
                 khmer_issues = [] if p["lang"] != "km" else polish_khmer(s, p, scenes)
+                if p["lang"] == "km":
+                    ol["title_km"] = khmer_quality.film_title(s, p["title"] or str(ol.get("title") or ""), p["idea"])
                 checked = "and checked by a second AI model" if khmer_quality.can_judge(s) else "and not checked"
             except ProviderError as e:
                 khmer_issues, checked = [], f"but not checked ({str(e)[:120]})"

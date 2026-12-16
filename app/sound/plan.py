@@ -33,6 +33,8 @@ AMBIENCE_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("magic", ("magic", "spell", "glowing", "enchanted", "spirit", "វេទមន្ត", "អាថ៌កំបាំង")),
     ("night", ("night", "midnight", "moonlight", "dark", "យប់", "ពេលយប់")),
 )
+OUTDOOR_WORDS = ("veranda", "porch", "balcony", "garden", "field", "fields", "palm", "village", "hill", "mountain", "outdoor", "outside",
+                 "sunrise", "sunset", "វាលស្រែ", "ភូមិ", "ភ្នំ")
 # event kind → (track, words, placement). placement: "before" a line, "at" a line, "lead" (scene lead-in), "gaps"
 EVENT_WORDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("running", "foley", ("run", "runs", "running", "ran", "chase", "chases", "flee", "rush", "sprint", "រត់", "ដេញ")),
@@ -82,8 +84,8 @@ def ambience_layers(scene: dict, genre: str) -> list[dict]:
         kinds.append("wind")
     if "horror" in (genre or "").lower() and "horror" not in kinds:
         kinds.append("horror")
-    if not kinds:
-        kinds = ["room"]
+    if not kinds:  # an open place without a named sound gets soft wind, not the hum of a closed room
+        kinds = ["wind"] if _has(text, OUTDOOR_WORDS) else ["room"]
     gains = {"rain": 0.0, "wind": -3.0, "night": -4.0, "horror": -2.0, "magic": -4.0, "room": -6.0}
     return [{"kind": k, "gain_db": gains.get(k, -2.0)} for k in kinds[:4]]
 

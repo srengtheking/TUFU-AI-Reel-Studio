@@ -203,3 +203,15 @@ def test_fact_check_waits_when_wikipedia_limits_requests(monkeypatch):
     answers[:] = [research.ResearchError("HTTP 500")]
     with pytest.raises(research.ResearchError, match="500"):
         research._patient(call)
+
+
+def test_film_title_is_khmer_or_nothing(settings, monkeypatch):
+    from app import khmer_quality
+    from app.providers import llm
+
+    monkeypatch.setattr(khmer_quality, "can_judge", lambda s: True)
+    answers = iter(["ជាងធ្វើខ្លុយ", "The flute ខ្លុយ"])
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"khmer": next(answers)})
+    assert khmer_quality.film_title(settings, "The flute maker") == "ជាងធ្វើខ្លុយ"
+    assert khmer_quality.film_title(settings, "The flute maker") == ""  # English left in the title: not used
+    assert khmer_quality.film_title(settings, "ខ្លុយ") == ""  # already Khmer: nothing asked

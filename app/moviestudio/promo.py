@@ -150,6 +150,19 @@ def _finish(ctx, joined: Path, out: Path, en_cues: list, music: Path | None, mus
             "lufs": loud["lufs"], "true_peak": loud["true_peak"], "subtitles": {"en": srt.name} if en_cues else {}}
 
 
+def clean_moment(start: float, end: float, cues: list) -> tuple[float, bool]:  # type: ignore[type-arg]
+    """(seconds, free of captions): the middle of the longest stretch of the scene without a caption, away from the fades."""
+    edge = min(0.7, (end - start) / 4)
+    at, last, best = start + edge, end - edge, (0.0, 0.0)
+    for c in sorted(cues, key=lambda c: c.start):
+        if c.end <= at or c.start >= last:
+            continue
+        best = max(best, (c.start - at, at))
+        at = max(at, c.end)
+    best = max(best, (last - at, at))
+    return (best[1] + best[0] / 2, True) if best[0] >= 0.3 else ((start + end) / 2, False)
+
+
 def _poster(ctx, image: Path, project: dict, sp: dict, size: tuple[int, int], label: str, out: Path) -> dict:  # type: ignore[no-untyped-def]
     w, h = size
     text, styles = assembly.title_text(project, sp, size)
@@ -272,9 +285,10 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         img = storyboard.frames_dir(s, pid) / str(frame.get("image") or "-")
         if source == "real" or not img.is_file() or not frame.get("approved"):
             img = work / "keyframe.png"
-            mid = (span_of[key_seq]["start"] + span_of[key_seq]["end"]) / 2
+            mid, clean = clean_moment(span_of[key_seq]["start"], span_of[key_seq]["end"], en_cues)
             ctx.ffmpeg(["-ss", f"{mid:.3f}", "-i", mfile, "-frames:v", "1", img])
-            out["notes"].append(f"Poster: picture taken from the movie at {mid:.1f} s (scene {key_seq}); it shows the burned-in captions if any")
+            out["notes"].append(f"Poster: picture taken from the movie at {mid:.1f} s (scene {key_seq})"
+                                + ("" if clean else "; the burned-in captions are visible, because someone speaks during the whole scene"))
         out["posters"] = [_poster(ctx, img, p, sp, sz, lab["real" if source == "real" else "stills"], mdir / f"{base}-poster-{name}.png")
                           | {"scene": key_seq} for name, sz in POSTER_SIZES.items()]
 

@@ -319,3 +319,10 @@ def test_line_emotion_prefers_the_line_and_reactions_stay_in_pauses():
     p = planner.build(scene(), parts, [(0.5, 2.0), (3.5, 4.5)], 6.0)
     kinds = {e["kind"]: e["start"] for e in p["events"]}
     assert 2.0 <= kinds["sigh"] < 3.5 and 2.0 <= kinds["gasp"] < 3.5
+
+
+def test_open_places_do_not_hum_like_a_room():
+    from app.sound import plan
+
+    assert [x["kind"] for x in plan.ambience_layers({"location": "wooden veranda", "lighting": "morning"}, "drama")] == ["wind"]
+    assert [x["kind"] for x in plan.ambience_layers({"location": "kitchen"}, "drama")] == ["room"]

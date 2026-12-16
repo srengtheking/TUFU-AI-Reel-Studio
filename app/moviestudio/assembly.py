@@ -32,6 +32,7 @@ from . import characters, projects, scenerender, storyboard
 
 TITLE_S = 4.5
 CREDITS_MIN_S, CREDITS_PER_LINE = 7.0, 0.45
+SHORT_FILM_S = 60.0  # below this the still cards are shortened, or they would be a third of the film
 FADE = 0.6
 TARGET_LUFS, TARGET_TP = -16.0, -1.5
 SIDECHAIN = "sidechaincompress=threshold=0.02:ratio=8:attack=20:release=600"
@@ -155,11 +156,22 @@ def _ass(size: tuple[int, int], font: str, styles: dict[str, tuple[int, str, boo
                    f"Dialogue: 0,0:00:00.00,{end},{next(iter(styles))},,0,0,0,,{text}\n")
 
 
+def card_seconds(story_s: float, credit_lines: int) -> tuple[float, float]:
+    """(title, credits) seconds: the full length, but in proportion for a film shorter than a minute."""
+    full = max(CREDITS_MIN_S, credit_lines * CREDITS_PER_LINE)
+    if story_s >= SHORT_FILM_S:
+        return TITLE_S, round(full, 2)
+    return round(max(2.5, min(TITLE_S, story_s * 0.12)), 2), round(min(full, max(4.0, story_s * 0.2)), 2)
+
+
 def title_text(project: dict, sp: dict, size: tuple[int, int]) -> tuple[str, dict]:
     w = size[0]
     big, small = round(w * 0.075), round(w * 0.042)
+    data = sp.get("data") or {}
     main = project["title"]
-    english = str((sp.get("data") or {}).get("title") or "").strip()
+    english = str(data.get("title") or "").strip()
+    if data.get("title_km") and not any("\u1780" <= ch <= "\u17ff" for ch in main):
+        main, english = data["title_km"], main  # a Khmer film opens with a Khmer title, the English one below it
     text = r"\N".join(_lines(main, int(w * 0.86), big))
     if english and english.lower() != main.lower():
         text += r"\N{\rSub}" + r"\N".join(_lines(english, int(w * 0.86), small))
@@ -318,13 +330,14 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         use_amb = bool(pr.get("ambience", True))
         clips: list[Path] = []
         title_s = 0.0
+        title_len, _ = card_seconds(sum(float(f["render"][rkey].get("duration") or 0) for f in sb["frames"]), 0)
         if pr.get("titles", True):
             text, styles = title_text(p, sp, size)
             first = storyboard.frames_dir(s, pid) / str(sb["frames"][0].get("image") or "-")
-            _card(ctx, _ass(size, s.caption_font, styles, text, TITLE_S), TITLE_S, size, work / "title.mp4",
+            _card(ctx, _ass(size, s.caption_font, styles, text, title_len), title_len, size, work / "title.mp4",
                   first if first.is_file() else None)
             clips.append(work / "title.mp4")
-            title_s = TITLE_S
+            title_s = title_len
         cache = scenerender.cache_dir(s, pid)
         scene_clips = [cache / f["render"][rkey]["file"] for f in sb["frames"]]
         clips += scene_clips
@@ -332,7 +345,7 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
         if pr.get("credits", True):
             rows = credit_rows(s, p, sp, sb, music_credit, use_amb, models)
             text, styles, n = credits_text(rows, size)
-            credits_s = round(max(CREDITS_MIN_S, n * CREDITS_PER_LINE), 2)
+            _, credits_s = card_seconds(sum(float(f["render"][rkey].get("duration") or 0) for f in sb["frames"]), n)
             _card(ctx, _ass(size, s.caption_font, styles, text, credits_s), credits_s, size, work / "credits.mp4", None)
             clips.append(work / "credits.mp4")
 
