@@ -2,7 +2,8 @@
 
 Proofreading reports issues with an exact position and, when the fix is certain, a replacement:
 - Khmer: signs typed before the vowel (e.g. NIKAHIT before AA: "ំា" → "ាំ"), a COENG (subscript mark) not
-  followed by a consonant, a vowel sign without a base letter, the same vowel sign twice, a broken character
+  followed by a consonant, a subscript written after the vowel ("សា្ថ" → "ស្ថា"), two marks on one letter, a vowel sign
+  without a base letter, the same vowel sign twice, a broken character
   (U+FFFD), Latin full stop at the end of a Khmer sentence (→ ។), double spaces, a word repeated by mistake.
 - English: repeated words ("the the"), double spaces, space before punctuation, lower-case sentence start.
 - Both: wrong forms from your dictionary (→ the correct term).
@@ -44,6 +45,10 @@ def _khmer_rules(text: str) -> list[dict]:
                           m.group(2) + m.group(1), "error"))
     for m in re.finditer(rf"{COENG}(?![{KM_CONS}])", text):
         out.append(_issue(m.start(), m.end(), m.group(0), "coeng", "Subscript mark (COENG) without a consonant after it", "", "error"))
+    for m in re.finditer(rf"([{KM_VOWEL}{KM_SIGN_AFTER}]+)((?:{COENG}[{KM_CONS}])+)", text):
+        out.append(_issue(m.start(), m.end(), m.group(0), "order", "Subscript letter typed after the vowel", m.group(2) + m.group(1), "error"))
+    for m in re.finditer(r"([៌-៏័])(?!\1)[៌-៏័]", text):
+        out.append(_issue(m.start(), m.end(), m.group(0), "marks", "Two marks on the same letter: no Khmer word is written like this", None, "error"))
     for m in re.finditer(rf"(?<![{KM_CONS}{KM_INDEP}{KM_VOWEL}{KM_SIGNS}៉៊់‌‍])[{KM_VOWEL}]", text):
         out.append(_issue(m.start(), m.end(), m.group(0), "orphan", "Vowel sign without a letter before it", None, "error"))
     for m in re.finditer(rf"([{KM_VOWEL}{KM_SIGNS}])\1+", text):
