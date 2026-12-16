@@ -1608,6 +1608,6 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
 - Fair AI queue with heartbeat, waiting apart from working time, recovery of dead holders; video quality profiles; VoxCPM2 on the Windows GPU.
 - Khmer recognition cuts speech in pauses; AI services use as many threads as their container has cores; containers recover after sleep.
 - Film planning and length fixes, resume after pause, Khmer checks in the Master Agent.
-- Evidence: every measured number is in docs/PRODUCTION_ACCEPTANCE.md (real inference in an isolated studio). Test results: backend 665 passed, 1 skipped (Linux only; checked with real containers); ruff clean; 23 interface and 22 browser tests passed.
+- Evidence: every measured number is in docs/PRODUCTION_ACCEPTANCE.md (real inference in an isolated studio). Test results: backend 665 passed, 1 skipped (Linux only; checked with real containers); ruff clean; 23 interface and 22 browser tests passed. Linux container: 653 passed, 2 failed (waveform, poster text); main fails the same two there (older FFmpeg and fonts).
 - Not verified: naturalness and wording of Khmer speech (needs a listener). Not started: the real studio, its agent, publishing.
 - Next action: NEXT_TASK.md, first entry.
