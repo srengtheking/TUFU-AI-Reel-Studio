@@ -76,6 +76,53 @@ door, footsteps and music.
 - Voices are 14 to 19 dB above the background. Master: −16.3 LUFS, true peak −1.5 dB.
 - 237 s for the scene, of which nearly all is speech.
 
+## Short film, from idea to review
+
+"ចង្កៀងលើទន្លេ" (The lantern on the river), an original story written for this test: a father rows through the fog, his daughter raises a
+lantern, he comes home. Three 5 s shots, all AI video; three designed Khmer voices; Khmer and English subtitles; title, credits, music, effects,
+two posters, a trailer and two reels. 30 s in total, of which 15 s are scenes, 4.5 s title and 10 s credits. Files: `data/acceptance/2026-12-16/film/`.
+
+| Step | Time |
+|---|---|
+| Character sheets and storyboard pictures | 85 s |
+| Three video shots | 49 min |
+| Sound Director mix (voices already made) | 22 s |
+| Assembly, quality check, trailer, reels and posters | about 25 s |
+
+- Every shot passed the motion check at the first try. Frames were inspected; the characters keep their clothes and look within a shot.
+- Final file: 720x1280 H.264 and AAC, -14.9 LUFS, peak -2.2 dB, subtitles start with their lines. Quality check: 11 passed, 1 warning
+  (shorter than the minute that was planned), 0 failed.
+- The first version showed faults that are now fixed: a man standing instead of rowing, a truck on the river, wrong voice credits, and a
+  scene cut short because its line was short. Only the faulty shots were made again; the good one was reused.
+- Paused in the middle of a shot: stopped in 2 s, finished shots kept. Pressing resume was stopped again by the paused job; fixed.
+- No lip sync. Without an image-to-video model the same person can look different from shot to shot.
+- It waits for review in the isolated studio. Nothing was published.
+
+## Master Agent
+
+One real run in the isolated studio (one Khmer reel, no accounts, approval required):
+
+- Started while a video shot was running: its text request waited in the queue, then everything finished in under 4 minutes.
+- A second start on the same day was refused. The reel was 1080x1920, passed the technical check and waits for approval. Nothing was published.
+- **The content was not good enough to publish.** The local text model (gemma3:4b) wrote Khmer with invented words and a false claim, and the
+  stock pictures did not fit. Six more Khmer scripts: all six contain nonsense (my reading, not a native reader's), for example the Tonle Sap as an "ocean". Writing in English first
+  and translating was worse: whole lines in Telugu, with Thai and Korean mixed in.
+- Added because of this: the agent checks its Khmer script for impossible spelling, writes it once more, then waits for your correction. This finds
+  broken spelling, not wrong meaning (it caught one of the six). Khmer from the local model, and videos whose fact check could not run, are never
+  approved automatically.
+- Fact checks need `WIKIMEDIA_CONTACT` in `.env`; Wikipedia refused the studio without it.
+
+## What this PC can make in a day
+
+| Product | Work per piece | Realistic per day |
+|---|---|---|
+| AI video shot, 5 s, Balanced | 15 to 17 min | `VIDEO_DAILY_LIMIT=20` shots = 100 s of video = about 5.5 h of GPU |
+| AI film of 30 s with 15 s of scenes | about 55 min | 1 to 3, with your review in between |
+| AI film with 1 min of scenes (12 shots) | about 3.5 h | 1 |
+| Reel with stock pictures and online voice | 2 to 4 min | `DAILY_VIDEO_LIMIT=3`; the limit is your checking, not the PC |
+
+A 30-minute AI film would need about 360 shots: roughly 95 hours of GPU time. Not practical on this card.
+
 ## AI queue
 
 - Tested with real containers: served in order; a killed task released its place at once; a frozen one was replaced after two minutes.

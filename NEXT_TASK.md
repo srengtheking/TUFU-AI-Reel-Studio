@@ -1,5 +1,12 @@
 # Next task
 
+**After the production acceptance tests** (2026-12-16, docs/PRODUCTION_ACCEPTANCE.md). Needs the owner:
+
+1. Listen and watch: `data/acceptance/2026-12-16/` (film, Khmer voices, cleaned recordings, sound mix). Are pronunciation and wording right?
+2. Khmer scripts: gemma3:4b writes nonsense Khmer. Use Gemini (free key), write the scripts yourself, or let the agent make English videos.
+3. Set `WIKIMEDIA_CONTACT` in `.env`, otherwise research and fact checks are refused.
+4. Decide when the Master Agent may work again: starting the real studio starts it.
+
 **Hardware: first start with the new code** (branch fix/complete-adaptive-hardware-optimization, 2026-12-16)
 
 Decided: keep Docker VMM and run GPU AI on Windows (hybrid, docs/HARDWARE_OPTIMIZATION.md). Still to do on the real studio:
