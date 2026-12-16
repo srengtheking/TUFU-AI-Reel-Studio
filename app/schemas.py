@@ -280,6 +280,9 @@ class StoryboardRequest(BaseModel):
     scenes: int = Field(default=0, ge=0, le=30)  # 0 = automatic
     # Khmer + Ollama: write directly in Khmer, or write in English and translate (see PROGRESS benchmark)
     khmer_strategy: Literal["direct", "translate"] = "direct"
+    facts: str = Field(default="", max_length=6000)  # source text: the script may only state what it says
+    category: str = Field(default="", max_length=60)  # picks the owner's approved examples
+    fiction: bool = False
 
 
 class AutoVisualsOptions(BaseModel):

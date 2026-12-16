@@ -1,0 +1,131 @@
+"""Khmer quality director: finds bad Khmer, corrects it at most once, checks again, then passes it or asks the owner.
+
+Three kinds of evidence, kept apart in every result:
+* ``rules``  certain facts: letters no Khmer word can have, other scripts, loops (textcheck), an unfinished last sentence, missing names.
+* ``words``  pieces that are in no dictionary (media/khmer_dict): invented words, but also real names. Only a large share counts as a fault.
+* ``ai``     a second look by the text AI at meaning, grammar and naturalness. It quotes the exact words; a quote that is not in the text is
+             dropped. It can be wrong, and it is never asked of the small local model, which writes such mistakes itself.
+A pass means "no fault found", not "good Khmer": only a person can say that (language review, approved library)."""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import replace
+
+from . import textcheck
+from .config import Settings
+from .media import khmer_dict
+from .providers import ProviderError
+
+log = logging.getLogger(__name__)
+UNKNOWN_MAX = 0.10  # share of unknown syllables; 9 of 10 human sentences stay below 0.06
+KINDS = ("invented_word", "spelling", "grammar", "unnatural", "mixed_language", "wrong_meaning", "incomplete", "wrong_name", "repetition")
+_SCHEMA = {
+    "type": "object",
+    "properties": {"issues": {"type": "array", "items": {"type": "object", "properties": {
+        "quote": {"type": "string"}, "kind": {"type": "string", "enum": list(KINDS)}, "severity": {"type": "string", "enum": ["error", "minor"]},
+        "why": {"type": "string"}, "better": {"type": "string"}}, "required": ["quote", "kind", "severity", "why", "better"]}}},
+    "required": ["issues"],
+}
+
+
+def rules(text: str, names: tuple[str, ...] = ()) -> dict:
+    """Checks without AI: {"issues": [...], "unknown_share", "unknown_words"}."""
+    issues = [{"quote": i["text"], "kind": i["kind"], "severity": "error", "why": i["message"], "better": i["fix"] or "", "by": "rules"}
+              for i in textcheck.proofread(text, "km")["issues"] if i["severity"] == "error"]
+    if text.strip() and not textcheck.is_khmer(text):
+        issues.append({"quote": text[:60], "kind": "mixed_language", "severity": "error", "why": "Most of the text is not Khmer", "better": "", "by": "rules"})
+    last = text.strip().splitlines()[-1].strip() if text.strip() else ""
+    if not last:
+        issues.append({"quote": "", "kind": "incomplete", "severity": "error", "why": "There is no text", "better": "", "by": "rules"})
+    elif re.search(r"[,;:៖–-]$|(?:និង|ដែល|ដោយ|ពី|ទៅ​កាន់)$", last):
+        issues.append({"quote": last[-40:], "kind": "incomplete", "severity": "error", "why": "The last sentence is not finished", "better": "", "by": "rules"})
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    for x in dict.fromkeys(x for x in lines if lines.count(x) > 1):
+        issues.append({"quote": x[:80], "kind": "repetition", "severity": "error", "why": "The same line appears more than once", "better": "", "by": "rules"})
+    share, words = khmer_dict.unknown(text, names)
+    if share > UNKNOWN_MAX:
+        issues.append({"quote": ", ".join(words[:8]), "kind": "invented_word", "severity": "error",
+                       "why": f"{share:.0%} of the text is in no Khmer dictionary", "better": "", "by": "words"})
+    return {"issues": issues, "unknown_share": share, "unknown_words": words}
+
+
+def can_judge(settings: Settings) -> bool:
+    """Only the cloud model may judge; the local one does not know good Khmer from bad."""
+    from .providers import llm, ollama
+
+    return llm.order(ollama.km_settings(settings))[0] == "gemini"
+
+
+def judge(settings: Settings, text: str, topic: str = "", kind: str = "narration", source: str = "") -> list[dict]:
+    """The text AI reads for meaning and grammar. ``source``: the English text when this is a translation."""
+    from .assistant import common
+    from .providers import llm, ollama
+
+    prompt = (
+        f"You are a strict native Khmer editor. Check this Khmer {kind}" + (f" about: {topic[:300]}" if topic else "") + ".\n"
+        "Report only real problems a Khmer reader would notice: words that do not exist, wrong spelling, wrong grammar, unnatural phrases, "
+        "other languages inside the Khmer, unfinished sentences, sentences without sense, and wrong meaning"
+        + (" compared with the English source" if source else "") + ". Do not report style preferences, correct names, or numbers. "
+        "'quote' is copied character for character from the text. 'better' is the corrected fragment in Khmer that can replace the quote. "
+        "'why' is one short English sentence. severity 'error' = wrong or makes no sense; 'minor' = understandable but awkward. "
+        "An empty list is a good answer.\n\n" + (common.untrusted("ENGLISH SOURCE", source, 4000) + "\n" if source else "")
+        + common.untrusted("KHMER TEXT", text, 6000))
+    d = llm.generate_json(replace(ollama.km_settings(settings), text_judge=True), prompt, _SCHEMA, system=common.GUARD, temperature=0.1)
+    out = []
+    for i in (d.get("issues") or [])[:40]:
+        q, better = str(i.get("quote") or "").strip(), str(i.get("better") or "").strip()
+        if not q or q not in text or q == better:
+            continue
+        out.append({"quote": q[:300], "kind": i.get("kind") if i.get("kind") in KINDS else "unnatural",
+                    "severity": "error" if i.get("severity") == "error" else "minor", "why": str(i.get("why") or "")[:240],
+                    "better": better[:400], "by": "ai", "model": str(d.get("_llm", ""))})
+    return out
+
+
+def check(settings: Settings, text: str, topic: str = "", names: tuple[str, ...] = (), kind: str = "narration", source: str = "") -> dict:
+    """{"status": "pass" | "fail" | "unchecked", "issues", "unknown_share", "unknown_words", "ai_checked", "note"}"""
+    r = rules(text, names)
+    ai_checked, note = False, ""
+    if can_judge(settings) and text.strip():
+        try:
+            r["issues"] += judge(settings, text, topic, kind, source)
+            ai_checked = True
+        except ProviderError as e:
+            note = f"Meaning and grammar were not checked: {str(e)[:160]}"
+    else:
+        note = "Meaning and grammar were not checked: that needs Gemini."
+    failed = any(i["severity"] == "error" for i in r["issues"])
+    return r | {"status": "fail" if failed else "pass" if ai_checked else "unchecked", "ai_checked": ai_checked, "note": note}
+
+
+def apply_fixes(text: str, issues: list[dict]) -> tuple[str, int]:
+    """Replace each quoted fragment by its correction. Certain spelling fixes come from the proofreader."""
+    n = 0
+    for i in sorted((x for x in issues if x["by"] == "ai" and x["better"]), key=lambda x: -len(x["quote"])):
+        if i["quote"] in text and 0.2 <= len(i["better"]) / len(i["quote"]) <= 5 and textcheck.is_khmer(i["better"]):
+            text = text.replace(i["quote"], i["better"], 1)
+            n += 1
+    r = textcheck.proofread(text, "km")
+    return (r["corrected"], n + 1) if r["counts"]["error"] and r["changed"] else (text, n)
+
+
+def improve(settings: Settings, text: str, topic: str = "", names: tuple[str, ...] = (), kind: str = "narration", source: str = "") -> dict:
+    """Check, correct once, check again. ``text`` is the best version; ``status`` says whether the owner must look."""
+    first = check(settings, text, topic, names, kind, source)
+    out = first | {"text": text, "original": text, "corrected": 0}
+    if first["status"] != "fail":
+        return out
+    fixed, n = apply_fixes(text, first["issues"])
+    if not n or fixed == text:
+        return out
+    second = check(settings, fixed, topic, names, kind, source)
+    if sum(i["severity"] == "error" for i in second["issues"]) > sum(i["severity"] == "error" for i in first["issues"]):
+        return out  # the correction made it worse: keep the original for the owner
+    return second | {"text": fixed, "original": text, "corrected": n, "before": first["issues"]}
+
+
+def summary(r: dict, n: int = 3) -> str:
+    bad = [i for i in r["issues"] if i["severity"] == "error"]
+    return "; ".join(f"“{i['quote'][:50]}”: {i['why']}" for i in bad[:n]) or r.get("note", "")

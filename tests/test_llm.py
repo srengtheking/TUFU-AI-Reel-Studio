@@ -78,7 +78,7 @@ def test_schema_rejected_is_retried_with_schema_in_prompt(settings, gemini_api):
 def test_gemini_failure_falls_back_to_ollama_with_note(settings, gemini_api, monkeypatch):
     from app.providers import ollama
 
-    gemini_api["answers"].append(FakeResp(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}}))
+    gemini_api["answers"] += [FakeResp(429, {"error": {"message": "quota", "status": "RESOURCE_EXHAUSTED"}})] * 3  # the model and both backups
     monkeypatch.setattr(ollama, "chat_json", lambda *a, **k: {"topics": ["x"]})
     d = ollama.generate_json(settings, "p", {"type": "object"})
     assert d["_llm"].startswith("ollama:") and "429" in d["_llm_note"]

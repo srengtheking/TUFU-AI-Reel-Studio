@@ -102,7 +102,9 @@ def with_choice(settings: Settings) -> Settings:
 
 def km_settings(settings: Settings) -> Settings:
     """Settings for Khmer/non-English writing: OLLAMA_MODEL_KM on the main Ollama when installed there, else on the
-    GPU Ollama (native Windows) when that one has it, else unchanged (OLLAMA_MODEL writes the Khmer)."""
+    GPU Ollama (native Windows) when that one has it, else unchanged (OLLAMA_MODEL writes the Khmer).
+    ``text_khmer`` tells the router that this is Khmer (see providers.llm.order)."""
+    settings = replace(settings, text_khmer=True)
     chosen = _choice(settings, "khmer")
     if chosen and (s := _use(settings, chosen)):
         return s

@@ -182,6 +182,9 @@ class Settings:
     gemini_api_key: str = ""
     gemini_model: str = ""  # empty = providers/gemini.py DEFAULT_MODEL
     gemini_timeout: int = 120
+    khmer_local_fallback: bool = False  # true: Ollama may write Khmer when Gemini fails (its Khmer is poor)
+    text_judge: bool = False  # set for one request that checks a text: another Gemini model than the usual writer answers first
+    text_khmer: bool = False  # set by providers/ollama.km_settings for one request, never from the environment
     comfyui_video_workflow: str = ""  # API-format ComfyUI video workflow JSON (external server)
     comfyui_video_cost: str = "unknown"  # free | paid | unknown; only "free" is used under FREE_ONLY
     comfyui_video_timeout_s: int = 3000  # longest wait for one clip; a 5 s clip took 27 min on an RTX 2050
@@ -406,6 +409,7 @@ def get_settings() -> Settings:
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "").strip(),
         gemini_timeout=_int("GEMINI_TIMEOUT", 120),
+        khmer_local_fallback=_bool("KHMER_LOCAL_FALLBACK", False),
         comfyui_video_workflow=os.getenv("COMFYUI_VIDEO_WORKFLOW", "").strip(),
         # a ComfyUI found by COMFYUI_URL=auto runs on this PC, so it costs nothing (an explicit COMFYUI_VIDEO_COST wins)
         comfyui_video_cost=(os.getenv("COMFYUI_VIDEO_COST") or ("free" if os.getenv("COMFYUI_URL", "").strip().lower() == "auto"

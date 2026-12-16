@@ -8,7 +8,7 @@ from fastapi import APIRouter, File, HTTPException, Path, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import lexicon, textcheck
+from . import khmer_quality, lexicon, textcheck, textlibrary
 from .assistant import langreview
 from .config import get_settings
 from .providers import ProviderError
@@ -103,6 +103,50 @@ def proofread(b: ProofIn) -> dict:
 
 
 # ------------------------------------------------------------------ captions of a finished video
+class QualityIn(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+    topic: str = Field(default="", max_length=300)
+    source: str = Field(default="", max_length=8000)  # the English text when this is a translation
+    names: list[str] = Field(default_factory=list, max_length=30)
+    correct: bool = False
+
+
+@router.post("/api/khmer-quality")
+def khmer_check(b: QualityIn) -> dict:
+    """Khmer quality director: rules, dictionary and (with Gemini) meaning and grammar. ``correct``: also one round of corrections."""
+    fn = khmer_quality.improve if b.correct else khmer_quality.check
+    return fn(get_settings(), b.text, b.topic, tuple(n for n in b.names if n.strip()), source=b.source)
+
+
+@router.get("/api/text-library")
+def library(lang: str = Query(default="", pattern=r"^(|km|en)$"), approved: bool | None = None) -> list[dict]:
+    return textlibrary.entries(get_settings(), lang, approved)
+
+
+@router.post("/api/text-library", status_code=201)
+def library_add(b: textlibrary.EntryIn) -> dict:
+    return textlibrary.add(get_settings(), b)
+
+
+class ApproveIn(BaseModel):
+    approved: bool
+
+
+@router.patch("/api/text-library/{eid}")
+def library_approve(b: ApproveIn, eid: str = Path(pattern=ID)) -> dict:
+    r = textlibrary.approve(get_settings(), eid, b.approved)
+    if not r:
+        raise HTTPException(404, "Text not found")
+    return r
+
+
+@router.delete("/api/text-library/{eid}")
+def library_delete(eid: str = Path(pattern=ID)) -> dict:
+    if not textlibrary.delete(get_settings(), eid):
+        raise HTTPException(404, "Text not found")
+    return {"deleted": True}
+
+
 class CuesIn(BaseModel):
     cues: list[dict] = Field(min_length=1, max_length=5000)
 

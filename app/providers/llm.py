@@ -5,6 +5,9 @@
 * ``gemini``: Gemini only (no fallback; errors are shown).
 * ``ollama``: local Ollama only (nothing is sent to Google).
 
+Khmer is the exception: the small local model writes invented words (docs/KHMER_QUALITY.md). While Gemini is set up, ``auto`` never
+falls back to Ollama for Khmer; the caller gets the error and tries again later. ``KHMER_LOCAL_FALLBACK=true`` allows it.
+
 The answer carries ``_llm`` = the provider/model that actually produced it, so scripts are labelled honestly.
 """
 
@@ -33,7 +36,9 @@ def order(settings: Settings) -> list[str]:
         return ["gemini"]
     if m == "ollama":
         return ["ollama"]
-    return (["gemini"] if gemini.configured(settings) else []) + ["ollama"]
+    if not gemini.configured(settings):
+        return ["ollama"]
+    return ["gemini"] if settings.text_khmer and not settings.khmer_local_fallback else ["gemini", "ollama"]
 
 
 def _ollama_ready(settings: Settings) -> tuple[bool, str]:
@@ -87,7 +92,7 @@ def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "
         try:
             if name == "gemini":
                 d = gemini.generate_json(settings, prompt, schema, system=system, temperature=temperature)
-                tag = f"gemini:{gemini.model(settings)}"
+                tag = f"gemini:{d.pop('_model', '') or gemini.model(settings)}"
             else:
                 d = ollama.chat_json(settings, prompt, schema, system=system, temperature=temperature, extra_options=extra_options)
                 tag = f"ollama:{settings.ollama_model}"

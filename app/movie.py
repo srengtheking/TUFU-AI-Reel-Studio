@@ -19,7 +19,7 @@ import json
 from . import music
 from .context import JobContext
 from .media.render import render_story
-from .providers import ProviderError, llm, script
+from .providers import ProviderError, llm, ollama, script
 from .schemas import MovieCharacter, MovieRequest, Scene, Storyboard, StoryRenderRequest
 from .visuals import auto_visuals
 
@@ -84,6 +84,8 @@ def scene_prompt(visual: str, names: list[str], cast: list[MovieCharacter], styl
 def write_script(ctx: JobContext, req: MovieRequest, notes: list[str]) -> tuple[str, list[MovieCharacter], list[dict], str]:
     """(title, cast, scenes[{narration, visual, characters, camera}], source)."""
     s = ctx.settings
+    if req.lang == "km":
+        s = ollama.km_settings(s)
     want_ai = req.script_provider in ("auto", "ai")
     if want_ai and llm.available(s):
         cast_hint = "; ".join(f"{c.name}: {c.look}" if c.look else c.name for c in req.characters)
