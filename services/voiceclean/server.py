@@ -28,6 +28,18 @@ import torch
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+
+def _cores() -> int:
+    """CPU cores this container may really use. More threads than that fight each other: with 8 threads on 4 cores VoxCPM2 was
+    4 times slower (measured)."""
+    n = os.cpu_count() or 2
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        return n if quota == "max" else max(1, min(n, int(quota) // int(period)))
+    except (OSError, ValueError):
+        return n
+
+
 DATA = Path(os.getenv("VOICECLEAN_DATA", "/data")).resolve()
 WORK = (DATA / "voiceclean").resolve()
 os.environ.setdefault("TORCH_HOME", str(DATA / "models" / "torch"))
@@ -38,7 +50,7 @@ ALLOW_DOWNLOAD = os.getenv("VOICECLEAN_ALLOW_DOWNLOAD", "false").lower() in (
 )
 IDLE_UNLOAD = float(os.getenv("VOICECLEAN_IDLE_UNLOAD", "300") or 300)
 DEVICE_PREF = (os.getenv("VOICECLEAN_DEVICE", "AUTO") or "AUTO").upper()
-THREADS = int(os.getenv("VOICECLEAN_THREADS", "0") or 0)
+THREADS = int(os.getenv("VOICECLEAN_THREADS", "0") or 0) or _cores()
 DEMUCS_MODEL = os.getenv("VOICECLEAN_DEMUCS_MODEL", "htdemucs")
 # speaker embeddings (Apache-2.0, ~85 MB, owner-approved 2026-12-08); empty = pitch grouping only
 SPEAKER_MODEL = os.getenv(
@@ -53,7 +65,7 @@ SPEAKER_DIR = Path(
 # <= 0.40 (short 1-2 s English segments), two similar male voices split at 0.53, Khmer vs English voices at 0.87.
 ECAPA_THRESHOLD = float(os.getenv("VOICECLEAN_SPEAKER_THRESHOLD", "0.45"))
 DF_BIN = os.getenv("VOICECLEAN_DEEPFILTER", "/usr/local/bin/deep-filter")
-if THREADS > 0:
+if THREADS:
     torch.set_num_threads(THREADS)
 
 app = FastAPI(title="TUFU voice cleaner")
