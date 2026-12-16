@@ -27,7 +27,7 @@ AI_STYLE = "vertical composition, natural light, high detail, photographic"
 MIN_VIDEO_QUALITY = 0.3  # skip clips that would be upscaled more than ~3x after cropping
 
 
-MAX_LOOKS = 4  # pictures per scene a vision model may look at
+MAX_LOOKS = 8  # pictures per scene a vision model may look at, over all its searches
 
 
 def _stock_order(settings: Settings, source: str, kind: str) -> list[str]:
@@ -58,10 +58,10 @@ def _try_stock(
     check: Callable[[], None] | None,
     notes: list[str],
     fits: Callable[[dict], dict] | None = None,
+    partly: list[tuple[dict, stock.StockItem, dict]] | None = None,
 ) -> tuple[dict, stock.StockItem] | None:
-    """``fits``: looks at a downloaded picture and says whether it belongs to the sentence; a "no" tries the next candidate
-    (at most MAX_LOOKS looks per scene; after that nothing unchecked is taken)."""
-    looks = 0
+    """``fits``: looks at a downloaded picture and says whether it belongs to the sentence. "no" tries the next candidate, "partly" is kept
+    in ``partly`` as a second choice, "stop" (too many looks for this scene) ends the search."""
     orientation = (
         "portrait"
         if size[1] > size[0]
@@ -106,11 +106,13 @@ def _try_stock(
                     notes.append(f"{prov} {item.id}: {e}")
                     continue
                 if fits:
-                    if looks >= MAX_LOOKS:
-                        notes.append(f"No fitting stock picture among {looks} candidates")
-                        return None
-                    looks += 1
                     verdict = fits(asset)
+                    if verdict["fit"] == "stop":
+                        return None
+                    if verdict["fit"] == "partly" and partly is not None:
+                        used.add(item.origin)
+                        partly.append((asset, item, verdict))
+                        continue
                     if verdict["fit"] == "no":
                         used.add(item.origin)
                         notes.append(f"{prov}: rejected '{item.title[:40]}': {verdict['why']}")
@@ -159,10 +161,11 @@ def _try_ai(
     progress: Callable[[float], None] | None,
     check: Callable[[], None] | None,
     st: dict | None = None,
+    picture: str = "",
 ) -> dict:
     from .assets import ingest_file
 
-    prompt = scene.visual_prompt.strip() or query
+    prompt = scene.visual_prompt.strip() or picture or query
     if not prompt:
         raise ProviderError("No visual prompt for AI generation")
     path, info = aiimage.generate(
@@ -211,6 +214,9 @@ def auto_visuals(
         ai_ready = bool(ai_st.get("ready"))
     report: list[dict] = []
     n = len(sb.scenes)
+    todo = [sc for sc in sb.scenes if opts.replace_existing or not sc.asset_id]
+    planned = (keywords.plan(settings, sb.title, [{"narration": sc.narration} for sc in sb.scenes])
+               if todo and opts.translate_keywords and opts.source != "template" else {})
     for i, sc in enumerate(sb.scenes):
         if check:
             check()
@@ -230,6 +236,10 @@ def auto_visuals(
             lang=sb.lang,
             allow_llm=opts.translate_keywords,
         )
+        hint = planned["scenes"][i] if planned else {"queries": [], "picture": ""}
+        queries = list(dict.fromkeys([*hint["queries"], *([planned["subject"]] if planned and planned["subject"] else [])])) or [query]
+        if hint["queries"]:
+            query, how = queries[0], "planned for the whole video"
         sc.keywords = query
         entry.update(query=query, keywords_from=how)
         chosen = None
@@ -254,6 +264,7 @@ def auto_visuals(
                         ),
                         check=check,
                         st=ai_st,
+                        picture=hint["picture"],
                     )
                     chosen = (a, f"ai:{ai_st['backend']}")
                 except ProviderError as e:
@@ -265,6 +276,9 @@ def auto_visuals(
         def look(a: dict, sc: Scene = sc, entry: dict = entry, query: str = query) -> dict:
             from .realvideo import visualqc
 
+            if entry.get("looks", 0) >= MAX_LOOKS:
+                return {"fit": "stop", "why": ""}
+            entry["looks"] = entry.get("looks", 0) + 1
             entry["match"] = visualqc.fits(settings, settings.assets_dir / a["id"] / a["filename"], a["kind"], sc.narration, sb.title, query)
             return entry["match"]
 
@@ -274,28 +288,34 @@ def auto_visuals(
             and query
             and opts.source in ("auto", "stock", "ai", *stock.PROVIDERS)
         ):
-            for kind in _kinds(opts, i):
+            partly: list[tuple[dict, stock.StockItem, dict]] = []
+            for q, kind in ((q, k) for q in queries for k in _kinds(opts, i)):
                 provs = _stock_order(settings, opts.source, kind)
                 if not provs:
                     continue
                 got = _try_stock(
                     settings,
                     provs,
-                    query,
+                    q,
                     kind,
                     size,
                     sc.duration,
                     used,
-                    query,
+                    q,
                     check,
                     entry["notes"],
                     look,
+                    partly,
                 )
                 if got:
                     a, item = got
                     chosen = (a, f"stock:{item.provider}")
                     entry["attribution"] = item.attribution
                     break
+            if not chosen and partly:  # nothing better: same subject area, nothing wrong in it
+                a, item, entry["match"] = partly[0]
+                chosen = (a, f"stock:{item.provider}")
+                entry["attribution"] = item.attribution
             if not chosen and not any(
                 stock.enabled(settings, k) for k in ("image", "video")
             ):
@@ -307,6 +327,8 @@ def auto_visuals(
             in_use = {s.asset_id for s in sb.scenes if s.asset_id}
             for a in assets.search(query.split()):
                 if a["id"] not in in_use and a.get("origin", "") not in used - {""}:
+                    if str(a.get("origin") or "").split(":")[0] in stock.PROVIDERS and look(a)["fit"] in ("no", "stop"):
+                        continue  # found for another video; your own uploads are never sent to the vision model
                     chosen = (a, "library")
                     break
         if chosen:

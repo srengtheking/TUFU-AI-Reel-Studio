@@ -99,8 +99,8 @@ def _similar(a: str, b: str) -> bool:
 
 
 def suggest(settings: Settings, category: str, lang: str = "en", *, custom: list[str] | None = None, n: int = 5,
-            use_llm: bool = True) -> dict:
-    """Up to ``n`` topics not used before. Returns {topics, source, note}."""
+            use_llm: bool = True, planned: list[str] | None = None) -> dict:
+    """Up to ``n`` topics not used before. ``planned``: topics of the same plan, in any language (the text AI must choose other subjects). Returns {topics, source, note}."""
     seen = used(settings)
     fresh = lambda xs: [x for x in xs if not any(_similar(norm(x), s) for s in seen)]  # noqa: E731
     if category == "custom":
@@ -109,7 +109,7 @@ def suggest(settings: Settings, category: str, lang: str = "en", *, custom: list
     note = ""
     if use_llm:
         try:
-            raw, who = _llm(settings, category, lang, n * 2, sorted(seen)[:40])
+            raw, who = _llm(settings, category, lang, n * 2, sorted(seen)[:40], planned or [])
             out = fresh(raw)
             if out:
                 return {"topics": out[:n], "source": who,
@@ -138,7 +138,7 @@ def khmer_topic_ok(text: str) -> bool:
     return not any(i.get("severity") == "error" for i in proofread(t, "km").get("issues", []))
 
 
-def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str]) -> tuple[list[str], str]:
+def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str], planned: list[str] | None = None) -> tuple[list[str], str]:
     """English topics from the AI; for Khmer they are translated line by line and checked (the 3B local model writes
     garbled Khmer when asked to write it directly)."""
     from . import channels
@@ -151,6 +151,9 @@ def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str])
     if category == "original_story":
         prompt = (f"Invent {n} different ideas for original fictional short stories that can be told in 30-60 seconds, set in everyday Cambodian life. "
                   f"No real people, brands or existing stories. Write each idea in English, at most 12 words. Avoid: {'; '.join(avoid)}")
+    if planned:
+        prompt += (" These are already planned for the same days, some in Khmer. Choose a different main place, person or event than each of them, "
+                   f"not another angle on it: {'; '.join(planned[:20])}.")
     prompt += channels.prompt(settings)
     schema = {"type": "object", "properties": {"topics": {"type": "array", "items": {"type": "string"}}}, "required": ["topics"]}
     d = ollama.generate_json(settings, prompt, schema, temperature=0.8)

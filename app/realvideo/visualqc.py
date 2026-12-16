@@ -138,8 +138,8 @@ def sheet(settings: Settings, file: Path, data: dict) -> dict:
     return {"status": "fail" if faults else "pass", "seen": str(d.get("seen") or "")[:300], "faults": faults, "note": ""}
 
 
-_FIT = {"type": "object", "required": ["seen", "fit", "why"], "properties": {
-    "seen": {"type": "string"}, "fit": {"type": "string", "enum": ["yes", "partly", "no"]}, "why": {"type": "string"}}}
+_FIT = {"type": "object", "required": ["seen", "other_place", "screen_or_chart", "fit", "why"], "properties": {
+    "seen": {"type": "string"}, "other_place": {"type": "boolean"}, "screen_or_chart": {"type": "boolean"}, "fit": {"type": "string", "enum": ["yes", "partly", "no"]}, "why": {"type": "string"}}}
 
 
 def fits(settings: Settings, file: Path, kind: str, narration: str, title: str = "", wanted: str = "") -> dict:
@@ -161,13 +161,17 @@ def fits(settings: Settings, file: Path, kind: str, narration: str, title: str =
     prompt = (
         "A picture editor found this stock " + ("clip (3 frames)" if kind == "video" else "picture") + " for one sentence of a video.\n"
         f"Video: {title[:200]}\nSentence: {narration[:600]}\nWanted: {wanted[:200]}\n\n"
-        "First say in 'seen' what is really visible. Then 'fit': yes = a viewer understands why this picture is shown here; partly = same subject area, "
+        "First say in 'seen' what is really visible. other_place = true when the video is about a real place, building or person and this picture shows a "
+        "different one (an Indian temple in a video about a Cambodian temple). screen_or_chart = true for a screenshot, web page, diagram, chart, "
+        "poster or a picture that is mostly text. Then 'fit': yes = a viewer understands why this picture is shown here; partly = same subject area, "
         "nothing wrong; no = another subject, a different named place or person than the sentence says, or something that misleads the viewer. "
         "'why' is one short sentence.")
     try:
         d = gemini.generate_json(replace(settings, text_judge=True), prompt, _FIT, temperature=0.0, images=pics)
     except ProviderError as e:
         return {"fit": "unchecked", "seen": "", "why": f"The picture check could not run: {str(e)[:160]}"}
+    if d.get("other_place") or d.get("screen_or_chart"):  # "partly" was given to an Indian temple in an Angkor video (2026-12-17)
+        d["fit"] = "no"
     return {"fit": d.get("fit") if d.get("fit") in ("yes", "partly", "no") else "unchecked", "seen": str(d.get("seen") or "")[:300],
             "why": str(d.get("why") or "")[:240]}
 

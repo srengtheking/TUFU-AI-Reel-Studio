@@ -71,3 +71,21 @@ def test_channel_profiles_are_data_and_reach_the_prompts(client, settings):
     assert client.post("/api/channels", json=body | {"langs": ["th"]}).status_code == 422
     assert client.post("/api/channels", json=p | {"id": "nope"}).status_code == 404
     assert client.delete(f"/api/channels/{p['id']}").status_code == 200 and client.get("/api/channels").json()["active"] == ""
+
+
+def test_one_plan_does_not_use_the_same_subject_twice(settings, monkeypatch):
+    from app import topics
+    from app.assistant import planner, research
+
+    asked = []
+    lists = {"km": ["អង្គរវត្ត"], "en": ["Angkor Wat again", "Tonle Sap lake"]}
+
+    def suggest(s, cat, lang, **k):
+        asked.append(k["planned"])
+        return {"topics": list(lists[lang]), "source": "t"}
+
+    monkeypatch.setattr(topics, "suggest", suggest)
+    monkeypatch.setattr(research, "search", lambda s, q, lang, n=1: [{"title": "Tonle Sap" if "Tonle" in q else "Angkor Wat", "url": "https://en.wikipedia.org/"}])
+    monkeypatch.setattr(research, "summary", lambda s, title, lang: {"title": title, "url": f"https://en.wikipedia.org/wiki/{title}", "extract": "x"})
+    items = planner.create(settings, planner.PlanIn(per_day=2, days=1, categories=["cambodian_history"], langs=["km", "en"]))["items"]
+    assert {i["topic"] for i in items} == {"អង្គរវត្ត", "Tonle Sap lake"} and asked == [[], ["អង្គរវត្ត"]]

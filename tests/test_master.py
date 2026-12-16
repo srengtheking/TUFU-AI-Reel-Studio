@@ -446,3 +446,31 @@ def test_queue_stops_posting_to_an_account_removed_during_the_day(settings, wire
         c.execute("UPDATE agent_tasks SET next_at=0 WHERE status='waiting'")
     _drain(settings)
     assert service.list_jobs(settings) == []
+
+
+def test_the_last_video_of_the_daily_limit_is_made(settings, wired, monkeypatch):
+    from dataclasses import replace
+
+    from app import capacity, master
+
+    monkeypatch.setattr(capacity, "reel", lambda s: {"pc_minutes": 0.1})
+    settings = replace(settings, daily_video_limit=2)
+    master.save_config(settings, wired["cfg"].model_copy(update={"daily_target": 2, "times": ["23:58", "23:59"]}))
+    _drain(settings, 60)
+    tasks = master.get_run(settings, master.runs(settings)[0]["id"])["tasks"]
+    assert [t["status"] for t in tasks if t["kind"] == "render"] == ["done", "done"]  # the second one counted itself and was skipped
+    assert wired["calls"]["render"] == 2 and master._room_today(settings, master.config(settings)) == 0
+
+
+def test_a_skipped_video_can_be_retried(settings, wired, monkeypatch):
+    from app import master
+
+    monkeypatch.setattr(master, "_room_today", lambda s, cfg, own="": 0 if own else 1)
+    _drain(settings)
+    run = master.runs(settings)[0]["id"]
+    render = next(t for t in master.get_run(settings, run)["tasks"] if t["kind"] == "render")
+    assert render["status"] == "skipped" and "limit" in render["error"]
+    monkeypatch.setattr(master, "_room_today", lambda s, cfg, own="": 1)
+    master.retry_task(settings, render["id"])
+    _drain(settings)
+    assert {t["status"] for t in master.get_run(settings, run)["tasks"]} == {"done"}

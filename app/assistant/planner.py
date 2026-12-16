@@ -68,6 +68,20 @@ def _decode(r) -> dict:  # type: ignore[no-untyped-def]
     return d
 
 
+def _source(settings: Settings, b: PlanIn, topic: str, lang: str, notes: list[str]) -> list[dict]:
+    """The Wikipedia page of a topic (its language first, then English), or []."""
+    if not b.research:
+        return []
+    try:
+        hits = research.search(settings, topic, lang, n=1) or (research.search(settings, topic, "en", n=1) if lang != "en" else [])
+        sm = research.summary(settings, hits[0]["title"], "km" if "km.wikipedia" in hits[0]["url"] else "en") if hits else None
+    except ProviderError as e:
+        notes.append(f"research skipped: {e}")
+        b.research = False  # offline: do not retry for every item
+        return []
+    return [{"name": f"Wikipedia: {sm['title']}", "url": sm["url"], "retrieved_at": time.time(), "evidence": sm["extract"][:1500]}] if sm else []
+
+
 def create(settings: Settings, b: PlanIn) -> dict:
     from .. import topics
 
@@ -92,7 +106,8 @@ def create(settings: Settings, b: PlanIn) -> dict:
         need[key] = need.get(key, 0) + 1
     notes = []
     for (cat, lg), n in need.items():
-        s = topics.suggest(settings, cat, lg, custom=b.custom_topics if cat == "custom" else None, n=n, use_llm=b.use_llm)
+        s = topics.suggest(settings, cat, lg, custom=b.custom_topics if cat == "custom" else None, n=n + 2, use_llm=b.use_llm,
+                           planned=[t for ts in pool.values() for t in ts])
         pool[(cat, lg)] = list(s["topics"])
         for tp in s["topics"]:
             sources_of[tp] = s["source"]
@@ -101,29 +116,28 @@ def create(settings: Settings, b: PlanIn) -> dict:
     pid = uuid.uuid4().hex
     now = time.time()
     rows, seen = [], []
+    pages: dict[str, str] = {}  # Wikipedia pages of this plan: the Khmer and the English topic can be the same subject in other words
     for i in range(total):
         cat, lg = cats[i % len(cats)], langs[(i // len(cats)) % len(langs)]
         if not pool[(cat, lg)]:
             continue
         topic = pool[(cat, lg)].pop(0)
+        srcs = _source(settings, b, topic, lg, notes) if cat not in FICTION else []
+        passed_over = []
+        while srcs and srcs[0]["url"] in pages and pool[(cat, lg)]:
+            passed_over.append(topic)
+            topic = pool[(cat, lg)].pop(0)
+            srcs = _source(settings, b, topic, lg, notes)
+        pool[(cat, lg)] += passed_over  # better a flagged repeat later than an empty slot
+        same = pages.get(srcs[0]["url"], "") if srcs else ""
+        pages |= {x["url"]: topic for x in srcs if not same}
         dup = research.duplicates(settings, topic)
         in_plan = [s for s in seen if s.lower() == topic.lower()]
         seen.append(topic)
-        srcs = []
-        if b.research and cat not in FICTION:
-            try:
-                hits = research.search(settings, topic, lg, n=1) or (research.search(settings, topic, "en", n=1) if lg != "en" else [])
-                if hits:
-                    sm = research.summary(settings, hits[0]["title"], "km" if "km.wikipedia" in hits[0]["url"] else "en")
-                    if sm:
-                        srcs.append({"name": f"Wikipedia: {sm['title']}", "url": sm["url"], "retrieved_at": time.time(), "evidence": sm["extract"][:1500]})
-            except ProviderError as e:
-                notes.append(f"research skipped: {e}")
-                b.research = False  # offline: do not retry for every item
         day = start + timedelta(days=i // b.per_day)
         rows.append((uuid.uuid4().hex, pid, day.isoformat(), times[i % b.per_day], json.dumps(plats), cat, topic,
                      b.audience or AUDIENCE[lg], lg, b.seconds, hook_for(topic, lg), json.dumps(srcs, ensure_ascii=False),
-                     sources_of.get(topic, ""), (dup["duplicates"][0]["topic"] if dup["is_duplicate"] else (in_plan[0] if in_plan else "")),
+                     sources_of.get(topic, ""), (dup["duplicates"][0]["topic"] if dup["is_duplicate"] else (in_plan[0] if in_plan else same)),
                      now, now))
     if not rows:
         raise PlannerError("No unused topics left for these categories. Add custom topics or choose other categories.")
@@ -329,6 +343,11 @@ def make_reel(settings: Settings, iid: str, overrides: dict | None = None) -> di
     body = {"topic": it["topic"], "lang": it["lang"], "seconds": it["seconds"], "script": it["script"], "title": it["topic"][:200],
             "scheduled_for": f"{it['day']}T{it['time']}" if it["time"] else it["day"],
             "notes": (f"From content plan. Hook: {it['hook']}. Sources: {srcs}")[:2000]} | (overrides or {})
+    if it["category"] in FICTION and "visuals" not in body:  # stock photos cannot show an invented story
+        from ..providers import aiimage
+
+        if aiimage.status(settings).get("ready"):
+            body["visuals"] = {"source": "ai"}
     req = AutoReelRequest.model_validate(body)
     job = JobRepo(settings).create("auto", req.model_dump(), title=req.title or it["topic"][:80], scheduled_for=req.scheduled_for, notes=req.notes)
     topics.record(settings, it["topic"], category=it["category"], lang=it["lang"], source="plan", job_id=job["id"])

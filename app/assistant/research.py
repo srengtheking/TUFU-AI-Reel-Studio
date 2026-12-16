@@ -295,6 +295,18 @@ def _plain(s: str) -> str:
     return re.sub(r"[\W_]+", " ", s.lower()).strip()
 
 
+def _patient(fn, *a, **k):  # type: ignore[no-untyped-def]
+    """Anonymous calls are limited (seen 2026-12-17 after a few checks in a row). A fact check runs in the background: wait it out, twice."""
+    for wait in (20, 40):
+        try:
+            return fn(*a, **k)
+        except ResearchError as e:
+            if "429" not in str(e):
+                raise
+            time.sleep(wait)
+    return fn(*a, **k)
+
+
 def check_claims(settings: Settings, text: str, lang: str = "en", sources: list[dict] | None = None, topic: str = "") -> dict:
     """Every statement of ``text`` against Wikipedia. The text AI lists the claims and compares them with the article text; a verdict counts
     only when the sentence it quotes really stands in that article. Anything else is "not_found", which means unverified, not false."""
@@ -314,9 +326,9 @@ def check_claims(settings: Settings, text: str, lang: str = "en", sources: list[
         wanted = [(s["url"].rsplit("/", 1)[-1], "km" if "km.wikipedia" in s["url"] else "en") for s in sources or [] if "wikipedia.org/wiki/" in s.get("url", "")]
         for q in list(dict.fromkeys([topic if lang == "en" and topic else "", *[c["query"] for c in facts]])):
             if q and len(docs) + len(wanted) < 5:
-                wanted += [(h["title"], "en") for h in search(settings, q, "en", n=1)]
+                wanted += [(h["title"], "en") for h in _patient(search, settings, q, "en", n=1)]
         for title, lg in dict.fromkeys((unquote(a).replace("_", " "), b) for a, b in wanted):
-            if len(docs) < 5 and (body := article(settings, title, lg)):
+            if len(docs) < 5 and (body := _patient(article, settings, title, lg)):
                 docs[title] = {"title": title, "lang": lg, "text": body, "url": f"https://{lg}.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}"}
     results: dict[int, dict] = {}
     pages = list(docs.values())

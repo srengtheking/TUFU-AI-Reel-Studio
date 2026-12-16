@@ -199,7 +199,7 @@ def compare() -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--writer", default="")
-    ap.add_argument("--judge", default="gemini:gemma-4-31b-it", help="provider:model, or none (write only)")
+    ap.add_argument("--judge", default="gemini:gemini-3.5-flash-lite", help="provider:model, or none (write only)")
     ap.add_argument("--only", default="", help="one category")
     ap.add_argument("--compare", action="store_true")
     a = ap.parse_args()

@@ -185,3 +185,21 @@ def test_film_lines_are_rewritten_judged_and_flagged(settings, monkeypatch):
     assert [(x["scene"], x["code"]) for x in left] == [(1, "khmer")]
     monkeypatch.setattr(khmer_quality, "can_judge", lambda s: False)
     assert khmer_quality.polish_lines(settings, [{"en": "a", "km": draft, "who": "x"}]) == ([draft], [])
+
+
+def test_fact_check_waits_when_wikipedia_limits_requests(monkeypatch):
+    from app.assistant import research
+
+    waits, answers = [], [research.ResearchError("HTTP 429"), research.ResearchError("HTTP 429"), "page"]
+
+    def call():
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+
+    monkeypatch.setattr(research.time, "sleep", waits.append)
+    assert research._patient(call) == "page" and waits == [20, 40]
+    answers[:] = [research.ResearchError("HTTP 500")]
+    with pytest.raises(research.ResearchError, match="500"):
+        research._patient(call)

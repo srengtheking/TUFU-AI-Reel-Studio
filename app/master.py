@@ -498,16 +498,17 @@ def _plan(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     return {"plan_id": plan["id"], "items": [i["id"] for i in items]}
 
 
-def _room_today(settings: Settings, cfg: MasterConfig) -> int:
-    """Videos still allowed today under DAILY_VIDEO_LIMIT, counting scheduler and agent renders together."""
+def _room_today(settings: Settings, cfg: MasterConfig, own: str = "") -> int:
+    """Videos still allowed today under DAILY_VIDEO_LIMIT, counting scheduler and agent renders together. ``own``: the asking
+    render task, which is already marked running and must not count itself."""
     from .scheduler import _generated_today
 
     limit = settings.daily_video_limit or 99
     start = _local_now(settings).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     with session(settings) as c:
         sched = _generated_today(c, settings)
-        mine = c.execute("SELECT COUNT(*) FROM agent_tasks WHERE kind='render' AND status IN ('done','waiting','running') AND started_at>=?",
-                         (start,)).fetchone()[0]
+        mine = c.execute("SELECT COUNT(*) FROM agent_tasks WHERE kind='render' AND status IN ('done','waiting','running') AND started_at>=? AND id<>?",
+                         (start, own)).fetchone()[0]
     from . import capacity
 
     # one heavy job at a time: never plan more than fits before midnight, with a margin for other work
@@ -665,7 +666,7 @@ def _render(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
             notify(settings, f"manual-video:{it['id']}", "info", "Video waiting for you (manual mode)",
                    f"'{it['topic']}' is scripted. Check it and press Make reel in the Content planner.", "#/planner")
             raise Skip("Manual mode: the video is made when you press Make reel", "scripted")
-        if _room_today(settings, cfg) <= 0:
+        if _room_today(settings, cfg, t["id"]) <= 0:
             raise Skip(f"Daily video limit reached (DAILY_VIDEO_LIMIT={settings.daily_video_limit})")
         over = {"options": {"export": cfg.export}} if cfg.export != "standard" else None
         try:
@@ -885,6 +886,9 @@ def retry_task(settings: Settings, task_id: str) -> dict:
         c.execute("UPDATE agent_tasks SET status='pending', error='', updated_at=? WHERE run_id=? AND item_id=? AND status='skipped' "
                   "AND error LIKE 'Skipped: %'", (time.time(), t["run_id"], t["item_id"]))
         c.execute("UPDATE agent_runs SET status='running', updated_at=? WHERE id=?", (time.time(), t["run_id"]))
+        # the skip also marked the plan item; left like that, the retried task would be skipped again at once
+        c.execute("UPDATE plan_items SET status=CASE WHEN script<>'' THEN 'scripted' ELSE 'planned' END, updated_at=? WHERE id=? AND status='skipped'",
+                  (time.time(), t["item_id"]))
     decide(settings, "system", "retry", f"You retried {t['kind']}", run_id=t["run_id"], item_id=t["item_id"])
     return _task_row(settings, task_id)
 

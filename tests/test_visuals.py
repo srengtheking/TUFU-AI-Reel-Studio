@@ -1335,6 +1335,38 @@ def test_a_picture_that_does_not_fit_the_sentence_is_not_used(settings, monkeypa
 
     got = run(lambda a: {"fit": "yes" if a["id"] == "2" else "no", "why": "a temple in Thailand"})
     assert got and got[1].id == "2" and sum("rejected" in n for n in notes) == 2
+    assert run(lambda a: {"fit": "no", "why": "x"}) is None
     looked = []
-    assert run(lambda a: looked.append(a) or {"fit": "no", "why": "x"}) is None and len(looked) == visuals.MAX_LOOKS
+    assert run(lambda a: looked.append(a) or {"fit": "stop", "why": ""}) is None and len(looked) == 1
+    partly: list = []
+    got = visuals._try_stock(settings, ["pexels"], "angkor temple", "image", (1080, 1920), 4, set(), "", None, notes,
+                             lambda a: {"fit": "partly", "why": "similar"}, partly)
+    assert got is None and len(partly) == 4  # second choices; the caller takes the first when nothing fits
     assert run(lambda a: {"fit": "unchecked", "why": "busy"})[1].id == "0"  # a busy checker does not stop production
+
+
+def test_planned_searches_keep_the_subject_and_wrong_places_are_refused(settings, monkeypatch, tmp_path):
+    import cv2
+    import numpy as np
+
+    from app.providers import gemini, keywords, llm
+    from app.realvideo import visualqc
+
+    monkeypatch.setattr(llm, "order", lambda s: ["gemini"])
+    answer = {"subject": "Angkor Wat temple", "scenes": [{"queries": ["Angkor Wat aerial!", "Angkor Wat towers"], "picture": "The towers at dawn."}]}
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: answer)
+    assert keywords.plan(settings, "Angkor", [{"narration": "Did you know?"}])["scenes"][0]["queries"] == ["Angkor Wat aerial", "Angkor Wat towers"]
+    assert keywords.plan(settings, "Angkor", [{"narration": "a"}, {"narration": "b"}]) == {}  # wrong count: the old way is used
+    pic = tmp_path / "a.jpg"
+    cv2.imwrite(str(pic), np.full((64, 64, 3), 120, np.uint8))
+    for extra, fit in (({}, "partly"), ({"other_place": True}, "no"), ({"screen_or_chart": True}, "no")):
+        monkeypatch.setattr(gemini, "generate_json", lambda *a, extra=extra, **k: {"seen": "a temple", "fit": "partly", "why": "w"} | extra)
+        assert visualqc.fits(settings, pic, "image", "Angkor Wat is old.", "Angkor")["fit"] == fit
+
+
+def test_a_reel_with_empty_backgrounds_is_held():
+    from app import agent
+
+    job = {"params": {"visuals": {"source": "auto"}}, "result": {"auto": {"visuals": [{"source": "stock:openverse"}, {"source": "template"}]}}}
+    assert "scene 2 of 2" in agent.empty_backgrounds(job)[0]
+    assert agent.empty_backgrounds(job | {"params": {"visuals": {"source": "template"}}}) == []
