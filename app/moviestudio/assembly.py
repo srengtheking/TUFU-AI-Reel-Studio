@@ -181,10 +181,11 @@ def credit_rows(settings: Settings, project: dict, sp: dict, sb: dict, music_cre
     speakers = {str(d.get("character") or "").lower() for sc in sp.get("scenes") or [] for d in sc.get("dialogue") or []}
     for c in characters.list_characters(settings, project["universe"]):
         if c["kind"] == "narrator" or c["name"].lower() in speakers:
-            v = (c.get("voice") or {}).get("voice_id") or ""
+            voice = c.get("voice") or {}
+            v = voice.get("voice_id") or ""
             vname = v.split("-")[-1].replace("Neural", "") if v else "default"
             who = lab["narrator"] if c["kind"] == "narrator" else c["name"]
-            rows.append(("", f"{who} · {vname} (Edge TTS)"))
+            rows.append(("", f"{who} · VoxCPM2" if voice.get("preset_id") else f"{who} · {vname} (Edge TTS)"))
     sources = {str(f.get("image_source") or "") for f in sb["frames"]}
     # short model names ("LCM_Dreamshaper_v7", not "SimianLuo/LCM_Dreamshaper_v7"): long tokens cannot wrap
     ai = sorted({(s.split("(", 1)[1].rstrip(")") if "(" in s else s).split("/")[-1] for s in sources if s.startswith("ai_image")})

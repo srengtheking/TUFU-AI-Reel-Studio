@@ -2,7 +2,8 @@
 
 ``""`` (a request without a profile) is the model's official setting and stays exactly as it was. A faster profile is only
 used when somebody chose it, or chose AUTO, and the clip records which one made it. Times come from clips measured on this
-hardware (``benchmarks.jsonl``, written by scripts/bench_local_video.py --record), scaled by pixels, frames and steps; without a measurement there is no estimate.
+hardware (``benchmarks.jsonl``, written by scripts/bench_local_video.py --record), scaled by pixels, frames and steps; without a
+measurement there is no estimate.
 
 EasyCache (part of ComfyUI) skips sampling steps whose result would hardly change; 0 = off.
 """
@@ -15,6 +16,7 @@ from ..config import Settings
 from . import comfy_templates as ct
 
 NAMES = ("auto", "fast", "balanced", "high", "custom")
+GROWTH = 1.5  # sampling time when a clip gets longer or larger: 1.97 x the frames took 2.75 x as long (Wan 2.1 1.3B, RTX 2050)
 AUTO_HIGH_MAX_S = 2  # AUTO keeps the full setting for clips up to this length and uses BALANCED above
 
 
@@ -72,7 +74,7 @@ def estimate(settings: Settings, t: ct.Template, p: Plan, seconds: float) -> dic
     ratio = want / work(best["width"], best["height"], best["frames"])
     steps = p.steps / max(1, int(best.get("steps") or t.steps))
     fixed = min(float(best.get("fixed_s") or 0), float(best["took_s"]))  # text encoder, loading and decoding: not per step
-    took = fixed * ratio + (float(best["took_s"]) - fixed) * steps * ratio
+    took = fixed * ratio + (float(best["took_s"]) - fixed) * steps * (ratio**GROWTH if ratio > 1 else ratio)
     return {"seconds": round(took), "vram_mb": best.get("vram_peak_mb"), "exact": abs(ratio - 1) < 0.01 and abs(steps - 1) < 0.01}
 
 

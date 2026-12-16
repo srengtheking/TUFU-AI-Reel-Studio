@@ -166,7 +166,8 @@ def test_qc_moves_effect_off_the_voice_and_flags_timing(tmp_path):
     assert e["mute"] or not 1.0 <= e["start"] < 3.0
     stems = mixer.render_stems(fixed, [tmp_path / "v.wav"], 5.0, {})
     out, _ = mixer.mix(stems, fixed)
-    assert any(i["type"] == "av_sync" for i in qc.check(fixed, stems, out, 3.0, {}))  # dialogue runs past the picture
+    assert any(i["type"] == "av_sync" for i in qc.check(fixed, stems, out, 7.0, {}))  # dialogue runs past the picture
+    assert not any(i["type"] == "av_sync" for i in qc.check(fixed, stems, out, 3.0, {}))  # the picture goes on after the last line
 
 
 def test_qc_missing_dialogue_and_identity(tmp_path):

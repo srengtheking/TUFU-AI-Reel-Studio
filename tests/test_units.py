@@ -331,6 +331,7 @@ def test_khmer_audio_routes_to_khmer_whisper_model(settings, monkeypatch, tmp_pa
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
     monkeypatch.setattr(transcribe, "_model_cache", {})
+    monkeypatch.setattr(transcribe, "_speech_spans", lambda samples: [(0.0, 1.0)])
     wav = tmp_path / "a.wav"
     with wave.open(str(wav), "wb") as w:
         w.setnchannels(1)
@@ -354,6 +355,42 @@ def test_khmer_audio_routes_to_khmer_whisper_model(settings, monkeypatch, tmp_pa
     transcribe.transcribe(config.get_settings(), wav, "km")  # Khmer chosen: general model not used
     assert [c[0] for c in calls] == ["someone/whisper-small-khmer-ct2"]
     assert transcribe.khmer_unspace("Hello world ក ខ�") == "Hello world ក​ខ"
+
+
+def test_khmer_windows_are_cut_in_pauses():
+    import numpy as np
+
+    from app.providers.transcribe import khmer_windows
+
+    x = np.ones(16000 * 14, dtype="float32") * 0.3
+    x[int(4.5 * 16000): int(4.8 * 16000)] = 0.001  # a short pause inside a long stretch of speech
+    got = khmer_windows(x, [(0.5, 9.0), (9.3, 10.0), (12.5, 13.5)], 6.0)
+    assert abs(got[0][1] - 4.65) < 0.12 and got[0][0] == 0.5  # cut in the pause, not after exactly 6 s
+    assert got[1][0] == got[0][1] and got[1][1] == 10.0  # the short piece after a 0.3 s gap is joined
+    assert got[2] == (12.5, 13.5)  # a real pause stays outside
+    assert all(b - a <= 6.0 for a, b in got) and khmer_windows(x, [], 6.0) == []
+
+
+def test_looping_khmer_window_is_decoded_again_in_smaller_pieces(monkeypatch):
+    import types
+
+    import numpy as np
+
+    from app.providers import transcribe
+
+    asked = []
+
+    class Model:
+        def transcribe(self, y, **kw):
+            assert kw["condition_on_previous_text"] is False
+            asked.append(round(len(y) / 16000, 1))
+            long = len(y) > 4 * 16000
+            return [types.SimpleNamespace(text="រ រ រ រ រ រ រ រ" if long else "ទន្លេ")], None
+
+    monkeypatch.setattr(transcribe, "_speech_spans", lambda samples: [(0.0, 5.0)])
+    got = list(transcribe._khmer_segments(Model(), np.zeros(5 * 16000, dtype="float32"), 6))
+    assert asked[0] == 5.0 and len(asked) > 2 and max(asked[1:]) <= 3.0 and {g.text for g in got} == {"ទន្លេ"}
+    assert got[0].start == 0.0 and got[-1].end == 5.0 and got[0].end == got[1].start
 
 
 def test_realign_corrected_khmer_script_to_whisper_timing():

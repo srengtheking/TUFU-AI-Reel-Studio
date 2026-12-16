@@ -106,7 +106,7 @@ def test_a_project_without_storyboard_is_prepared_then_directed(client, run_jobs
 
     monkeypatch.setattr(script, "translate_lines", lambda s, lines, t: [f"{KM} {i}។" for i, _ in enumerate(lines)])
     p = _project(client, lang="km")
-    r = client.post("/api/director/productions", json={"project_id": p["id"], "mode": "assisted", "genre": "drama"})
+    r = client.post("/api/director/productions", json={"project_id": p["id"], "mode": "assisted", "genre": "drama", "gen_quality": "balanced"})
     assert r.status_code == 201, r.text
     out = r.json()
     pid = out["id"]

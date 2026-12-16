@@ -38,6 +38,7 @@ ACTIONS = (
     ("running", ("run", "runs", "running", "chase", "chases", "flee", "flees", "rush", "rushes", "sprint")),
     ("fighting", ("fight", "fights", "battle", "strike", "strikes", "attack", "attacks", "confront", "confronts", "struggle")),
     ("dancing", ("dance", "dances", "dancing")),
+    ("rowing", ("row", "rows", "rowing", "paddle", "paddles", "paddling")),
     ("walking", ("walk", "walks", "walking", "stroll", "wander", "wanders", "steps", "enter", "enters", "approach", "approaches")),
     ("sitting", ("sit", "sits", "sitting", "kneel", "kneels", "kneeling", "crouch", "crouches")),
     ("turning", ("turn", "turns", "turning", "looks back", "spins")),
@@ -49,7 +50,8 @@ ACTIONS = (
 )
 ACTION_TEXT = {
     "running": "runs forward, arms pumping, hair and clothes moving", "fighting": "moves in a fast defensive struggle",
-    "dancing": "dances with flowing body movement", "walking": "walks forward with natural steps, arms swinging slightly",
+    "dancing": "dances with flowing body movement", "rowing": "rows the boat with steady strokes, arms and back moving",
+    "walking": "walks forward with natural steps, arms swinging slightly",
     "sitting": "sits and shifts naturally, breathing visibly", "turning": "turns the head and shoulders slowly",
     "crying": "cries softly, shoulders trembling", "laughing": "laughs, head tilting back", "gesturing": "gestures with one hand",
     "holding": "handles an object carefully with both hands", "standing": "stands, shifting weight, blinking and breathing",
@@ -64,7 +66,8 @@ ENVIRONMENT = (
     (("sky", "cloud", "sunset", "sunrise", "dawn", "dusk"), "clouds drift across the sky"),
     (("wind", "storm", "breeze"), "wind moves hair and clothes"),
     (("market", "crowd", "village", "street", "city"), "people move in the background"),
-    (("car", "boat", "bus", "motorbike", "tuk-tuk", "cart"), "a vehicle moves in the background"),
+    (("boat", "canoe"), "the boat glides on the water"),
+    (("car", "bus", "motorbike", "tuk-tuk", "cart"), "a vehicle moves in the background"),
     (("glow", "glowing", "magic", "portal", "light"), "light shimmers and changes softly"),
 )
 EXPRESSIONS = (
@@ -200,7 +203,7 @@ def plan_scene(scene: dict, cast: dict[str, dict], lang: str, *, clip_seconds: f
         subjects = []
         for name in focus or []:
             ch = cast.get(name.lower())
-            act = "talking" if line and name == who else action_of(_sentence_for(name, visual))
+            act = "talking" if line and name == who else action_of(_sentence_for(name, visual) or (visual if len(focus) == 1 else ""))
             own = next((d for d in lines if d.get("character") == name), None)
             subjects.append({
                 "character": name, "position": positions.get(name, "center"), "action": act,

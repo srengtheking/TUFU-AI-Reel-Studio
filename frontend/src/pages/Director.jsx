@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, useToast } from "../components/ui.jsx";
+import VideoQuality from "../components/VideoQuality.jsx";
 
 const Pick = ({ options, ...rest }) => <Select {...rest} options={options.map(([value, label]) => ({ value, label }))} />;
 const DONE = ["accepted", "owner_accepted"];
@@ -78,7 +79,7 @@ function NewDirection({ opts, onDone }) {
   const { t, w } = useI18n();
   const toast = useToast();
   const [projects, setProjects] = useState([]);
-  const [o, setO] = useState({ project_id: "", version: 0, genre: "", mode: "auto", aspect: "9:16", clip_seconds: 5 });
+  const [o, setO] = useState({ project_id: "", version: 0, genre: "", mode: "auto", aspect: "9:16", clip_seconds: 5, gen_quality: "high" });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api("/api/movie-projects").then(setProjects).catch(() => setProjects([]));
@@ -123,6 +124,13 @@ function NewDirection({ opts, onDone }) {
           <FiPlay aria-hidden="true" /> {t("dr_start_directing")}
         </button>
       </div>
+      <VideoQuality
+        value={{ quality: o.gen_quality }}
+        onChange={(v) => setO((x) => ({ ...x, gen_quality: v.quality }))}
+        aspect={o.aspect}
+        seconds={o.clip_seconds}
+        custom={false}
+      />
       <p className="muted small">{t("dr_new_note")}</p>
     </section>
   );

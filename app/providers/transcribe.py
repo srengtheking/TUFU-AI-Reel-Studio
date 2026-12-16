@@ -175,19 +175,13 @@ def _transcribe(
         # ``segments`` from the first call is lazy, so detection cost nothing extra. The fine-tune spends
         # roughly one token per byte of Khmer, so 30 s windows hit Whisper's 448-token limit and the text
         # is cut off; 6 s windows were best in our benchmark (CER 0.18 vs 0.73 at 30 s).
-        km_model = _load(settings, km_ref)
-        # No vocabulary prompt here: this model spends ~1 token per byte of Khmer, and a prompt would take tokens
-        # from the 448-token window (the cause of the cut-off output measured before). Dictionary corrections
-        # below still apply.
-        segments, info = km_model.transcribe(  # type: ignore[attr-defined]
-            samples, language="km", vad_filter=True, word_timestamps=False,
-            chunk_length=settings.whisper_km_chunk,
-        )
+        # No vocabulary prompt here either: a prompt takes tokens from that window. Dictionary corrections below still apply.
+        segments, info = _khmer_segments(_load(settings, km_ref), samples, settings.whisper_km_chunk), None
         used_model = settings.whisper_model_km
     out = []
     fixes = 0
     vocab = lexicon.entries(settings, detected) if detected in lexicon.LANGS else []
-    total = max(1.0, float(getattr(info, "duration", 0) or 1))
+    total = max(1.0, len(samples) / 16000)
     for seg in segments:
         if check:
             check()
@@ -228,6 +222,61 @@ def _transcribe(
             "(Whisper base and small were tested on Khmer and neither produced Khmer script.)"
         )
     return {"language": detected, "segments": out, "notes": notes, "model": used_model}
+
+
+def _speech_spans(samples) -> list[tuple[float, float]]:  # type: ignore[no-untyped-def]
+    """Start/end seconds of speech (the voice detector that comes with faster-whisper)."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    found = get_speech_timestamps(samples, VadOptions(min_silence_duration_ms=500, speech_pad_ms=200))
+    return [(x["start"] / 16000, x["end"] / 16000) for x in found]
+
+
+def khmer_windows(samples, spans: list[tuple[float, float]], longest: float, shortest: float = 3.0):  # type: ignore[no-untyped-def]
+    """Pieces of at most ``longest`` seconds that start and end in pauses: speech spans close together are joined, long ones are cut
+    at their quietest moment. Fixed 6 s windows cut words in two and sent the model into repetition loops."""
+    import numpy as np
+
+    hop = 320  # 20 ms
+    shortest = min(shortest, longest / 2)
+    out: list[tuple[float, float]] = []
+    for a, b in spans:
+        while b - a > longest:
+            lo, hi = int((a + shortest) * 16000), int((a + longest) * 16000)
+            part = samples[lo:hi]
+            n = len(part) // hop
+            power = (part[: n * hop].reshape(n, hop) ** 2).mean(axis=1)
+            cut = a + shortest + (int(np.argmin(np.convolve(power, np.ones(5) / 5, "same"))) + 0.5) * hop / 16000
+            out.append((a, cut))
+            a = cut
+        if out and b - out[-1][0] <= longest and a - out[-1][1] < 1.0:
+            out[-1] = (out[-1][0], b)
+        else:
+            out.append((a, b))
+    return out
+
+
+def _khmer_segments(model, samples, longest: int):  # type: ignore[no-untyped-def]
+    """Decode Khmer window by window, each on its own: text carried over from the window before spreads its mistakes. A window that
+    still loops is decoded again in smaller pieces. Measured on real speech: see docs/KHMER_ACCEPTANCE.md."""
+    from types import SimpleNamespace
+
+    from ..textcheck import loops
+
+    def decode(a: float, b: float) -> str:
+        found, _ = model.transcribe(samples[int(a * 16000): int(b * 16000)], language="km", vad_filter=False, word_timestamps=False,
+                                    condition_on_previous_text=False, chunk_length=longest)
+        return " ".join(x.text.strip() for x in found).strip()
+
+    for a, b in khmer_windows(samples, _speech_spans(samples), float(longest)):
+        text = decode(a, b)
+        if b - a > 2 and loops(khmer_unspace(text)):
+            parts = [(x, y, decode(x, y)) for x, y in khmer_windows(samples, [(a, b)], (b - a) * 0.6, 1.0)]
+            if not any(loops(khmer_unspace(p[2])) for p in parts):
+                yield from (SimpleNamespace(start=x, end=y, text=p) for x, y, p in parts if p)
+                continue
+        if text:
+            yield SimpleNamespace(start=a, end=b, text=text)
 
 
 def _km_model_ref(settings: Settings) -> str:

@@ -225,6 +225,8 @@ def test_quality_estimate_needs_a_measurement(settings, monkeypatch):
     assert e == {"seconds": 470, "vram_mb": 3889, "exact": True}
     half = q.estimate(settings, t, q.plan(t, "custom", "9:16", 2, steps=15), 2)
     assert half["seconds"] == 265 and not half["exact"]
+    longer = q.estimate(settings, t, high, 4)["seconds"]
+    assert longer > e["seconds"] * 65 / 33 * 1.1  # a longer clip takes more than its share of extra time
     assert q.estimate(settings, t, q.plan(t, "balanced", "9:16", 2), 2)["seconds"] is None  # never timed with the cache
 
 

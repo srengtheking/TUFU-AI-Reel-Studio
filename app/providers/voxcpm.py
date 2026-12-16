@@ -146,11 +146,13 @@ def synth_sentence(
         "prompt_text": (ref_text or None) if not control else None,
     }
     url = base_url(settings)
+    gpu_error = ""
     try:
         r = httpx.post(url + "/synthesize", json=body, timeout=settings.voxcpm_timeout)
         if r.status_code == 500 and url != settings.voxcpm_url:  # e.g. another program took the card's memory
             log.warning("GPU voice service failed (%s); using the CPU one", r.text[:200])
             native.failed(url)
+            gpu_error = f"; before that the GPU service failed: {r.text[:200]}"
             r = httpx.post(settings.voxcpm_url + "/synthesize", json=body, timeout=settings.voxcpm_timeout)
     except httpx.TimeoutException as e:
         raise ProviderError(
@@ -159,7 +161,7 @@ def synth_sentence(
         ) from e
     except httpx.HTTPError as e:
         raise ProviderError(
-            f"VoxCPM2 service unavailable ({type(e).__name__}: {str(e)[:120]})"
+            f"VoxCPM2 service unavailable ({type(e).__name__}: {str(e)[:120]}){gpu_error}"
         ) from e
     if r.status_code != 200 or not r.content.startswith(b"RIFF"):
         detail = (
@@ -169,7 +171,7 @@ def synth_sentence(
             )
             else ""
         )
-        raise ProviderError(f"VoxCPM2 failed (HTTP {r.status_code}) {detail}".strip())
+        raise ProviderError(f"VoxCPM2 failed (HTTP {r.status_code}) {detail}{gpu_error}".strip())
     stats = {
         k: float(r.headers[h])
         for k, h in (

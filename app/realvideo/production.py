@@ -205,7 +205,7 @@ def create(settings: Settings, *, source: str, mode: str = "", title: str = "", 
 
 
 def create_pending(settings: Settings, *, project_id: str, title: str, mode: str = "", aspect: str = "9:16", clip_seconds: float = 5.0,
-                   provider: str = "auto", style: str = "realistic", max_shots: int = 120) -> dict:
+                   provider: str = "auto", style: str = "realistic", max_shots: int = 120, gen_quality: str = "") -> dict:
     """A movie production whose storyboard does not exist yet (status ``preparing``, no shots). The movie workflow
     writes the screenplay, character sheets and storyboard, then :func:`plan_from_storyboard` fills in the shots."""
     mode = mode or settings.default_movie_mode
@@ -214,7 +214,8 @@ def create_pending(settings: Settings, *, project_id: str, title: str, mode: str
     now = time.time()
     pid = uuid.uuid4().hex
     st = {"aspect": aspect, "clip_seconds": clip_seconds, "provider": provider, "style": style, "seconds": 0, "prompt": "", "plan": {},
-          "strict": strict(settings, mode), "repair_attempts": settings.video_repair_attempts, "max_shots": max_shots}
+          "strict": strict(settings, mode), "repair_attempts": settings.video_repair_attempts, "max_shots": max_shots,
+          "gen_quality": gen_quality}
     with session(settings) as c:
         c.execute("INSERT INTO real_productions (id, title, source, project_id, storyboard_version, mode, status, settings, shots, "
                   "notes, created_at, updated_at) VALUES (?,?, 'movie', ?, 0, ?, 'preparing', ?, '[]', '[]', ?, ?)",

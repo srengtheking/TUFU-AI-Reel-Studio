@@ -49,6 +49,20 @@ function Wait-StudioHealth([int]$Port = 8090, [int]$TimeoutSec = 180) {
   return $false
 }
 
+function Restore-ContainerCpu([string]$Folder = (Get-TufuRoot)) {
+  # After Windows slept (laptop lid closed), a container with a CPU limit can stay at 0 % for ever: not even "docker kill" ends it.
+  # Setting the limit again releases it (seen and tested with Docker VMM). Only containers started from $Folder are touched.
+  $done = @()
+  foreach ($id in @(& docker ps -q --no-trunc --filter "label=com.docker.compose.project.working_dir=$Folder" 2>$null)) {
+    $c = "$(& docker inspect --format '{{.Name}} {{.HostConfig.NanoCpus}}' $id 2>$null)" -split ' '
+    $cpus = [double]$c[1] / 1e9
+    if ($cpus -le 0) { continue }
+    foreach ($n in @(($cpus + 0.5), $cpus)) { $null = & docker update --cpus ($n.ToString([Globalization.CultureInfo]::InvariantCulture)) $id 2>$null }
+    $done += $c[0].TrimStart('/')
+  }
+  return $done
+}
+
 function Get-ComposeFiles([switch]$Gpu) {
   $files = @("-f", "compose.yaml")
   if ($Gpu) { $files += @("-f", "compose.gpu.yaml") }
