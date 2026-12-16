@@ -54,6 +54,8 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("WORKER_MODE", os.getenv("TEST_WORKER_MODE", "off"))
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # unreachable unless a test overrides
     monkeypatch.setenv("OLLAMA_GPU_URL", "off")  # never reach native Ollama on the test machine
+    monkeypatch.setenv("VOXCPM_GPU_URL", "off")
+    monkeypatch.setenv("IMAGEGEN_GPU_URL", "off")
     monkeypatch.setenv("WHISPER_MODEL", "")  # transcription off: tests never download models
     monkeypatch.setenv("WHISPER_ALLOW_DOWNLOAD", "false")
     monkeypatch.setenv("WHISPER_MODEL_KM", "")  # the host .env may enable a Khmer model
