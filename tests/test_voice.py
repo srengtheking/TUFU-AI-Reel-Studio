@@ -220,3 +220,148 @@ def test_render_falls_back_to_edge_when_voxcpm_fails(client, fake_vox, settings,
     run_jobs()
     job = client.get(f"/api/jobs/{jid}").json()
     assert job["status"] == "failed" and "VoxCPM2" in job["error"]
+
+
+# ------------------------------------------------------------------ the AI queue
+def _hold(settings, started, done, what="clip"):
+    from app.heavy import heavy
+
+    def run():
+        with heavy(settings, what):
+            started.set()
+            done.wait(10)
+
+    t = threading.Thread(target=run)
+    t.start()
+    assert started.wait(3)
+    return t
+
+
+def test_job_outwaits_heavy_wait_and_waiting_is_not_working_time(settings):
+    import dataclasses
+
+    from app import heavy as h
+
+    s = dataclasses.replace(settings, heavy_wait=0)
+    started, done = threading.Event(), threading.Event()
+    t = _hold(s, started, done)
+    from app.providers import ProviderError
+
+    with pytest.raises(ProviderError, match="clip .* is still running"):  # a click gives up after HEAVY_WAIT
+        with h.heavy(s, "click"):
+            pass
+    told = []
+    threading.Timer(2.6, done.set).start()
+    with h.patient(lambda task, sec: told.append((task, sec))):
+        with h.heavy(s, "job"):
+            pass
+    t.join()
+    assert told and told[0][0].startswith("clip") and 1.9 < sum(x for _, x in told) < 3.5
+
+
+def test_job_stops_waiting_for_a_task_that_runs_far_too_long(settings):
+    import dataclasses
+
+    from app import heavy as h
+    from app.providers import ProviderError
+
+    s = dataclasses.replace(settings, heavy_max_hold=0)
+    started, done = threading.Event(), threading.Event()
+    t = _hold(s, started, done)
+    with h.patient(), pytest.raises(ProviderError, match="still running"):
+        with h.heavy(s, "job"):
+            pass
+    done.set()
+    t.join()
+    assert h.queue(s) == {"running": None, "waiting": []}
+
+
+def test_ai_queue_is_first_come_first_served(settings):
+    from app import heavy as h
+
+    started, done = threading.Event(), threading.Event()
+    holder = _hold(settings, started, done)
+    order, ts = [], []
+
+    def task(n):
+        with h.heavy(settings, f"w{n}", timeout=20):
+            order.append(n)
+
+    for n in range(4):
+        ts.append(threading.Thread(target=task, args=(n,)))
+        ts[-1].start()
+        for _ in range(100):
+            if len(h.queue(settings)["waiting"]) == n + 1:
+                break
+            time.sleep(0.02)
+    q = h.queue(settings)
+    assert q["running"]["what"] == "clip" and [w["what"] for w in q["waiting"]] == ["w0", "w1", "w2", "w3"]
+    done.set()
+    for t in [*ts, holder]:
+        t.join()
+    assert order == [0, 1, 2, 3]
+
+
+def test_crashed_tasks_do_not_block_the_queue(settings):
+    from app import heavy as h
+
+    old = time.time() - 999
+    q = settings.data_dir / "locks" / "queue"
+    q.mkdir(parents=True, exist_ok=True)
+    (q / "dead.json").write_text(json.dumps({"id": "dead", "what": "x", "since": old, "beat": old}))
+    h._holder_path(settings).write_text(json.dumps({"id": "gone", "what": "crashed clip", "pid": 1, "since": old, "beat": old}))
+    assert h.holder(settings) == ""  # not shown as running any more
+    with h.heavy(settings, "next", timeout=1):
+        assert h.holder(settings).startswith("next")
+
+
+def test_crashed_process_frees_the_lock(settings):
+    import os
+    import sys
+
+    from app import heavy as h
+
+    code = ("import dataclasses,sys,time;from pathlib import Path;from app.config import get_settings;from app.heavy import heavy\n"
+            "s=dataclasses.replace(get_settings(),data_dir=Path(sys.argv[1]))\n"
+            "with heavy(s,'doomed'):\n print('held',flush=True);time.sleep(60)")
+    p = subprocess.Popen([sys.executable, "-c", code, str(settings.data_dir)], stdout=subprocess.PIPE, text=True,
+                         env=os.environ | {"DATA_DIR": str(settings.data_dir), "PYTHONPATH": os.getcwd()})
+    assert p.stdout.readline().strip() == "held"
+    assert h.holder(settings).startswith("doomed")
+    p.kill()
+    p.wait()
+    with h.heavy(settings, "next", timeout=10):
+        pass
+
+
+def test_stuck_lock_is_put_aside(settings, monkeypatch):
+    """The system still reports the lock as taken, but its owner stopped giving signs of life."""
+    import os
+
+    from app import heavy as h
+
+    if os.name == "nt":
+        pytest.skip("Windows cannot replace a file that a process has open")
+    path = h._lock_path(settings)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT)
+    assert h._try_lock(fd)
+    old = time.time() - 999
+    h._holder_path(settings).write_text(json.dumps({"id": "stuck", "what": "x", "pid": 1, "since": old, "beat": old}))
+    monkeypatch.setattr(h, "STALE_S", 0.5)
+    with h.heavy(settings, "next", timeout=5):
+        pass
+    os.close(fd)
+
+
+def test_job_deadline_moves_while_it_waits(client, settings):
+    from app.context import JobContext
+    from app.repository import JobRepo
+
+    repo = JobRepo(settings)
+    job = repo.create("aivideo", {}, title="x")
+    job = repo.claim_next("w1") or job
+    ctx = JobContext(job, settings, repo)
+    before = ctx.deadline
+    ctx.waiting("ComfyUI video clip (pid 7)", 100.0)
+    assert ctx.deadline == before + 100
+    assert "Waiting for its turn" in repo.get(job["id"])["message"]

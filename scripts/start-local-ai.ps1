@@ -1,15 +1,16 @@
 # Start (or stop) the native GPU services on Windows, without Docker:
 #   comfyui   ComfyUI portable (NVIDIA build) on http://127.0.0.1:8188  -> local AI video (Wan 2.1 T2V 1.3B template)
+#   voxcpm    services\voxcpm\server.py on http://127.0.0.1:8100           -> VoxCPM2 speech (int8 language model, 4 GB cards)
 #   imagegen  services\imagegen\server.py on http://127.0.0.1:8110       -> AI pictures (posters, character sheets, scenes)
-# Both bind to localhost only. Ollama for Windows runs as its own tray app on 127.0.0.1:11434.
+# All bind to localhost only. Ollama for Windows runs as its own tray app on 127.0.0.1:11434.
 # Nothing is downloaded here; see LOCAL_GPU_SETUP.md for the one-time setup (owner-approved downloads).
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1                 # both services
+#   powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1                 # all services
 #   powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1 -Services comfyui
 #   powershell -ExecutionPolicy Bypass -File scripts\start-local-ai.ps1 -Stop
 param(
   [string]$LocalAiRoot = "",
-  [string[]]$Services = @("comfyui", "imagegen"),
+  [string[]]$Services = @("comfyui", "imagegen", "voxcpm"),
   [string]$ComfyArgs = "",
   [switch]$Stop
 )
@@ -77,5 +78,15 @@ if ($Services -contains "imagegen") {
   }
   $a = @("-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", "8110")
   $ok = (Start-LocalService "imagegen" $py $a (Join-Path $root "services\imagegen") "http://127.0.0.1:8110/health" $envs) -and $ok
+}
+if ($Services -contains "voxcpm") {
+  $py = Join-Path $LocalAiRoot "voxcpm-venv\Scripts\python.exe"
+  $envs = @{
+    VOXCPM_DEVICE = "cuda"; VOXCPM_LOWMEM = "int8-lm"; VOXCPM_MAX_LENGTH = "2048"; VOXCPM_IDLE_UNLOAD = "300"
+    VOXCPM_MODEL_DIR = Join-Path $root "data\models\VoxCPM2"
+    HF_HUB_OFFLINE = "1"; PYTHONUTF8 = "1"
+  }
+  $a = @("-m", "uvicorn", "server:app", "--host", "127.0.0.1", "--port", "8100")
+  $ok = (Start-LocalService "voxcpm" $py $a (Join-Path $root "services\voxcpm") "http://127.0.0.1:8100/health" $envs) -and $ok
 }
 if (-not $ok) { exit 1 }

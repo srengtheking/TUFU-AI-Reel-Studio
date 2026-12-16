@@ -185,7 +185,13 @@ export default function Hardware() {
           </h2>
           <p>
             {t("hw_heavy")}: <b>{r.heavy_task || t("hw_idle")}</b>
+            {r.ai_queue?.running && <span className="muted"> · {t("hw_ai_min", { m: Math.round(r.ai_queue.running.seconds / 60) })}</span>}
           </p>
+          {r.ai_queue?.waiting.map((x, i) => (
+            <p key={i} className="muted">
+              {t("hw_ai_wait", { n: i + 1, what: x.what, m: Math.round(x.seconds / 60) })}
+            </p>
+          ))}
           {r.queue.running.map((j) => (
             <p key={j.id} className="muted">
               {t("hw_running")}: {j.title} — {j.progress}% {j.message}

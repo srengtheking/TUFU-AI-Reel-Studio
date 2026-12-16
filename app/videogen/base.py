@@ -74,6 +74,11 @@ class VideoRequest:
     seed: int | None = None
     image_path: Path | None = None
     image_sha: str = ""
+    # quality profile of the local video model (videogen/quality.py); steps, cache and scale count for "custom" only
+    quality: str = ""
+    steps: int = 0
+    cache: float = 0.0
+    scale: float = 1.0
 
     def full_prompt(self) -> str:
         parts = [self.prompt.strip(), STYLES.get(self.style, ""), CAMERA.get(self.camera, ""), MOTION.get(self.motion, "")]
@@ -82,6 +87,9 @@ class VideoRequest:
     def cache_dict(self) -> dict:
         d = asdict(self)
         d.pop("image_path")
+        if not self.quality:  # requests without a profile keep their old cache key
+            for k in ("quality", "steps", "cache", "scale"):
+                d.pop(k)
         return d
 
 

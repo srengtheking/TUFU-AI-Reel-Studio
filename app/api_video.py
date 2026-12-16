@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from . import vault, videogen
 from .config import get_settings
@@ -20,7 +20,8 @@ router = APIRouter()
 def _vreq(req: AIVideoRequest) -> VideoRequest:
     return VideoRequest(mode=req.mode, prompt=req.prompt, model=req.model, negative_prompt=req.negative_prompt,
                         duration=req.duration, aspect=req.aspect, resolution=req.resolution, style=req.style,
-                        camera=req.camera, motion=req.motion, seed=req.seed)
+                        camera=req.camera, motion=req.motion, seed=req.seed,
+                        quality=req.quality, steps=req.steps, cache=req.cache, scale=req.scale)
 
 
 def _provider_or_404(name: str):  # type: ignore[no-untyped-def]
@@ -64,6 +65,22 @@ def video_provider_test(name: str) -> dict:
     res = p.test_connection()
     res["message"] = vault.redact(get_settings(), str(res.get("message", "")))
     return res
+
+
+@router.get("/api/video/profiles")
+def video_profiles(aspect: str = Query("9:16", pattern=r"^(9:16|16:9|1:1|4:5)$"), seconds: float = Query(2, ge=2, le=12),
+                   steps: int = Query(0, ge=0, le=50), cache: float = Query(0, ge=0, le=0.5), scale: float = Query(1, ge=0.5, le=1)) -> dict:
+    """Quality profiles of the local video model with native size, frames and the time expected from clips measured on this PC."""
+    from .videogen import comfy_templates, quality
+    from .videogen.comfyui_video import local_vram_gb
+
+    s = get_settings()
+    prov = videogen.provider(s, "comfyui")
+    problems = prov.template_problems() if prov.configured()[0] else None  # type: ignore[attr-defined]
+    usable = [t.id for t in comfy_templates.ordered(local_vram_gb(s)) if problems is not None and not problems.get(t.id)]
+    tid = usable[0] if usable else "wan21-1.3b"
+    return {"model": tid, "ready": bool(usable),
+            "profiles": quality.describe(s, tid, aspect, seconds, steps=steps, cache=cache, scale=scale)}
 
 
 @router.post("/api/video/estimate")

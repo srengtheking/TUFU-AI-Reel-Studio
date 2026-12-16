@@ -71,18 +71,20 @@ def length_for(t: Template, seconds: float) -> int:
 
 
 def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, seconds: float, image: str = "",
-          steps: int = 0) -> dict:
+          steps: int = 0, cache: float = 0.0, size: tuple[int, int] | None = None) -> dict:
     """API-format prompt graph. ``image`` = file name returned by ComfyUI /upload/image (image-to-video).
-    ``steps`` 0 = the template's default (official example value)."""
+    ``steps`` 0 = the template's default (official example value). ``cache`` > 0 adds ComfyUI's EasyCache node with that
+    threshold (it skips sampling steps that would hardly change the result). ``size`` replaces the template's size."""
     t = TEMPLATES[tid]
-    w, h = t.sizes.get(aspect, t.sizes["9:16"])
+    w, h = size or t.sizes.get(aspect, t.sizes["9:16"])
     length = length_for(t, seconds)
     steps = steps or t.steps
     save = {"class_type": "SaveWEBM", "inputs": {"filename_prefix": "tufu", "codec": "vp9", "fps": t.fps, "crf": 16, "images": ["8", 0]}}
+    g: dict
     if tid == "wan21-1.3b":
         if image:
             raise ValueError("Wan 2.1 T2V 1.3B is text-to-video only")
-        return {
+        g = {
             "37": {"class_type": "UNETLoader", "inputs": {"unet_name": t.files["diffusion_models"], "weight_dtype": "default"}},
             "38": {"class_type": "CLIPLoader", "inputs": {"clip_name": t.files["text_encoders"], "type": "wan", "device": "default"}},
             "39": {"class_type": "VAELoader", "inputs": {"vae_name": t.files["vae"]}},
@@ -96,8 +98,9 @@ def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, secon
             "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["39", 0]}},
             "47": save,
         }
+        return _with_cache(g, cache)
     if tid == "wan22-5b":
-        g: dict = {
+        g = {
             "37": {"class_type": "UNETLoader", "inputs": {"unet_name": t.files["diffusion_models"], "weight_dtype": "default"}},
             "38": {"class_type": "CLIPLoader", "inputs": {"clip_name": t.files["text_encoders"], "type": "wan", "device": "default"}},
             "39": {"class_type": "VAELoader", "inputs": {"vae_name": t.files["vae"]}},
@@ -115,7 +118,7 @@ def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, secon
         if image:
             g["57"] = {"class_type": "LoadImage", "inputs": {"image": image}}
             g["55"]["inputs"]["start_image"] = ["57", 0]
-        return g
+        return _with_cache(g, cache)
     g = {
         "44": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": t.files["checkpoints"]}},
         "38": {"class_type": "CLIPLoader", "inputs": {"clip_name": t.files["text_encoders"], "type": "ltxv", "device": "default"}},
@@ -141,6 +144,15 @@ def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, secon
     g["72"] = {"class_type": "SamplerCustom", "inputs": {"add_noise": True, "noise_seed": seed, "cfg": 3.0, "model": ["44", 0],
                                                          "positive": ["69", 0], "negative": ["69", 1], "sampler": ["73", 0],
                                                          "sigmas": ["71", 0], "latent_image": latent}}
+    return g
+
+
+def _with_cache(g: dict, threshold: float) -> dict:
+    """EasyCache between the model and the sampler (Wan graphs: node 3 samples)."""
+    if threshold > 0:
+        g["90"] = {"class_type": "EasyCache", "inputs": {"model": g["3"]["inputs"]["model"], "reuse_threshold": threshold,
+                                                         "start_percent": 0.15, "end_percent": 0.95, "verbose": False}}
+        g["3"]["inputs"]["model"] = ["90", 0]
     return g
 
 

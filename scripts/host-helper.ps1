@@ -1,7 +1,7 @@
 # Windows helper for the studio running in Docker. A container can neither see the NVIDIA GPU (Docker VMM engine) nor start
 # Windows programs, so this small loop does both through files in data\host (no network port is opened):
 #   status.json   written every 3 s: live GPU load and memory, which local AI services run, the last start/stop
-#   request.json  written by the studio: {"id", "action": "start"|"stop", "services": ["comfyui","imagegen"], "at"}
+#   request.json  written by the studio: {"id", "action": "start"|"stop", "services": ["comfyui","imagegen","voxcpm"], "at"}
 # Only these two actions and these two service names are accepted; nothing from the file is ever run as a command.
 # start-studio.ps1 starts it hidden. By hand:
 #   powershell -ExecutionPolicy Bypass -File scripts\host-helper.ps1         (-Stop ends the running helper)
@@ -23,6 +23,7 @@ $localAi = Join-Path (Split-Path -Parent (Get-TufuRoot)) "tufu-local-ai"
 $known = [ordered]@{
   comfyui  = @{ port = 8188; exe = (Join-Path $localAi "ComfyUI_windows_portable\python_embeded\python.exe") }
   imagegen = @{ port = 8110; exe = (Join-Path $localAi "imagegen-venv\Scripts\python.exe") }
+  voxcpm   = @{ port = 8100; exe = (Join-Path $localAi "voxcpm-venv\Scripts\python.exe") }
 }
 $hasSmi = [bool](Get-Command nvidia-smi -ErrorAction SilentlyContinue)
 $action = $null; $proc = $null

@@ -23,6 +23,7 @@ import {
   useAssets,
   useToast,
 } from "../components/ui.jsx";
+import VideoQuality from "../components/VideoQuality.jsx";
 import { ask } from "../lib/confirm.jsx";
 
 const COST_LABEL = {
@@ -116,6 +117,7 @@ export default function AIVideo({ mode }) {
     fallback: mode === "image" ? "animated_image" : "none",
     approve_cost: false,
     image_asset_id: null,
+    quality: { quality: "auto", steps: 30, cache: 0, scale: 1 },
     ...d,
   });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
@@ -167,6 +169,7 @@ export default function AIVideo({ mode }) {
     image_asset_id: mode === "image" ? f.image_asset_id : null,
     approve_cost: !!f.approve_cost,
     fallback: f.fallback,
+    ...f.quality,
   });
 
   // live estimate (no provider call; tells which model would run and what it costs)
@@ -401,6 +404,9 @@ export default function AIVideo({ mode }) {
             />
           </Field>
         </div>
+        {(f.provider === "comfyui" || estimate?.provider === "comfyui") && (
+          <VideoQuality value={f.quality} onChange={set("quality")} aspect={f.aspect} seconds={f.duration} />
+        )}
         <Field label={t("if_no_ai_video")}>
           <Select
             value={f.fallback}

@@ -13,7 +13,8 @@ def helper(settings, **kw) -> None:  # noqa: ANN001, ANN003
     d = settings.data_dir / "host"
     d.mkdir(parents=True, exist_ok=True)
     body = {"at": time.time(), "gpu": GPU, "action": None,
-            "services": {"comfyui": {"installed": True, "running": False}, "imagegen": {"installed": True, "running": True}}} | kw
+            "services": {"comfyui": {"installed": True, "running": False}, "imagegen": {"installed": True, "running": True},
+                         "voxcpm": {"installed": True, "running": False}}} | kw
     (d / "status.json").write_text(json.dumps(body), encoding="utf-8")
 
 
@@ -48,7 +49,7 @@ def test_start_needs_the_helper_and_one_action_at_a_time(client, settings):
     (settings.data_dir / "host" / "request.json").unlink()
     helper(settings, action={"id": sent["id"], "action": "start", "services": "comfyui", "state": "running", "message": ""})
     got = client.get("/api/local-ai").json()
-    assert got["action"]["services"] == ["comfyui"] and [s["running"] for s in got["services"]] == [False, True]
+    assert got["action"]["services"] == ["comfyui"] and [s["running"] for s in got["services"]] == [False, True, False]
     assert client.post("/api/local-ai", json={"action": "stop"}).status_code == 409
 
 

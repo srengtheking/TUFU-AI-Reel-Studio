@@ -2,6 +2,7 @@ import { FiFilm, FiPlay, FiRefreshCw } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate } from "../api.js";
 import LocalAI from "../components/LocalAI.jsx";
+import VideoQuality from "../components/VideoQuality.jsx";
 import { useI18n } from "../i18n.jsx";
 import {
   Empty,
@@ -15,6 +16,7 @@ import {
 
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
 const ACTIVE = ["generating"];
+const OUTPUT = { "9:16": [720, 1280], "16:9": [1280, 720], "1:1": [720, 720] }; // preview cut: production.SIZES
 const Pick = ({ options, ...rest }) => <Select {...rest} options={options.map(([value, label]) => ({ value, label }))} />;
 
 /** Create → Realistic AI Video Studio: engine status, model manager, director plan, productions with shot-by-shot
@@ -157,6 +159,7 @@ function NewProduction({ onCreated }) {
     clip_seconds: 5,
     aspect: "9:16",
     style: "realistic",
+    gen_quality: "auto",
     project_id: "",
     version: 1,
   });
@@ -294,6 +297,14 @@ function NewProduction({ onCreated }) {
           />
         </Field>
       </div>
+      <VideoQuality
+        value={{ quality: f.gen_quality }}
+        onChange={(v) => setF({ ...f, gen_quality: v.quality })}
+        aspect={f.aspect}
+        seconds={Math.min(5, Number(f.clip_seconds))}
+        output={OUTPUT[f.aspect]}
+        custom={false}
+      />
       {f.source === "prompt" && (shots > 1 ? (
         <fieldset className="shot-subjects">
           <legend>{t("rv_subjects")}</legend>

@@ -114,14 +114,14 @@ def ai_services() -> dict:
     global _services
     from concurrent.futures import ThreadPoolExecutor
 
-    from .providers import imagegen, ollama
+    from .providers import imagegen, ollama, voxcpm
 
     if time.monotonic() - _services[0] < 20 and _services[1]:
         return {"services": _services[1]}
     s = get_settings()
     asks = [(i, u, p) for i, u, p in (
         ("ollama", s.ollama_url, "/api/ps"), ("ollama_gpu", ollama.gpu_url(s), "/api/ps"), ("imagegen", imagegen.base_url(s), "/health"),
-        ("comfyui", s.comfyui_url, "/system_stats"), ("voxcpm", s.voxcpm_url, "/health"), ("voiceclean", s.voiceclean_url, "/health")) if u]
+        ("comfyui", s.comfyui_url, "/system_stats"), ("voxcpm", voxcpm.base_url(s), "/health"), ("voiceclean", s.voiceclean_url, "/health")) if u]
     with ThreadPoolExecutor(len(asks) or 1) as pool:
         rows = list(pool.map(lambda a: _ask(*a), asks))
     here = "container" if hardware.docker_gpu()["in_docker"] else "windows"

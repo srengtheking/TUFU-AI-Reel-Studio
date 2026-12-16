@@ -169,7 +169,7 @@ def movie_plan(settings: Settings, project_id: str, version: int, clip_seconds: 
 
 def create(settings: Settings, *, source: str, mode: str = "", title: str = "", prompt: str = "", seconds: float = 5.0,
            project_id: str = "", version: int = 0, aspect: str = "9:16", clip_seconds: float = 5.0, provider: str = "auto",
-           style: str = "realistic", max_shots: int = 120, subjects: list[str] | None = None) -> dict:
+           style: str = "realistic", max_shots: int = 120, subjects: list[str] | None = None, gen_quality: str = "") -> dict:
     mode = mode or settings.default_movie_mode
     if mode not in MODES:
         raise ValueError(f"Unknown production mode {mode}")
@@ -195,7 +195,7 @@ def create(settings: Settings, *, source: str, mode: str = "", title: str = "", 
     pid = uuid.uuid4().hex
     st = {"aspect": aspect, "clip_seconds": clip_seconds, "provider": provider, "style": style, "seconds": seconds,
           "prompt": prompt, "plan": summary, "strict": strict(settings, mode),
-          "repair_attempts": settings.video_repair_attempts}
+          "repair_attempts": settings.video_repair_attempts, "gen_quality": gen_quality}
     with session(settings) as c:
         c.execute("INSERT INTO real_productions (id, title, source, project_id, storyboard_version, mode, status, settings, shots, "
                   "notes, created_at, updated_at) VALUES (?,?,?,?,?,?, 'planned', ?, ?, '[]', ?, ?)",
@@ -280,7 +280,7 @@ def _seed(prod_id: str, shot: dict, attempt: int) -> int:
 
 
 def _request(shot: dict, attempt: int, seed: int, aspect: str, image: Path | None,  # type: ignore[no-untyped-def]
-             need_subject: bool = False):
+             need_subject: bool = False, quality: str = ""):
     from ..videogen.base import VideoRequest
 
     words = REPAIR_WORDS[min(attempt - 1, len(REPAIR_WORDS) - 1)]
@@ -288,7 +288,7 @@ def _request(shot: dict, attempt: int, seed: int, aspect: str, image: Path | Non
     sha = hashlib.sha256(image.read_bytes()).hexdigest() if image else ""
     return VideoRequest(mode="image" if image else "text", prompt=prompt[:1800], duration=int(min(5, max(2, round(shot["seconds"])))),
                         aspect=aspect, style="custom", motion="high" if attempt > 1 else "medium", seed=seed,
-                        image_path=image, image_sha=sha, negative_prompt=str(shot.get("negative") or ""))
+                        image_path=image, image_sha=sha, negative_prompt=str(shot.get("negative") or ""), quality=quality)
 
 
 def last_frame(ctx, clip: Path, out: Path) -> Path:  # type: ignore[no-untyped-def]
@@ -389,8 +389,9 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
     need_subject = any(a.get("rejected_for") == "subject_missing" for a in tried)
     for n in range(len(tried) + 1, budget + 1):
         ctx.check()
+        ctx.restart_deadline()
         seed = _seed(pr["id"], shot, n)
-        req = _request(shot, n, seed, st["aspect"], image, need_subject)
+        req = _request(shot, n, seed, st["aspect"], image, need_subject, st.get("gen_quality") or "")
         att: dict = {"n": len(shot["attempts"]) + 1, "round": rnd, "try": n, "seed": seed, "mode": req.mode, "at": time.time(),
                      "repair": REPAIR_WORDS[min(n - 1, len(REPAIR_WORDS) - 1)]}
         t0 = time.time()
@@ -407,7 +408,7 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
                 if req.mode == "image":  # e.g. only the local text-to-video model is installed: try text before holding
                     notes.append(f"{shot['id']}: image-to-video cannot run now ({str(e)[:160]}); generated from text instead")
                     image = None
-                    req = _request(shot, n, seed, st["aspect"], None, need_subject)
+                    req = _request(shot, n, seed, st["aspect"], None, need_subject, st.get("gen_quality") or "")
                     att["mode"] = req.mode
                     continue
                 raise NeedsOwner(f"Shot {shot['id']}: no AI video provider may take it now ({e}). Hardware: {_hardware_line(s)}") from e

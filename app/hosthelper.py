@@ -13,9 +13,9 @@ import uuid
 from urllib.parse import urlparse
 
 from .config import Settings
-from .providers import imagegen
+from .providers import imagegen, voxcpm
 
-SERVICES = ("comfyui", "imagegen")
+SERVICES = ("comfyui", "imagegen", "voxcpm")
 ACTIONS = ("start", "stop")
 FRESH_S = 20  # the helper writes every 3 s
 PICKUP_S = 20  # a request nobody picked up by then is no longer shown as waiting
@@ -68,7 +68,8 @@ def _pending(settings: Settings) -> dict | None:
 
 def report(settings: Settings) -> dict:
     st = _status(settings)
-    url = {"comfyui": settings.comfyui_url, "imagegen": imagegen.gpu_url(settings) or settings.imagegen_url}
+    url = {"comfyui": settings.comfyui_url, "imagegen": imagegen.gpu_url(settings) or settings.imagegen_url,
+           "voxcpm": voxcpm.gpu_url(settings) or settings.voxcpm_url}
     local = ("host.docker.internal", "127.0.0.1", "localhost")
     action = st.get("action")
     if st and (r := _pending(settings)):

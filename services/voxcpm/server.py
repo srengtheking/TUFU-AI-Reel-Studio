@@ -64,8 +64,17 @@ def _model_present() -> bool:
     return (MODEL_DIR / "config.json").exists() and any(MODEL_DIR.glob("*.safetensors"))
 
 
+def _vram() -> dict:
+    """VRAM of this process in MB (PyTorch's own count), only on the GPU."""
+    if not DEVICE.startswith("cuda") or _state["model"] is None:
+        return {}
+    import torch
+
+    return {"vram_mb": round(torch.cuda.memory_reserved() / 1e6), "vram_peak_mb": round(torch.cuda.max_memory_reserved() / 1e6)}
+
+
 def _versions() -> dict:
-    out = {}
+    out: dict = {}
     try:
         import torch
 
@@ -105,9 +114,9 @@ def _load():  # type: ignore[no-untyped-def]
     t = time.time()
     # voxcpm 2.0.x: torch.compile "optimize" is CUDA-only; CPU keeps the checkpoint dtype (bf16, ~5 GB RAM)
     if LOWMEM:
-        from lowmem import load_model
+        from lowmem import load_model, load_model_cuda
 
-        _state["model"] = load_model(src, LOWMEM, MAX_LENGTH)
+        _state["model"] = (load_model_cuda if DEVICE.startswith("cuda") else load_model)(src, LOWMEM, MAX_LENGTH)
     else:
         _state["model"] = VoxCPM.from_pretrained(
             src, load_denoiser=DENOISER, optimize=DEVICE == "cuda", device=DEVICE
@@ -121,6 +130,10 @@ def _unload() -> None:
     _state["model"] = None
     _state["loaded_at"] = None
     gc.collect()
+    if DEVICE.startswith("cuda"):
+        import torch
+
+        torch.cuda.empty_cache()
     try:  # give the freed weights back to the OS
         import ctypes
 
@@ -175,6 +188,7 @@ def health() -> dict:
         "lowmem": LOWMEM or None,
         "allow_download": ALLOW_DOWNLOAD,
         "last_error": _state["error"],
+        **_vram(),
         **_versions(),
     }
 

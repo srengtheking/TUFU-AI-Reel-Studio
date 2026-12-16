@@ -23,7 +23,7 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -107,6 +107,16 @@ def _mark(settings: Settings, name: str, *, ok: bool, error: str = "") -> None:
                       (vault.redact(settings, error)[:500], now, name))
 
 
+def tomorrow(settings: Settings) -> float:
+    """Just after the next midnight in the studio's time zone, when the daily counters start again."""
+    try:
+        tz = ZoneInfo(settings.app_timezone)
+    except Exception:  # noqa: BLE001
+        tz = ZoneInfo("UTC")
+    now = datetime.now(tz)
+    return (now.replace(hour=0, minute=1, second=0, microsecond=0) + timedelta(days=1)).timestamp()
+
+
 def usage(settings: Settings, name: str, day: str | None = None) -> dict:
     with session(settings) as c:
         row = c.execute("SELECT requests, cost_usd FROM provider_usage WHERE provider=? AND day=?",
@@ -127,8 +137,10 @@ def _reserve(settings: Settings, name: str, cost: float) -> str:
         row = c.execute("SELECT requests FROM provider_usage WHERE provider=? AND day=?", (name, day)).fetchone()
         n = row["requests"] if row else 0
         if settings.video_daily_limit and n >= settings.video_daily_limit:
-            raise PolicyError(f"Daily AI video limit reached for {name} ({n}/{settings.video_daily_limit}, VIDEO_DAILY_LIMIT). "
+            err = PolicyError(f"Daily AI video limit reached for {name} ({n}/{settings.video_daily_limit}, VIDEO_DAILY_LIMIT). "
                               "Try again tomorrow or raise the limit.")
+            err.reset_at = tomorrow(settings)  # type: ignore[attr-defined]  # a job pauses until then and goes on by itself
+            raise err
         if cost > 0:
             spent = float(c.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM provider_usage WHERE day=?", (day,)).fetchone()[0])
             if spent + cost > settings.daily_ai_budget_usd + 1e-9:

@@ -8,10 +8,10 @@ import { Button, Card, ErrorState, Skeleton, StatusIndicator } from "./kit.jsx";
 import { ErrorBox } from "./ui.jsx";
 
 const PATH = "/api/local-ai";
-const NAMES = { comfyui: "ComfyUI", imagegen: "ImageGen" };
+const NAMES = { comfyui: "ComfyUI", imagegen: "ImageGen", voxcpm: "VoxCPM2" };
 const working = (d) => ["waiting", "running"].includes(d?.action?.state);
 
-/** Start and stop ComfyUI and the image service on Windows, through scripts/host-helper.ps1. */
+/** Start and stop ComfyUI, the image and the voice service on Windows, through scripts/host-helper.ps1. */
 export default function LocalAI() {
   const { t } = useI18n();
   const { data, error, refresh } = useLive(PATH, (d) =>

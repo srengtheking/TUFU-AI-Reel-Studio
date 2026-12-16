@@ -112,6 +112,7 @@ class ProductionIn(BaseModel):
     style: str = Field(default="realistic", pattern=r"^(realistic|2d_animation|3d_animation|anime)$")
     # what each shot shows, in order ("" = the prompt's own subject); only for source=prompt
     subjects: list[Annotated[str, StringConstraints(max_length=300)]] = Field(default=[], max_length=12)
+    gen_quality: str = Field(default="", pattern=r"^(|auto|fast|balanced|high)$")  # local video model, see videogen/quality.py
     start: bool = False
 
 
@@ -133,7 +134,7 @@ def create_production(b: ProductionIn) -> dict:
     try:
         pr = production.create(s, source=b.source, mode=b.mode, title=b.title, prompt=b.prompt, seconds=b.seconds,
                                project_id=b.project_id, version=b.version, aspect=b.aspect, clip_seconds=b.clip_seconds,
-                               provider=b.provider, style=b.style, subjects=b.subjects)
+                               provider=b.provider, style=b.style, subjects=b.subjects, gen_quality=b.gen_quality)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     except Exception as e:  # noqa: BLE001 - movie not found etc.
