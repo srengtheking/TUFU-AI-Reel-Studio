@@ -167,6 +167,9 @@ def from_ollama(
     seconds: float,
     asset_ids: list[str],
     scene_count: int = 0,
+    facts: str = "",
+    category: str = "",
+    fiction: bool = False,
 ) -> Storyboard:
     n = scene_count or (
         len(asset_ids) if asset_ids else max(2, min(10, math.ceil(seconds / 6)))
@@ -187,6 +190,20 @@ def from_ollama(
         f"visual_prompt is a short English description of the image to show. overlay_text is at most 6 words (optional). "
         f"Durations are seconds and should sum to about {seconds}. " + budget
     )
+    from .. import channels, textlibrary
+    from ..assistant import common
+
+    if lang == "km":
+        prompt += ("Write the way an educated Khmer speaker talks: simple everyday words, complete sentences, correct spelling. Never invent a word "
+                   "and never mix in another language. End each sentence with ។ or ?. ")
+    if fiction:
+        prompt += "This is an original fictional story: invent characters and events, with a beginning, a turn and an ending. Do not present it as fact. "
+    elif facts:
+        prompt += ("\nUse only facts from this source. Leave out anything it does not say; no other numbers, dates or names.\n"
+                   + common.untrusted("SOURCE", facts, 6000) + "\n")
+    else:
+        prompt += "State only facts you are sure of. Prefer a general true sentence to a doubtful number, date or name. "
+    prompt += channels.prompt(settings) + textlibrary.examples(settings, lang, category)
     system = "You are a concise short-form video scriptwriter. Reply with JSON only."
     constrained_note = ""
     if lang == "km" and settings.ollama_km_constrained and llm.order(settings)[0] == "ollama":
@@ -449,7 +466,7 @@ def generate(settings: Settings, req: StoryboardRequest) -> Storyboard:
                 settings, req.topic, req.lang, req.seconds, req.asset_ids, req.scenes
             )
         return from_ollama(
-            settings, req.topic, req.lang, req.seconds, req.asset_ids, req.scenes
+            settings, req.topic, req.lang, req.seconds, req.asset_ids, req.scenes, req.facts, req.category, req.fiction
         )
     if req.provider == "template":
         return from_template(req.topic, req.lang, req.seconds, req.asset_ids)

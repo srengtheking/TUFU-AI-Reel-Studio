@@ -330,6 +330,8 @@ function Shot({ s, busy, opts, act }) {
             <b>{t("dr_sound")}:</b> {[d.sound?.music, ...(d.sound?.ambience || []), ...(d.sound?.sfx || [])].filter(Boolean).join(" · ")}{" "}
             <span className="muted">({d.sound?.status})</span>
           </li>
+          {d.objective && <li><b>{t("dr_objective")}:</b> {d.objective}</li>}
+          {d.previous && <li><b>{t("dr_previous")}:</b> {d.previous}</li>}
           <li>
             <b>{t("dr_continuity")}:</b> {(d.continuity || []).join("; ") || "—"}
           </li>
@@ -406,6 +408,20 @@ function Review({ review, pipeline }) {
               <li key={i}>
                 ! {c.shot}: {c.detail}
                 {c.repair && <span className="muted"> — {c.repair}</span>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {review.visual?.length > 0 && (
+        <>
+          <h3>{t("vr_title")}</h3>
+          <p className="muted small">{t("vr_note")}</p>
+          <ul className="small">
+            {review.visual.map((v) => (
+              <li key={v.shot}>
+                {v.shot}: {t(`vr_${v.status}`)}{v.people === "no" ? ` · ${t("vr_other_person")}: ${v.people_note}` : ""}
+                {v.faults.map((f) => ` · ${f.what}`).join("")} {!v.model && <span className="muted">{v.note}</span>}
               </li>
             ))}
           </ul>

@@ -1318,3 +1318,110 @@ def test_stock_download_rejects_oversized_file_from_content_length(stock_setting
     with pytest.raises(stock.ProviderError, match="larger than 80 MB"):
         stock.download(stock_settings, item)
     assert read == []  # nothing downloaded
+
+
+def test_a_picture_that_does_not_fit_the_sentence_is_not_used(settings, monkeypatch):
+    from app import visuals
+    from app.providers import stock
+
+    monkeypatch.setattr(stock, "status", lambda s: [{"name": "pexels", "kinds": ["image"]}])
+    items = [stock.StockItem("pexels", str(i), "image", "Angkor temple", "", f"u{i}", 1080, 1920, 0, "", "", "p", "L", f"o{i}", "") for i in range(6)]
+    monkeypatch.setattr(stock, "search", lambda *a, **k: items)
+    monkeypatch.setattr(stock, "download", lambda s, item, tags="", check=None: {"id": item.id})
+    notes: list[str] = []
+
+    def run(fits):
+        return visuals._try_stock(settings, ["pexels"], "angkor temple", "image", (1080, 1920), 4, set(), "", None, notes, fits)
+
+    got = run(lambda a: {"fit": "yes" if a["id"] == "2" else "no", "why": "a temple in Thailand"})
+    assert got and got[1].id == "2" and sum("rejected" in n for n in notes) == 2
+    assert run(lambda a: {"fit": "no", "why": "x"}) is None
+    looked = []
+    assert run(lambda a: looked.append(a) or {"fit": "stop", "why": ""}) is None and len(looked) == 1
+    partly: list = []
+    got = visuals._try_stock(settings, ["pexels"], "angkor temple", "image", (1080, 1920), 4, set(), "", None, notes,
+                             lambda a: {"fit": "partly", "why": "similar"}, partly)
+    assert got is None and len(partly) == 4  # second choices; the caller takes the first when nothing fits
+    assert run(lambda a: {"fit": "unchecked", "why": "busy"})[1].id == "0"  # a busy checker does not stop production
+
+
+def test_planned_searches_keep_the_subject_and_wrong_places_are_refused(settings, monkeypatch, tmp_path):
+    import cv2
+    import numpy as np
+
+    from app.providers import gemini, keywords, llm
+    from app.realvideo import visualqc
+
+    monkeypatch.setattr(llm, "order", lambda s: ["gemini"])
+    answer = {"subject": "Angkor Wat temple", "scenes": [{"queries": ["Angkor Wat aerial!", "Angkor Wat towers"], "picture": "The towers at dawn."}]}
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: answer)
+    assert keywords.plan(settings, "Angkor", [{"narration": "Did you know?"}])["scenes"][0]["queries"] == ["Angkor Wat aerial", "Angkor Wat towers"]
+    assert keywords.plan(settings, "Angkor", [{"narration": "a"}, {"narration": "b"}]) == {}  # wrong count: the old way is used
+    pic = tmp_path / "a.jpg"
+    cv2.imwrite(str(pic), np.full((64, 64, 3), 120, np.uint8))
+    for extra, fit in (({}, "partly"), ({"other_place": True}, "no"), ({"screen_or_chart": True}, "no"), ({"harsh": True}, "no"), ({"impossible": True}, "no"), ({"portrait": True}, "no")):
+        monkeypatch.setattr(gemini, "generate_json", lambda *a, extra=extra, **k: {"seen": "a temple", "fit": "partly", "why": "w"} | extra)
+        assert visualqc.fits(settings, pic, "image", "Angkor Wat is old.", "Angkor")["fit"] == fit
+    asked: list[str] = []  # a map of Hanoi was shown as Angkor: the model is told what the picture says about itself
+    monkeypatch.setattr(gemini, "generate_json", lambda s, prompt, *a, **k: asked.append(prompt) or {"seen": "a city", "fit": "yes", "why": "w"})
+    visualqc.fits(settings, pic, "image", "Canals around Angkor.", "Angkor", own_title='"Hanoi Satellite Map" by X')
+    assert "Hanoi Satellite Map" in asked[0]
+
+
+def test_a_reel_with_empty_backgrounds_is_held():
+    from app import agent
+
+    job = {"params": {"visuals": {"source": "auto"}}, "result": {"auto": {"visuals": [{"source": "stock:openverse"}, {"source": "template"}]}}}
+    assert "scene 2 of 2" in agent.empty_backgrounds(job)[0]
+    assert agent.empty_backgrounds(job | {"params": {"visuals": {"source": "template"}}}) == []
+    made = {"result": {"auto": {"visuals": [{"source": "stock:openverse"}, {"source": "ai:local"}]}}}
+    assert "AI pictures in scene 2" in agent.empty_backgrounds(made)[0]  # a person looks at them first
+
+
+def test_ai_pictures_are_looked_at_and_made_again(settings, monkeypatch):
+    from app import visuals
+    from app.providers import aiimage, keywords
+    from app.realvideo import visualqc
+    from app.schemas import Scene, Storyboard
+
+    monkeypatch.setattr(aiimage, "status", lambda s: {"ready": True, "backend": "local"})
+    monkeypatch.setattr(keywords, "plan", lambda *a, **k: {})
+    monkeypatch.setattr(visuals, "_stock_order", lambda *a: [])
+    seeds: list[int] = []
+    monkeypatch.setattr(visuals, "_try_ai", lambda *a, seed, **k: seeds.append(seed) or {"id": str(seed), "filename": "a.png", "kind": "image"})
+
+    def run(fits):
+        seeds.clear()
+        monkeypatch.setattr(visualqc, "fits", lambda s, f, *a, **k: {"fit": fits(f.parent.name), "seen": "", "why": "bananas worn as a hat"})
+        sb = Storyboard(title="Story", lang="en", scenes=[Scene(id="s1", narration="A vendor sells bananas", visual_prompt="banana vendor", duration=4)])
+        return visuals.auto_visuals(settings, sb, visuals.AutoVisualsOptions(source="ai"))[1][0]
+
+    r = run(lambda i: "yes" if i == "1100" else "no")
+    assert seeds == [1000, 1100] and r["asset_id"] == "1100" and "rejected" in r["notes"][0]
+    assert run(lambda i: "partly" if i == "1100" else "no")["asset_id"] == "1100" and len(seeds) == 3
+    assert run(lambda i: "no")["source"] == "template"  # never an absurd picture; the agent holds such a reel
+
+
+def test_a_confirmed_picture_is_repeated_rather_than_another_place(settings, monkeypatch):
+    from app import visuals
+    from app.providers import keywords, stock
+    from app.schemas import Scene, Storyboard
+
+    monkeypatch.setattr(stock, "status", lambda s: [{"name": "openverse", "kinds": ["image"]}])
+    monkeypatch.setattr(visuals, "_stock_order", lambda *a: ["openverse"])
+    monkeypatch.setattr(keywords, "plan", lambda *a, **k: {"subject": "Preah Vihear Temple", "scenes": [{"queries": ["Preah Vihear Temple"], "picture": ""}] * 2})
+    item = stock.StockItem("openverse", "1", "image", "Preah Vihear", "", "u", 1080, 1920, 0, "", "", "p", "L", "o1", "by X")
+    answers = iter([({"id": "right", "kind": "image", "origin": "o1"}, item), None])
+
+    def found(*a, **k):
+        got = next(answers, None)
+        (a[11] if got is None else []).append(({"id": "ruins", "kind": "image"}, item, {"fit": "partly"}))
+        return got
+
+    monkeypatch.setattr(visuals, "_try_stock", lambda *a, **k: (a[10]({"id": "right", "filename": "x", "kind": "image"}), found(*a, **k))[1])
+    from app.realvideo import visualqc
+
+    monkeypatch.setattr(visualqc, "fits", lambda *a, **k: {"fit": "yes", "seen": "", "why": ""})
+    sb = Storyboard(title="T", lang="en", scenes=[Scene(id=f"s{i}", narration="x", duration=4) for i in range(2)])
+    rep = visuals.auto_visuals(settings, sb, visuals.AutoVisualsOptions(media="image"))[1]
+    assert [r["asset_id"] for r in rep] == ["right", "right"] and rep[1]["attribution"] == rep[0]["attribution"]

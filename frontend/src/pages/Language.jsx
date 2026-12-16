@@ -5,7 +5,7 @@ import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { ask } from "../lib/confirm.jsx";
 
-const TABS = ["review", "proofread", "dictionary"];
+const TABS = ["review", "proofread", "dictionary", "library"];
 const SEV = { error: "failed", warn: "queued", info: "" };
 const REV_CLS = { approved: "done", changes_needed: "failed", changed: "queued", needs_review: "queued" };
 const fmtT = (s) => {
@@ -406,6 +406,44 @@ function Review() {
   );
 }
 
+// ------------------------------------------------------------------ texts you corrected or approved
+function Library() {
+  const { t } = useI18n();
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  const load = useCallback(() => api("/api/text-library").then(setRows).catch(setError), []);
+  useEffect(() => { load(); }, [load]);
+  const approve = (r) => api(`/api/text-library/${r.id}`, { method: "PATCH", json: { approved: !r.approved } }).then(load).catch(setError);
+  const remove = async (r) => {
+    if (await ask(t("kq_lib_delete"), { danger: true })) api(`/api/text-library/${r.id}`, { method: "DELETE" }).then(load).catch(setError);
+  };
+  return (
+    <section className="card">
+      <h2>{t("lq_tab_library")}</h2>
+      <p className="small muted">{t("kq_lib_d")}</p>
+      <ErrorBox error={error} />
+      {!rows && !error && <Spinner />}
+      {rows?.length === 0 && <Empty>{t("kq_lib_empty")}</Empty>}
+      <ul className="notes">
+        {rows?.map((r) => (
+          <li key={r.id}>
+            <div className="row between wrap">
+              <span><span className={`chip ${r.approved ? "done" : ""}`}>{r.approved ? t("kq_lib_example") : t("kq_lib_correction")}</span> {r.topic || t("untitled")} · {fmtDate(r.created_at)}</span>
+              <span className="row gap">
+                <button type="button" className="ghost small" onClick={() => approve(r)}>{r.approved ? t("kq_lib_unapprove") : t("kq_lib_approve")}</button>
+                <button type="button" className="ghost small danger-text" onClick={() => remove(r)} aria-label={t("delete")}><FiTrash2 aria-hidden="true" /></button>
+              </span>
+            </div>
+            <p lang={r.lang} style={{ whiteSpace: "pre-line" }}>{r.final}</p>
+            {r.reason && <p className="small">{t("kq_reason")}: {r.reason}</p>}
+            {r.original && r.original !== r.final && <details className="small"><summary>{t("kq_lib_original")}</summary><p lang={r.lang} style={{ whiteSpace: "pre-line" }}>{r.original}</p></details>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function Language({ tab: initial }) {
   const { t } = useI18n();
   const [tab, setTab] = useState(TABS.includes(initial) ? initial : "review");
@@ -424,6 +462,7 @@ export default function Language({ tab: initial }) {
       {tab === "review" && <Review />}
       {tab === "proofread" && <Proofread />}
       {tab === "dictionary" && <Dictionary />}
+      {tab === "library" && <Library />}
     </div>
   );
 }

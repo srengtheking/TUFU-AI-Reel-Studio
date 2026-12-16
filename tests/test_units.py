@@ -465,7 +465,7 @@ def test_khmer_model_falls_back_to_gpu_ollama_when_main_lacks_it(settings, monke
     assert script.khmer_settings(s).ollama_url == main  # installed on the main Ollama -> no detour
     tags[main], tags[gpu] = ["qwen2.5:3b"], ["llama3"]
     ollama._status_cache.clear()
-    assert script.khmer_settings(s) == s  # nowhere -> unchanged
+    assert script.khmer_settings(s) == replace(s, text_khmer=True)  # nowhere -> the models stay unchanged
     for off in ("off", "false", main):
         assert ollama.gpu_url(replace(s, ollama_gpu_url=off)) == ""
     assert ollama.gpu_url(replace(s, ollama_gpu_url="auto")) == ("" if not __import__("os").path.exists("/.dockerenv") else gpu)

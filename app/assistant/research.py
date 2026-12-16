@@ -20,7 +20,7 @@ import time
 import uuid
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -49,7 +49,7 @@ def _get(settings: Settings, url: str, params: dict | None = None) -> dict:
             r = httpx.get(url, params=params, headers={"User-Agent": _ua(settings)}, timeout=TIMEOUT)
         except httpx.HTTPError as e:
             raise ResearchError(f"Cannot reach Wikimedia ({e.__class__.__name__}). Check the internet connection.") from e
-        if r.status_code != 429 or attempt == 2:
+        if r.status_code not in (403, 429) or attempt == 2:  # 403 was seen to pass by itself, like a rate limit
             break
         try:  # rate limited: wait as asked (capped), then retry
             wait = min(float(getattr(r, "headers", {}).get("retry-after", 0) or 0), 5.0) or 1.5 * (attempt + 1)
@@ -274,8 +274,118 @@ def _content_words(text: str) -> set[str]:
     return set(trends._keywords(text))
 
 
+CLAIM_KINDS = ("fact", "opinion", "fiction")
+VERDICTS = ("supported", "contradicted", "not_found")
+_CLAIMS = {"type": "object", "properties": {"claims": {"type": "array", "items": {"type": "object", "properties": {
+    "claim": {"type": "string"}, "kind": {"type": "string", "enum": list(CLAIM_KINDS)}, "query": {"type": "string"}},
+    "required": ["claim", "kind", "query"]}}}, "required": ["claims"]}
+_VERDICT = {"type": "object", "properties": {"results": {"type": "array", "items": {"type": "object", "properties": {
+    "n": {"type": "integer"}, "verdict": {"type": "string", "enum": list(VERDICTS)}, "source": {"type": "integer"}, "quote": {"type": "string"},
+    "note": {"type": "string"}}, "required": ["n", "verdict", "source", "quote", "note"]}}}, "required": ["results"]}
+
+
+def article(settings: Settings, title: str, lang: str, chars: int = 12000) -> str:
+    """Plain text of a Wikipedia article (more than the summary: most facts are further down)."""
+    d = _get(settings, f"https://{_wiki(lang)}.wikipedia.org/w/api.php",
+             {"action": "query", "prop": "extracts", "explaintext": 1, "titles": title, "redirects": 1, "format": "json", "utf8": 1})
+    return next((str(p.get("extract") or "") for p in ((d.get("query") or {}).get("pages") or {}).values()), "")[:chars]
+
+
+def _plain(s: str) -> str:
+    return re.sub(r"[\W_]+", " ", s.lower()).strip()
+
+
+def _patient(fn, *a, **k):  # type: ignore[no-untyped-def]
+    """Anonymous calls are limited (seen 2026-12-17 after a few checks in a row). A fact check runs in the background: wait it out, twice."""
+    for wait in (20, 40):
+        try:
+            return fn(*a, **k)
+        except ResearchError as e:
+            if "429" not in str(e):
+                raise
+            time.sleep(wait)
+    return fn(*a, **k)
+
+
+def check_claims(settings: Settings, text: str, lang: str = "en", sources: list[dict] | None = None, topic: str = "") -> dict:
+    """Every statement of ``text`` against Wikipedia. The text AI lists the claims and compares them with the article text; a verdict counts
+    only when the sentence it quotes really stands in that article. Anything else is "not_found", which means unverified, not false."""
+    from ..providers import llm
+    from . import common
+
+    d = llm.generate_json(settings, "List every separate statement in this script, in order. claim = the statement in English, complete on its own. "
+                          "kind = fact (can be checked), opinion (taste, advice, greeting, question, call to action) or fiction (part of an invented story). "
+                          "A question that contains a statement ('Did you know that X is the largest...?') is a fact: write the statement itself. "
+                          "query = 2-5 English words to find it in an encyclopedia.\n" + (f"Topic: {topic[:200]}\n" if topic else "")
+                          + common.untrusted("SCRIPT", text, 5000), _CLAIMS, system=common.GUARD, temperature=0.0)
+    claims = [{"claim": str(c.get("claim") or "")[:400], "kind": c.get("kind") if c.get("kind") in CLAIM_KINDS else "fact",
+               "query": str(c.get("query") or "")[:80]} for c in (d.get("claims") or [])[:14] if str(c.get("claim") or "").strip()]
+    facts = [c for c in claims if c["kind"] == "fact"]
+    docs: dict[str, dict] = {}
+    if facts:
+        wanted = [(s["url"].rsplit("/", 1)[-1], "km" if "km.wikipedia" in s["url"] else "en") for s in sources or [] if "wikipedia.org/wiki/" in s.get("url", "")]
+        for q in list(dict.fromkeys([topic if lang == "en" and topic else "", *[c["query"] for c in facts]])):
+            if q and len(docs) + len(wanted) < 5:
+                wanted += [(h["title"], "en") for h in _patient(search, settings, q, "en", n=1)]
+        for title, lg in dict.fromkeys((unquote(a).replace("_", " "), b) for a, b in wanted):
+            if len(docs) < 5 and (body := _patient(article, settings, title, lg)):
+                docs[title] = {"title": title, "lang": lg, "text": body, "url": f"https://{lg}.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}"}
+    results: dict[int, dict] = {}
+    pages = list(docs.values())
+    if facts and pages:
+        v = llm.generate_json(settings, "Compare each numbered claim with the sources. supported = a source says the same, including numbers, dates and names. "
+                              "contradicted = a source says something different about exactly this point. not_found = the sources do not settle it. "
+                              "quote = the sentence of that source, copied exactly (empty for not_found). source = its number. note = one short English sentence. "
+                              "Use only the sources, not your memory.\n"
+                              + "\n".join(f"{i + 1}. {c['claim']}" for i, c in enumerate(facts)) + "\n"
+                              + "\n".join(common.untrusted(f"SOURCE {i + 1}: {p['title']}", p["text"], 12000) for i, p in enumerate(pages)),
+                              _VERDICT, system=common.GUARD, temperature=0.0)
+        results = {int(r["n"]) - 1: r for r in v.get("results") or [] if str(r.get("n", "")).isdigit()}
+    out, used, now = [], [], time.time()
+    for c in claims:
+        row = {"claim": c["claim"], "kind": c["kind"], "status": c["kind"], "match": None, "note": "", "checked_at": now}
+        if c["kind"] == "fact":
+            r = results.get(facts.index(c), {})
+            n = int(r.get("source") or 0) - 1
+            page = pages[n] if 0 <= n < len(pages) else None
+            q = _plain(str(r.get("quote") or ""))
+            real = bool(page and len(q) > 15 and q in _plain(page["text"]))
+            row["status"] = r["verdict"] if real and r.get("verdict") in ("supported", "contradicted") else "not_found"
+            row["note"] = str(r.get("note") or "")[:300] if real or r.get("verdict") == "not_found" else "No source sentence found for this claim"
+            if real and page:
+                row["match"] = {"source": page["title"], "url": page["url"], "lang": page["lang"], "evidence": str(r["quote"])[:400]}
+                used.append(_src(f"Wikipedia ({page['lang']}): {page['title']}", page["url"], str(r["quote"])[:300]))
+        out.append(row)
+    data = {"claims": out, "method": "sources", "model": str(d.get("_llm", "")),
+            "note": "supported = a Wikipedia sentence says the same. not_found = unverified, not false. Wikipedia can be wrong: the decision is yours."}
+    return _store(settings, "verify", text[:120], lang, data, used)
+
+
+_FIXED = {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}}}, "required": ["lines"]}
+
+
+def without_unproven(settings: Settings, text: str, lang: str, claims: list[dict]) -> str:
+    """The script with only its contradicted or unverified statements corrected or taken out; "" when the AI changed the number of lines."""
+    from ..providers import llm, ollama
+    from . import common
+
+    bad = [c for c in claims if c["status"] in ("contradicted", "not_found")]
+    lines = [x for x in text.split("\n") if x.strip()]
+    if not bad or not lines:
+        return ""
+    s = ollama.km_settings(settings) if lang == "km" else settings
+    d = llm.generate_json(s, f"This narration has {len(lines)} lines. Return the same {len(lines)} lines in {'Khmer' if lang == 'km' else 'English'}, unchanged, except "
+                          "for the statements listed below: correct a statement when its source is given, otherwise remove it and let the line say "
+                          "something that needs no proof (a question, or a detail the other lines already state). Add no new facts, numbers or names. "
+                          "Every line stays a complete natural sentence.\n"
+                          + "\n".join(f"- {c['claim']}" + (f" (source says: {c['match']['evidence'][:300]})" if c.get("match") else "") for c in bad) + "\n"
+                          + common.untrusted("NARRATION", "\n".join(lines), 5000), _FIXED, system=common.GUARD, temperature=0.2)
+    new = [" ".join(str(x).split()) for x in d.get("lines") or []]
+    return "\n".join(new) if len(new) == len(lines) and all(new) else ""
+
+
 def verify(settings: Settings, text: str, lang: str = "en") -> dict:
-    """For each claim sentence: does a Wikipedia summary contain its key words and numbers? Evidence, not proof."""
+    """Word matching without AI (used when no text AI can compare). For each claim sentence: does a Wikipedia summary contain its key words and numbers? Evidence, not proof."""
     sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+|(?<=[។៕])\s*", text) if len(s.strip()) > 12][:10]
     if not sents:
         raise ResearchError("Paste the script or the claims to check (full sentences)")

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -138,6 +139,10 @@ def safety_words(data: dict) -> str:
     return "" if is_animal(data) else ADULT_SHORT
 
 
+PHOTO_STYLES = ("realistic", "documentary", "historical")
+REFERENCE_TRIES = 5  # about 4 s each on the GPU
+
+
 def reference_prompt(style: str, data: dict, name: str) -> str:
     look = words(data.get("look") or "an original character", 22)
     child = data.get("voice_type") == "child"
@@ -145,6 +150,11 @@ def reference_prompt(style: str, data: dict, name: str) -> str:
     who = f"{safe}, {look}" if safe else look  # safety first: never cut off by the 77-token limit
     if child:
         who += ", wholesome children's cartoon"
+    if style in PHOTO_STYLES and not child:
+        # "character reference sheet" makes the model paint several versions of a person (seen 2026-12-17): ask for one photo instead
+        age = re.sub(r"\D", "", str(data.get("age") or ""))[:3]
+        return (f"photograph of one person standing alone, {f'{age} years old, ' if age else ''}{who}, full body, facing the camera, "
+                "plain light grey studio background, soft light, realistic skin, sharp focus, no text")
     return (
         f"{style.replace('_', ' ')} style character reference sheet of {name}, {who}, full body, front view, plain light "
         "background, consistent costume and colours, modest family-friendly design, no text"
@@ -393,15 +403,26 @@ def make_reference(settings: Settings, cid: str, check=None) -> dict:  # type: i
     # always built from the current look and type, so a fixed prompt rule also applies to older characters
     ref["prompt"] = reference_prompt(ref.get("style") or "2d_animation", ch["data"], ch["name"])
     try:
-        path, info = imagegen.generate(
-            settings,
-            ref["prompt"],
-            settings.cache_dir / "imagegen",
-            aspect="9:16",
-            seed=int(ref.get("seed") or 1),
-            negative=negative_prompt(ch["data"]),
-            check=check,
-        )
+        from ..realvideo import visualqc
+
+        first = int(ref.get("seed") or 1)
+        best: tuple[Path, dict, dict] | None = None
+        for n in range(REFERENCE_TRIES):  # a sheet with two people or the wrong age is worse than none
+            path, info = imagegen.generate(
+                settings,
+                ref["prompt"],
+                settings.cache_dir / "imagegen",
+                aspect="9:16",
+                seed=first + n,
+                negative=negative_prompt(ch["data"]),
+                check=check,
+            )
+            seen = visualqc.sheet(settings, Path(path), ch["data"])
+            if best is None or len(seen["faults"]) < len(best[2]["faults"]):
+                best = (Path(path), info, seen)
+            if seen["status"] != "fail":
+                break
+        path, info, ref["check"] = best  # type: ignore[misc]  # none was right: the one with the fewest faults, marked for the owner
         out.write_bytes(Path(path).read_bytes())
         ref |= {
             "image": out.name,

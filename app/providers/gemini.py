@@ -11,8 +11,11 @@ on the free tier Google states that content is used to improve its products. Rat
 
 from __future__ import annotations
 
+import base64
 import json
+import logging
 import time
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -20,8 +23,17 @@ import httpx
 from ..config import Settings
 from . import ProviderError
 
+log = logging.getLogger(__name__)
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_MODEL = "gemini-3.8-flash"
+# Asked in this order when the chosen model is slow, overloaded, over its limit or gone (free tier). Measured 2026-12-16: the larger models
+# often gave no answer within 120 s; the small ones took 2 to 7 s, but each had short periods of "high demand", so one backup is not enough.
+# 3.1 comes first because it wrote clearly better Khmer than 3.5 (docs/KHMER_QUALITY.md).
+BACKUP_MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite")
+JUDGE_MODEL = "gemini-3.5-flash-lite"
+PATIENCE_S = 60  # longest wait for a model while another one can still be asked
+SLOW_S = 600  # after such a failure the backup answers first for this long
+_slow: dict[str, float] = {}  # model -> time of its last failure
 PRIVACY_NOTE = ("Gemini free tier: Google states that content sent on the free tier is used to improve its products. "
                 "Do not send private or confidential text.")
 
@@ -144,23 +156,62 @@ def _parse(content: str) -> dict:
     return d
 
 
-def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "", temperature: float = 0.6) -> dict:
+class Unavailable(ProviderError):
+    """This model cannot answer now (timeout, overload, limit, removed): another model may."""
+
+
+def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "", temperature: float = 0.6,
+                  images: list[bytes] | None = None) -> dict:
+    """The answer, with ``_model`` = the Gemini model that really gave it. ``images`` (JPEG) are sent along with the prompt."""
     key = api_key(settings)
     if not key:
         raise ProviderError("No Gemini API key (GEMINI_API_KEY)")
-    m = model(settings)
+    first = model(settings)
+    models = [first, *(m for m in BACKUP_MODELS if m != first)]
+    if settings.text_judge:  # a model is a poor judge of its own mistakes
+        models.sort(key=lambda m: m != JUDGE_MODEL)
+    models.sort(key=lambda m: m in _slow and time.monotonic() - _slow[m] < SLOW_S)  # stable: failed ones last
+    errors: list[str] = []
+    garbled: dict | None = None
+    if all(m in _slow and time.monotonic() - _slow[m] < 60 for m in models):  # a long translation must not wait for each line
+        raise ProviderError("Gemini did not answer a moment ago (timeout or limit). Try again in a minute.")
+    for n, m in enumerate(models, 1):
+        try:
+            s = replace(settings, gemini_timeout=min(settings.gemini_timeout, PATIENCE_S)) if n < len(models) else settings
+            d = _ask(s, key, m, prompt, schema, system, temperature, images or [])
+            _slow.pop(m, None)
+            if settings.text_khmer and not settings.text_judge:
+                from .. import khmer_quality
+
+                if why := khmer_quality.garbled(d):
+                    log.warning("%s wrote broken Khmer (%s); asking another model", m, why)
+                    garbled = garbled or d | {"_model": m}
+                    errors.append(f"{m}: broken Khmer ({why})")
+                    continue
+            return d | {"_model": m}
+        except Unavailable as e:
+            _slow[m] = time.monotonic()
+            errors.append(f"{m}: {e}")
+    if garbled:
+        return garbled  # no model did better: the quality director reports it and the owner decides
+    raise ProviderError("; ".join(errors))
+
+
+def _ask(settings: Settings, key: str, m: str, prompt: str, schema: dict, system: str, temperature: float, images: list[bytes]) -> dict:
     url = f"{BASE}/models/{m}:generateContent"
     attempts: list[dict] = [
         _body(prompt, schema, system, temperature),
         _body(prompt + "\n\nReply with one JSON object matching this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False),
               None, system, temperature),
     ]
+    for b in attempts:
+        b["contents"][0]["parts"] += [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(x).decode()}} for x in images]
     last = ""
     for i, body in enumerate(attempts):
         try:
             r = httpx.post(url, headers=_headers(key), json=body, timeout=settings.gemini_timeout)
         except httpx.TimeoutException as e:
-            raise ProviderError(f"Gemini timed out after {settings.gemini_timeout} s") from e
+            raise Unavailable(f"Gemini timed out after {settings.gemini_timeout} s") from e
         except httpx.HTTPError as e:
             raise ProviderError(f"Cannot reach the Gemini API ({e.__class__.__name__})") from e
         if r.status_code == 400 and i == 0 and "API key" not in r.text and "API_KEY" not in r.text:
@@ -171,6 +222,8 @@ def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "
             time.sleep(2)
             attempts.insert(1, body)  # one retry of the same request on a transient server error
             continue
+        if r.status_code in (404, 429, 500, 503):
+            raise Unavailable(_error(r))
         if r.status_code >= 400:
             raise ProviderError(_error(r))
         try:

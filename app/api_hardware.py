@@ -5,10 +5,10 @@ from __future__ import annotations
 import time
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import hardware, hosthelper, storage
+from . import capacity, channels, hardware, hosthelper, production_modes, storage
 from .config import get_settings
 from .repository import JobRepo
 
@@ -204,6 +204,55 @@ def local_ai_run(b: LocalAIIn) -> dict:
 @router.get("/api/storage")
 def storage_usage(refresh: bool = False) -> dict:
     return storage.usage(get_settings(), max_age=0 if refresh else 120)
+
+
+@router.get("/api/capacity")
+def production_capacity(reels: int = Query(3, ge=0, le=24), films: int = Query(0, ge=0, le=10), film_seconds: float = Query(15, ge=5, le=600),
+                        clip_seconds: float = Query(5, ge=2, le=5), hours: float = Query(10, ge=1, le=24), review_minutes: float = Query(45, ge=5, le=600)) -> dict:
+    """Does this day fit? Learned from finished jobs on this PC."""
+    return capacity.day(get_settings(), reels, films, film_seconds, clip_seconds, hours, review_minutes)
+
+
+@router.get("/api/production-modes")
+def modes() -> list[dict]:
+    return production_modes.modes(get_settings())
+
+
+@router.get("/api/channels")
+def channel_list() -> dict:
+    s = get_settings()
+    a = channels.active(s)
+    return {"profiles": channels.profiles(s), "active": a.id if a else "", "presets": channels.presets()}
+
+
+@router.post("/api/channels")
+def channel_save(b: channels.Channel) -> channels.Channel:
+    try:
+        return channels.save(get_settings(), b)
+    except KeyError as e:
+        raise HTTPException(404, "Channel profile not found") from e
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+class ActiveIn(BaseModel):
+    id: str = Field(default="", max_length=32)
+
+
+@router.put("/api/channels/active")
+def channel_activate(b: ActiveIn) -> dict:
+    try:
+        p = channels.activate(get_settings(), b.id)
+    except KeyError as e:
+        raise HTTPException(404, "Channel profile not found") from e
+    return {"active": p.id if p else ""}
+
+
+@router.delete("/api/channels/{pid}")
+def channel_delete(pid: str) -> dict:
+    if not channels.delete(get_settings(), pid):
+        raise HTTPException(404, "Channel profile not found")
+    return {"deleted": True}
 
 
 class CleanupIn(BaseModel):

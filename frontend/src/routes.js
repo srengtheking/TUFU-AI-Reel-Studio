@@ -113,6 +113,7 @@ export const SECTIONS = {
     icon: "bot",
     pages: [
       ["master", "nav_master"],
+      ["production", "nav_production"],
       ["reports", "nav_reports"],
       ["money", "nav_money"],
       ["payouts", "nav_payouts"],

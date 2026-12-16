@@ -853,6 +853,25 @@ MIGRATIONS: list[str] = [
         PRIMARY KEY (project_id, version, seq)
     )
     """,
+    # v28: texts the owner corrected or approved (textlibrary.py) and the last quality check of a planned script
+    """
+    CREATE TABLE IF NOT EXISTS text_library (
+        id TEXT PRIMARY KEY,
+        lang TEXT NOT NULL DEFAULT 'km',
+        kind TEXT NOT NULL DEFAULT 'script',
+        category TEXT NOT NULL DEFAULT '',
+        topic TEXT NOT NULL DEFAULT '',
+        original TEXT NOT NULL DEFAULT '',
+        final TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        ref TEXT NOT NULL DEFAULT '',
+        approved INTEGER NOT NULL DEFAULT 0,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_text_library ON text_library(lang, approved, created_at);
+    ALTER TABLE plan_items ADD COLUMN quality TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE plan_items ADD COLUMN ai_script TEXT NOT NULL DEFAULT ''
+    """,
 ]
 
 

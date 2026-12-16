@@ -1611,3 +1611,14 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
 - Evidence: every measured number is in docs/PRODUCTION_ACCEPTANCE.md (real inference in an isolated studio). Test results: backend 665 passed, 1 skipped (Linux only; checked with real containers); ruff clean; 23 interface and 22 browser tests passed. Linux container: 653 passed, 2 failed (waveform, poster text); main fails the same two there (older FFmpeg and fonts).
 - Not verified: naturalness and wording of Khmer speech (needs a listener). Not started: the real studio, its agent, publishing.
 - Next action: NEXT_TASK.md, first entry.
+
+## 2026-12-17 Khmer quality, facts, pictures, film (branch feat/ai-intelligence-production-quality)
+- Khmer comes from Gemini only, is checked by rules, word list and a second model, and corrected once; films get natural lines and a Khmer title.
+- Facts count only with a quoted source sentence. Pictures and AI shots are looked at by a vision model; other places, weapons, portraits and impossible things are refused.
+- Master Agent: last video of the day, Retry, no repeated subjects, holds for empty or AI-made pictures. Production modes, channel profiles, text library, measured capacity.
+- Film: checked reference sheets, cast per scene editable, poster without subtitle, short cards for short films, outdoor sound.
+- Evidence: docs/PRODUCTION_ACCEPTANCE.md (second round), docs/KHMER_QUALITY.md, docs/VIDEO_MODEL_COMPATIBILITY.md. Real inference: one film, three agent days, 43 benchmark texts.
+- Tests: backend 704 passed, 1 skipped (Linux only) in 16:48; ruff clean; 23 interface and 22 browser tests passed; frontend build OK. Docker image not rebuilt or tested.
+- Not verified: Khmer by a native reader or listener, the same face over several shots, lip sync (no model for it), Wikipedia access from Docker, an agent day with the last
+  picture change, Docker (Docker Desktop could not start). The real studio was not started and nothing was published.
+- Next action: NEXT_TASK.md, first entry.

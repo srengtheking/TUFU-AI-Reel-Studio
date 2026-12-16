@@ -27,11 +27,14 @@ CATEGORIES = {
     "nature": ("Nature", "ធម្មជាតិ"),
     "science": ("Science", "វិទ្យាសាស្ត្រ"),
     "storytelling": ("Storytelling", "ការនិទានរឿង"),
+    "original_story": ("Original short story", "រឿងខ្លីនិពន្ធថ្មី"),
     "custom": ("Custom", "ផ្ទាល់ខ្លួន"),
 }
 
 # Offline fallback: well-documented, evergreen subjects (no dates or statistics that could go stale).
 OFFLINE = {
+    "original_story": {"en": ["A fisherman finds a letter in a bottle", "The last lamp in the village", "A girl who repairs broken umbrellas"],
+                       "km": ["អ្នកនេសាទរកឃើញសំបុត្រក្នុងដប", "ចង្កៀងចុងក្រោយក្នុងភូមិ", "ក្មេងស្រីជួសជុលឆ័ត្រ"]},
     "cambodian_history": {
         "en": ["How Angkor Wat was built", "Who was King Jayavarman VII", "The Bayon temple and its stone faces",
                "Funan: the early kingdom of the Mekong delta", "Why Angkor Thom had a moat and walls",
@@ -96,8 +99,8 @@ def _similar(a: str, b: str) -> bool:
 
 
 def suggest(settings: Settings, category: str, lang: str = "en", *, custom: list[str] | None = None, n: int = 5,
-            use_llm: bool = True) -> dict:
-    """Up to ``n`` topics not used before. Returns {topics, source, note}."""
+            use_llm: bool = True, planned: list[str] | None = None) -> dict:
+    """Up to ``n`` topics not used before. ``planned``: topics of the same plan, in any language (the text AI must choose other subjects). Returns {topics, source, note}."""
     seen = used(settings)
     fresh = lambda xs: [x for x in xs if not any(_similar(norm(x), s) for s in seen)]  # noqa: E731
     if category == "custom":
@@ -106,7 +109,7 @@ def suggest(settings: Settings, category: str, lang: str = "en", *, custom: list
     note = ""
     if use_llm:
         try:
-            raw, who = _llm(settings, category, lang, n * 2, sorted(seen)[:40])
+            raw, who = _llm(settings, category, lang, n * 2, sorted(seen)[:40], planned or [])
             out = fresh(raw)
             if out:
                 return {"topics": out[:n], "source": who,
@@ -135,15 +138,23 @@ def khmer_topic_ok(text: str) -> bool:
     return not any(i.get("severity") == "error" for i in proofread(t, "km").get("issues", []))
 
 
-def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str]) -> tuple[list[str], str]:
+def _llm(settings: Settings, category: str, lang: str, n: int, avoid: list[str], planned: list[str] | None = None) -> tuple[list[str], str]:
     """English topics from the AI; for Khmer they are translated line by line and checked (the 3B local model writes
     garbled Khmer when asked to write it directly)."""
+    from . import channels
     from .providers import llm, ollama, script
 
     cat = CATEGORIES.get(category, (category, category))[0]
     prompt = (f"Suggest {n} different short video topics in the category '{cat}'. Each must be a specific, well-documented, "
               f"evergreen subject that can be explained accurately in 30-60 seconds. Do not invent trends, news, statistics "
               f"or dates. Write each topic in English, at most 12 words. Avoid these already-used topics: {'; '.join(avoid)}")
+    if category == "original_story":
+        prompt = (f"Invent {n} different ideas for original fictional short stories that can be told in 30-60 seconds, set in everyday Cambodian life. "
+                  f"No real people, brands or existing stories. Write each idea in English, at most 12 words. Avoid: {'; '.join(avoid)}")
+    if planned:
+        prompt += (" These are already planned for the same days, some in Khmer. Choose a different main place, person or event than each of them, "
+                   f"not another angle on it: {'; '.join(planned[:20])}.")
+    prompt += channels.prompt(settings)
     schema = {"type": "object", "properties": {"topics": {"type": "array", "items": {"type": "string"}}}, "required": ["topics"]}
     d = ollama.generate_json(settings, prompt, schema, temperature=0.8)
     topics = [str(t).strip()[:200] for t in d.get("topics", []) if str(t).strip()]
@@ -172,16 +183,17 @@ def metadata(settings: Settings, topic: str, script: str, lang: str = "en", use_
     """Title, description and hashtags for a post. Uses the text AI (Gemini / Ollama) when available, else a template."""
     if use_llm:
         try:
+            from . import channels
             from .providers import llm, ollama
 
             language = "Khmer (Khmer script)" if lang == "km" else "English"
             schema = {"type": "object", "properties": {"title": {"type": "string"}, "description": {"type": "string"},
                                                        "hashtags": {"type": "array", "items": {"type": "string"}}},
                       "required": ["title", "description", "hashtags"]}
-            d = ollama.generate_json(settings, (
+            d = ollama.generate_json(ollama.km_settings(settings) if lang == "km" else settings, (
                 f"Write social media post metadata in {language} for a short vertical video. Topic: {topic}\nScript: {script[:1500]}\n"
                 "title: at most 90 characters, no clickbait, no false claims. description: 1-3 sentences summarising only what "
-                "the script says. hashtags: 3-6 relevant hashtags."), schema, temperature=0.5)
+                "the script says. hashtags: 3-6 relevant hashtags." + channels.prompt(settings)), schema, temperature=0.5)
             tags = " ".join("#" + re.sub(r"[^\wក-៿]", "", str(h).lstrip("#")) for h in d.get("hashtags", [])[:8]
                             if str(h).strip("# "))
             return {"title": str(d.get("title", topic))[:100], "description": str(d.get("description", ""))[:2000],

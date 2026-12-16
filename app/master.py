@@ -199,11 +199,12 @@ def readiness(settings: Settings) -> dict:
         local = llm.order(settings)[0] == "ollama"
         add("khmer_text", "warn" if local else "ok",
             "Khmer scripts are written by the local text AI. In our test most of them contained nonsense words: read and correct every script. "
-            "They are never published automatically." if local else "Khmer scripts are written by Gemini first; read them before approving.", "#/planner")
+            "They are never published automatically." if local else "Khmer scripts are written by Gemini, checked by rules, a dictionary and a second AI model, and corrected once. "
+            "What still has faults waits for you. The check is not a native reader: read every script.", "#/planner")
     add("facts", "ok" if settings.wikimedia_contact else "warn",
         "Research and fact checks can use Wikipedia." if settings.wikimedia_contact else
-        "Wikipedia may refuse the studio: set WIKIMEDIA_CONTACT (email or website) in .env. Without it scripts are not fact-checked; "
-        "check them yourself before approving.", "#/research")
+        "Fact checks use Wikipedia. It answers without WIKIMEDIA_CONTACT, but asks for one (email or website in .env). If it ever refuses, "
+        "factual scripts wait for you.", "#/research")
     usage = shutil.disk_usage(settings.data_dir)
     free = usage.free / 1024**3
     add("disk", "ok" if free > 10 else ("warn" if free > 3 else "fail"), f"{free:.1f} GB free on the data drive.", "#/system")
@@ -497,17 +498,23 @@ def _plan(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     return {"plan_id": plan["id"], "items": [i["id"] for i in items]}
 
 
-def _room_today(settings: Settings, cfg: MasterConfig) -> int:
-    """Videos still allowed today under DAILY_VIDEO_LIMIT, counting scheduler and agent renders together."""
+def _room_today(settings: Settings, cfg: MasterConfig, own: str = "") -> int:
+    """Videos still allowed today under DAILY_VIDEO_LIMIT, counting scheduler and agent renders together. ``own``: the asking
+    render task, which is already marked running and must not count itself."""
     from .scheduler import _generated_today
 
     limit = settings.daily_video_limit or 99
     start = _local_now(settings).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     with session(settings) as c:
         sched = _generated_today(c, settings)
-        mine = c.execute("SELECT COUNT(*) FROM agent_tasks WHERE kind='render' AND status IN ('done','waiting','running') AND started_at>=?",
-                         (start,)).fetchone()[0]
-    return max(0, min(cfg.daily_target, limit - sched - mine))
+        mine = c.execute("SELECT COUNT(*) FROM agent_tasks WHERE kind='render' AND status IN ('done','waiting','running') AND started_at>=? AND id<>?",
+                         (start, own)).fetchone()[0]
+    from . import capacity
+
+    # one heavy job at a time: never plan more than fits before midnight, with a margin for other work
+    left = (start + 86400 - _local_now(settings).timestamp()) / 60
+    fits = int(left * 0.7 // max(0.5, capacity.reel(settings)["pc_minutes"]))
+    return max(0, min(cfg.daily_target, limit - sched - mine, fits))
 
 
 def _task_output(settings: Settings, run_id: str, key: str) -> dict:
@@ -527,19 +534,37 @@ def _item(settings: Settings, t: dict) -> dict:
     return it
 
 
+SCRIPT_WAIT_S = 900
+SCRIPT_TRIES = 12  # three hours without Gemini: the owner is asked
+
+
 def _script(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     from .assistant import planner
+    from .providers import ProviderError
 
     it = _item(settings, t)
-    broken: list[str] = []
-    if not it.get("script"):  # a script you wrote yourself is never replaced or held
-        it = planner.prepare(settings, it["id"], use_llm=cfg.use_llm)
-        broken = _broken_khmer(it)
-        if broken and cfg.use_llm:
-            decide(settings, "script", "rewrite", f"Script for '{it['topic']}' had broken Khmer ({', '.join(broken[:4])}): written again",
-                   run_id=run["id"], item_id=it["id"])
-            it = planner.prepare(settings, it["id"], use_llm=True)
-            broken = _broken_khmer(it)
+    out = _out(settings, t)
+    if out.get("asked"):  # waiting for your correction: go on as soon as you saved the script or approved it
+        if it["status"] == "needs_script" and time.time() - out["asked"] < 3 * 86400:
+            raise Wait(out.get("why") or "Waiting for your correction of the script", after_s=300)
+        if it["status"] == "needs_script":
+            raise Skip(f"'{it['topic']}': the script was not corrected within three days", "needs_script")
+        decide(settings, "script", "script", f"You corrected the script for '{it['topic']}'", run_id=run["id"], item_id=it["id"])
+        return {"chars": len(it["script"]), "source": "owner"}
+    fresh = not it.get("script")  # a script you wrote yourself is never replaced or held
+    if fresh:
+        try:
+            it = planner.prepare(settings, it["id"], use_llm=cfg.use_llm, wait=it["lang"] == "km" and cfg.use_llm)
+            if cfg.use_llm and it["lang"] == "km" and _bad_khmer(it):  # already corrected once: one new script is the last try
+                decide(settings, "script", "rewrite", f"Script for '{it['topic']}' failed the Khmer check ({_bad_khmer(it)}): written again",
+                       run_id=run["id"], item_id=it["id"])
+                it = planner.prepare(settings, it["id"], use_llm=True, wait=True)
+        except ProviderError as e:
+            n = int(out.get("tries") or 0) + 1
+            if n < SCRIPT_TRIES:
+                _keep(settings, t, {"tries": n})
+                raise Wait(f"The text AI for Khmer cannot answer now ({str(e)[:140]}); trying again", after_s=SCRIPT_WAIT_S) from e
+            _ask_owner(settings, t, it, "The text AI for Khmer did not answer for three hours. Write the script yourself.")
     src = (it.get("storyboard") or {}).get("source", "")
     warns = (it.get("storyboard") or {}).get("warnings") or []
     if src == "template":
@@ -549,43 +574,84 @@ def _script(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
                f"'{it['topic']}': text AI was unavailable, so the script was copied from the Wikipedia source. Rewrite it in the "
                "Content planner, then press Make reel.", "#/planner")
         raise Skip(f"'{it['topic']}': script copied from the source (text AI unavailable) — waits for your rewrite", "needs_script")
-    if broken:
-        notify(settings, f"needs-script:{it['id']}", "warn", "Khmer script needs your correction",
-               f"'{it['topic']}': the text AI wrote broken Khmer twice ({', '.join(broken[:4])}). Correct the script in the Content planner, "
-               "then press Make reel.", "#/planner")
-        raise Skip(f"'{it['topic']}': broken Khmer in the AI script ({', '.join(broken[:4])}) — waits for your correction", "needs_script")
+    if fresh and it["lang"] == "km" and (why := _bad_khmer(it)):
+        _ask_owner(settings, t, it, why)
     decide(settings, "script", "script", f"Script ready for '{it['topic']}' ({len(it['script'])} characters, {src or 'AI'})",
            {"hook": it.get("hook")}, run_id=run["id"], item_id=it["id"])
     return {"chars": len(it["script"]), "source": src}
 
 
-def _broken_khmer(it: dict) -> list[str]:
-    """Spelling that no Khmer word can have. An empty list does not mean the text is good Khmer: that needs a reader."""
-    from .textcheck import proofread
+def _out(settings: Settings, t: dict) -> dict:
+    return json.loads(_task_row(settings, t["id"]).get("output") or "{}")
 
-    if it["lang"] != "km":
-        return []
-    return [i["text"] for i in proofread(it.get("script") or "", "km")["issues"] if i["severity"] == "error"]
+
+def _keep(settings: Settings, t: dict, changes: dict) -> None:
+    with session(settings) as c:
+        c.execute("UPDATE agent_tasks SET output=? WHERE id=?", (json.dumps(_out(settings, t) | changes, ensure_ascii=False), t["id"]))
+
+
+def _bad_khmer(it: dict) -> str:
+    """Why this AI-written Khmer may not go on by itself ("" = it passed the quality director)."""
+    from . import khmer_quality
+
+    q = it.get("quality") or khmer_quality.rules(it.get("script") or "") | {"status": "unchecked", "note": "Meaning and grammar were not checked."}
+    return "" if q.get("status") == "pass" else khmer_quality.summary(q) or "not checked"
+
+
+def _ask_owner(settings: Settings, t: dict, it: dict, why: str) -> None:
+    """The script waits in the Content planner; saving a correction (or approving the text) lets the video go on."""
+    why = why[:400]
+    _item_status(settings, it["id"], "needs_script")
+    _keep(settings, t, {"asked": time.time(), "why": f"Waiting for your correction: {why}"})
+    notify(settings, f"needs-script:{it['id']}", "warn", "Khmer script needs your correction",
+           f"'{it['topic']}': {why} Correct or approve it in the Content planner; the video then goes on by itself.", "#/planner")
+    decide(settings, "script", "needs_owner", f"'{it['topic']}': {why}", run_id=t["run_id"], item_id=it["id"])
+    raise Wait(f"Waiting for your correction: {why}", after_s=300)
 
 
 def _factcheck(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
-    from .assistant import research
-    from .providers import ProviderError
+    from . import khmer_quality
+    from .assistant import planner, research
+    from .providers import ProviderError, llm
 
     it = _item(settings, t)
+    if it["category"] in planner.FICTION:
+        decide(settings, "factcheck", "fiction", f"'{it['topic']}' is an original story: there are no facts to check", run_id=run["id"], item_id=it["id"])
+        return {"available": True, "fiction": True, "counts": {}, "support": None}
     try:
-        v = research.verify(settings, it["script"], it["lang"])
+        if llm.order(settings)[0] == "gemini":
+            v = research.check_claims(settings, it["script"], it["lang"], it.get("sources"), it["topic"])
+        else:
+            v = research.verify(settings, it["script"], it["lang"])
     except ProviderError as e:
         decide(settings, "factcheck", "unavailable", f"Fact check unavailable for '{it['topic']}': {e}", run_id=run["id"], item_id=it["id"])
         return {"available": False, "error": str(e)[:200]}
     claims = v["data"].get("claims", [])
+    bad = [x for x in claims if x.get("status") in ("contradicted", "not_found")]
+    if v["data"].get("method") == "sources" and bad and cfg.use_llm and it.get("ai_script") == it["script"]:  # never your own words
+        try:
+            new = research.without_unproven(settings, it["script"], it["lang"], bad)
+            if new and it["lang"] == "km":
+                q = khmer_quality.improve(settings, new, it["topic"])
+                new = q["text"] if q["status"] == "pass" else ""
+            again = research.check_claims(settings, new, it["lang"], it.get("sources"), it["topic"]) if new else v
+            left = [x for x in again["data"]["claims"] if x["status"] in ("contradicted", "not_found")]
+            if new and len(left) < len(bad):
+                planner.rewrite(settings, it["id"], new)
+                decide(settings, "factcheck", "corrected", f"'{it['topic']}': {len(bad) - len(left)} statements without proof were corrected or removed",
+                       {"before": [x["claim"] for x in bad][:5]}, run_id=run["id"], item_id=it["id"])
+                claims, v = again["data"]["claims"], again
+        except ProviderError as e:
+            log.info("Fact correction not possible: %s", e)
     counts: dict[str, int] = {}
     for x in claims:
         counts[x.get("status", "?")] = counts.get(x.get("status", "?"), 0) + 1
-    support = (counts.get("supported", 0) / len(claims)) if claims else None
+    facts = [x for x in claims if x.get("status") not in ("opinion", "fiction")]
+    support = (counts.get("supported", 0) / len(facts)) if facts else None
     decide(settings, "factcheck", "verify", f"'{it['topic']}': {counts or 'no checkable claims'} (evidence from Wikipedia, not proof)",
            {"counts": counts}, run_id=run["id"], item_id=it["id"])
-    return {"available": True, "counts": counts, "support": support}
+    return {"available": True, "counts": counts, "support": support, "contradicted": [str(x.get("claim", ""))[:200] for x in facts if x["status"] == "contradicted"][:5],
+            "unverified": [str(x.get("claim", ""))[:200] for x in facts if x["status"] == "not_found"][:5], "strict": v["data"].get("method") == "sources"}
 
 
 def _render(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
@@ -600,7 +666,7 @@ def _render(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
             notify(settings, f"manual-video:{it['id']}", "info", "Video waiting for you (manual mode)",
                    f"'{it['topic']}' is scripted. Check it and press Make reel in the Content planner.", "#/planner")
             raise Skip("Manual mode: the video is made when you press Make reel", "scripted")
-        if _room_today(settings, cfg) <= 0:
+        if _room_today(settings, cfg, t["id"]) <= 0:
             raise Skip(f"Daily video limit reached (DAILY_VIDEO_LIMIT={settings.daily_video_limit})")
         over = {"options": {"export": cfg.export}} if cfg.export != "standard" else None
         try:
@@ -659,8 +725,14 @@ def _review(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     hold = [] if released else agent.gate(settings, job)
     fc = _task_output(settings, run["id"], t["key"].split(":")[0] + ":factcheck")
     if not released and fc.get("support") == 0:
-        n = sum((fc.get("counts") or {}).values())
+        n = sum(v for k, v in (fc.get("counts") or {}).items() if k not in ("opinion", "fiction"))
         hold.append(f"Fact check found no Wikipedia evidence for any of its {n} statements; check the script before posting")
+    elif not released and fc.get("contradicted"):
+        hold.append("Wikipedia says something different: " + "; ".join(fc["contradicted"]))
+    elif not released and fc.get("strict") and fc.get("unverified"):
+        hold.append("Not verified, check before posting: " + "; ".join(fc["unverified"]))
+    elif not released and fc.get("available") is False:
+        hold.append("The fact check could not run; check the statements yourself")
     tech: dict = {}
     try:
         rep = qc.auto_repair(settings, job["id"], "reel.mp4", require_title=False)  # metadata is written in the next step
@@ -687,7 +759,7 @@ def _review(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
 
 
 def _metadata(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
-    from . import topics
+    from . import channels, topics
     from .assistant import metadata
 
     it = _item(settings, t)
@@ -695,9 +767,12 @@ def _metadata(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict
     meta = topics.metadata(settings, it["topic"], it.get("script", ""), it["lang"], use_llm=cfg.use_llm)
     existing = metadata.load(settings, job["id"], "reel.mp4") or {}
     if not existing.get("title"):  # never overwrite text you edited on the Assistant page
-        metadata.save(settings, job["id"], "reel.mp4", {"title": meta["title"], "lang": it["lang"],
-                                                        "descriptions": {p: meta["description"] for p in ("youtube", "facebook", "tiktok")},
-                                                        "hashtags": meta["hashtags"], "ai_disclosure": True})
+        texts = {p: channels.post_text(settings, p, meta["description"], "")[0] for p in ("youtube", "facebook", "tiktok")}
+        tags = meta["hashtags"]
+        for p in it["platforms"]:
+            tags = channels.post_text(settings, p, "", tags)[1]
+        metadata.save(settings, job["id"], "reel.mp4", {"title": meta["title"], "lang": it["lang"], "descriptions": texts, "hashtags": tags,
+                                                        "ai_disclosure": True})
     decide(settings, "marketing", "metadata", f"Title for '{it['topic']}': {meta['title']} ({meta['source']})", meta, run_id=run["id"], item_id=it["id"])
     return meta
 
@@ -811,6 +886,9 @@ def retry_task(settings: Settings, task_id: str) -> dict:
         c.execute("UPDATE agent_tasks SET status='pending', error='', updated_at=? WHERE run_id=? AND item_id=? AND status='skipped' "
                   "AND error LIKE 'Skipped: %'", (time.time(), t["run_id"], t["item_id"]))
         c.execute("UPDATE agent_runs SET status='running', updated_at=? WHERE id=?", (time.time(), t["run_id"]))
+        # the skip also marked the plan item; left like that, the retried task would be skipped again at once
+        c.execute("UPDATE plan_items SET status=CASE WHEN script<>'' THEN 'scripted' ELSE 'planned' END, updated_at=? WHERE id=? AND status='skipped'",
+                  (time.time(), t["item_id"]))
     decide(settings, "system", "retry", f"You retried {t['kind']}", run_id=t["run_id"], item_id=t["item_id"])
     return _task_row(settings, task_id)
 

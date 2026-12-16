@@ -21,7 +21,7 @@ def wired(settings, tmp_path, monkeypatch):
 
     calls = {"prepare": 0, "render": 0}
 
-    def prepare(s, iid, use_llm=True):
+    def prepare(s, iid, use_llm=True, wait=False):
         calls["prepare"] += 1
         return planner._update(s, iid, script=GOOD, hook="Why is the sky blue?", status="scripted",
                                storyboard={"source": calls.get("source", "ollama"), "warnings": calls.get("warnings", []), "scenes": []})
@@ -101,24 +101,90 @@ def test_copied_source_script_waits_for_rewrite(settings, wired):
 
 @pytest.mark.parametrize("second", ["អង្គរវត្តជាប្រាសាទដ៏ធំ។", "សកល្បា្ឋប័ទ្មខ្មែរ។"])
 def test_broken_khmer_script_is_written_again_then_waits_for_you(settings, wired, monkeypatch, second):
-    from app import master
+    from app import khmer_quality, master, textlibrary
     from app.assistant import planner
 
     cfg = master.config(settings)
     cfg.langs, cfg.use_llm = ["km"], True
     master.save_config(settings, cfg)
     texts = ["ស្ថាបត៌៍អង្គរវត្ត។", second]
-    monkeypatch.setattr(planner, "prepare", lambda s, iid, use_llm=True: planner._update(
-        s, iid, script=texts.pop(0), status="scripted", storyboard={"source": "ollama", "warnings": [], "scenes": []}))
+    monkeypatch.setattr(planner, "prepare", lambda s, iid, use_llm=True, wait=False: planner._update(
+        s, iid, script=texts[0], ai_script=texts[0], quality=khmer_quality.check(s, texts.pop(0)), status="scripted",
+        storyboard={"source": "gemini", "warnings": [], "scenes": []}))
+    monkeypatch.setattr(khmer_quality, "can_judge", lambda s: True)
+    monkeypatch.setattr(khmer_quality, "judge", lambda *a, **k: [])
     _drain(settings)
     by = {t["kind"]: t for t in master.get_run(settings, master.runs(settings)[0]["id"])["tasks"]}
     assert not texts and any(d["action"] == "rewrite" for d in master.decisions(settings))
     if second.startswith("អង្គរ"):
         assert by["script"]["status"] == "done"
     else:
-        assert by["script"]["status"] == "skipped" and wired["calls"]["render"] == 0
-        assert planner.item(settings, by["script"]["item_id"])["status"] == "needs_script"
+        iid = by["script"]["item_id"]
+        assert by["script"]["status"] == "waiting" and wired["calls"]["render"] == 0
+        assert planner.item(settings, iid)["status"] == "needs_script"
         assert any(n["key"].startswith("needs-script:") for n in master.notifications(settings))
+        # your correction goes into the library, and the video goes on by itself
+        planner.patch(settings, iid, planner.ItemPatch(script="អង្គរវត្តជាប្រាសាទដ៏ធំ។", reason="Invented word"))
+        kept = textlibrary.entries(settings, "km")[0]
+        assert kept["original"] == second and kept["reason"] == "Invented word" and not kept["approved"]
+        _drain(settings)
+        assert wired["calls"]["render"] == 1
+
+
+def test_khmer_waits_for_gemini_then_asks_you(settings, wired, monkeypatch):
+    """No offline text and no weak local model in its place: the task tries again for three hours, then you are asked."""
+    from app import master
+    from app.assistant import planner
+    from app.providers import ProviderError
+
+    cfg = master.config(settings)
+    cfg.langs, cfg.use_llm = ["km"], True
+    master.save_config(settings, cfg)
+    calls = []
+
+    def prepare(s, iid, use_llm=True, wait=False):
+        calls.append(wait)
+        raise ProviderError("503 high demand")
+
+    monkeypatch.setattr(planner, "prepare", prepare)
+    _drain(settings, 60)
+    assert calls == [True] * master.SCRIPT_TRIES and wired["calls"]["render"] == 0
+    assert any("did not answer for three hours" in d["summary"] for d in master.decisions(settings))
+
+
+def test_statement_without_proof_is_corrected_once(settings, wired, monkeypatch):
+    from app import master
+    from app.assistant import planner, research
+    from app.providers import llm
+
+    cfg = master.config(settings)
+    cfg.use_llm = True
+    master.save_config(settings, cfg)
+    monkeypatch.setattr(planner, "prepare", lambda s, iid, use_llm=True, wait=False: planner._update(
+        s, iid, script=GOOD, ai_script=GOOD, status="scripted", storyboard={"source": "gemini", "warnings": [], "scenes": []}))
+    monkeypatch.setattr(llm, "order", lambda s: ["gemini"])
+    row = {"claim": "It is 900 years old", "kind": "fact", "match": None}
+    monkeypatch.setattr(research, "check_claims", lambda s, text, *a, **k: {"data": {"method": "sources", "claims": [
+        row | {"status": "not_found" if text == GOOD else "supported"}]}})
+    monkeypatch.setattr(research, "without_unproven", lambda s, text, lang, bad: "Corrected script.")
+    _drain(settings)
+    t = {x["kind"]: x for x in master.get_run(settings, master.runs(settings)[0]["id"])["tasks"]}
+    assert planner.item(settings, t["factcheck"]["item_id"])["script"] == "Corrected script."
+    assert any(d["action"] == "corrected" for d in master.decisions(settings)) and wired["calls"]["render"] == 1
+
+
+def test_unproven_statement_holds_the_video(settings, wired, monkeypatch):
+    from app import master
+    from app.assistant import research
+    from app.providers import llm
+    from app.publish import service
+
+    monkeypatch.setattr(llm, "order", lambda s: ["gemini"])
+    monkeypatch.setattr(research, "check_claims", lambda s, *a, **k: {"data": {"method": "sources", "claims": [
+        {"claim": "A", "kind": "fact", "status": "supported", "match": None}, {"claim": "It opened in 1066", "kind": "fact", "status": "not_found", "match": None}]}})
+    _drain(settings)
+    held = [d for d in master.decisions(settings) if d["action"] == "hold"]
+    assert held and "It opened in 1066" in held[0]["summary"] and service.list_jobs(settings) == []
 
 
 def test_manual_mode_waits_for_you(settings, wired):
@@ -380,3 +446,31 @@ def test_queue_stops_posting_to_an_account_removed_during_the_day(settings, wire
         c.execute("UPDATE agent_tasks SET next_at=0 WHERE status='waiting'")
     _drain(settings)
     assert service.list_jobs(settings) == []
+
+
+def test_the_last_video_of_the_daily_limit_is_made(settings, wired, monkeypatch):
+    from dataclasses import replace
+
+    from app import capacity, master
+
+    monkeypatch.setattr(capacity, "reel", lambda s: {"pc_minutes": 0.1})
+    settings = replace(settings, daily_video_limit=2)
+    master.save_config(settings, wired["cfg"].model_copy(update={"daily_target": 2, "times": ["23:58", "23:59"]}))
+    _drain(settings, 60)
+    tasks = master.get_run(settings, master.runs(settings)[0]["id"])["tasks"]
+    assert [t["status"] for t in tasks if t["kind"] == "render"] == ["done", "done"]  # the second one counted itself and was skipped
+    assert wired["calls"]["render"] == 2 and master._room_today(settings, master.config(settings)) == 0
+
+
+def test_a_skipped_video_can_be_retried(settings, wired, monkeypatch):
+    from app import master
+
+    monkeypatch.setattr(master, "_room_today", lambda s, cfg, own="": 0 if own else 1)
+    _drain(settings)
+    run = master.runs(settings)[0]["id"]
+    render = next(t for t in master.get_run(settings, run)["tasks"] if t["kind"] == "render")
+    assert render["status"] == "skipped" and "limit" in render["error"]
+    monkeypatch.setattr(master, "_room_today", lambda s, cfg, own="": 1)
+    master.retry_task(settings, render["id"])
+    _drain(settings)
+    assert {t["status"] for t in master.get_run(settings, run)["tasks"]} == {"done"}

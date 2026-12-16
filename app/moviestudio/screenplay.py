@@ -3,8 +3,8 @@ scenes chapter by chapter with dialogue and narration. Each chapter call gets a 
 memory, not the whole film, so long screenplays stay consistent on a small local model.
 
 Text AI: the configured order (optional Gemini key, else local Ollama). With Ollama, Khmer screenplays are written in
-English and translated line by line by the local model (small models write poor Khmer directly); they are flagged
-for review. Without any text AI an offline three-act template is used (labelled "template").
+English and translated line by line; a second pass turns the lines into natural Khmer and another model checks them
+(khmer_quality.polish_lines). They are flagged for review. Without any text AI an offline three-act template is used (labelled "template").
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import json
 import math
 import time
 
+from .. import khmer_quality
 from ..context import JobContext, WorkerShutdown
 from ..providers import ProviderError, llm, script
 from . import memory, projects
@@ -484,6 +485,42 @@ def translate_scenes(
     return missing
 
 
+def polish_khmer(settings, p: dict, scenes: list[dict]) -> list[dict]:  # type: ignore[no-untyped-def]
+    """Translated lines become natural Khmer and are checked by a second model. Returns continuity-style warnings."""
+    slots = [
+        (sc, None, sc["narration_en"], sc["narration"], "narrator")
+        for sc in scenes
+        if sc.get("narration_en") and not sc.get("edited")
+    ] + [
+        (sc, d, d["line_en"], d["line"], f"{d.get('character', '')}, {d.get('emotion', '')}")
+        for sc in scenes
+        if not sc.get("edited")
+        for d in sc.get("dialogue") or []
+        if d.get("line_en")
+    ]
+    lines = [
+        {"en": en, "km": km, "who": who, "where": sc.get("title", "")}
+        for sc, _, en, km, who in slots
+    ]
+    best, left = khmer_quality.polish_lines(
+        settings, lines, f"{p.get('title') or ''}. {p.get('idea') or ''}"
+    )
+    for (sc, d, *_), km in zip(slots, best, strict=True):
+        if d is None:
+            sc["narration"] = km
+        else:
+            d["line"] = km
+    return [
+        {
+            "severity": "warn",
+            "code": "khmer",
+            "scene": slots[x["line"]][0]["seq"],
+            "detail": f"Khmer to correct: “{x['quote'][:80]}” ({x['why']})",
+        }
+        for x in left
+    ]
+
+
 # ------------------------------------------------------------------ offline template (no text AI)
 TEMPLATE = {
     "en": {
@@ -677,17 +714,24 @@ def run_retranslate(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError("Screenplay version not found")
     t0 = time.time()
     scenes = [dict(sc, dialogue=[dict(d) for d in sc.get("dialogue") or []]) for sc in sp.get("scenes") or []]
-    notes = [n for n in sp.get("notes") or [] if "could not be translated" not in n and not n.startswith("Re-translated")]
+    notes = [n for n in sp.get("notes") or [] if "could not be translated" not in n and not n.startswith(("Re-translated", "Khmer dialogue and narration were translated"))]
     try:
         reverted = revert_bad_translations(scenes, p["lang"])
         ctx.progress(10, f"Translating again ({reverted} line(s) failed the quality check)")
         translate_scenes(s, scenes, p["lang"], check=ctx.check)
         missing = _untranslated(scenes)
+        ctx.progress(70, "Checking the Khmer lines")
+        khmer_issues = polish_khmer(s, p, scenes) if p["lang"] == "km" else []
         notes.append(f"Re-translated: {reverted} line(s) failed the stricter quality check and were translated again")
+        if p["lang"] == "km":
+            how = "and checked by a second AI model" if khmer_quality.can_judge(s) else "and not checked"
+            notes.append(f"Khmer dialogue and narration were translated from English {how}: please read them before you make the film")
         if missing:
             notes.append(f"{missing} line(s) could not be translated and are still in English: edit them, or write a new version")
         data = dict(sp.get("data") or {})
-        data["continuity"] = memory.continuity(s, p["universe"], scenes, target_seconds=float(p["minutes"]) * 60, lang=p["lang"])
+        if p["lang"] == "km" and not data.get("title_km"):
+            data["title_km"] = khmer_quality.film_title(s, p["title"], p["idea"])
+        data["continuity"] = memory.continuity(s, p["universe"], scenes, target_seconds=float(p["minutes"]) * 60, lang=p["lang"]) + khmer_issues
         projects.save_scenes(s, pid, version, scenes)
         projects.save_screenplay(s, pid, version, status="ready", source=sp["source"], data=data, notes=notes)
     except WorkerShutdown:
@@ -709,6 +753,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     if not p:
         raise ProviderError("Movie project not found")
     notes: list[str] = []
+    khmer_issues: list[dict] = []
     sec, n_scenes, n_chapters = plan_counts(float(p["minutes"]))
     t0 = time.time()
     projects.update(s, pid, status="writing")
@@ -804,9 +849,17 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
                 s, pid, version, scenes
             )  # checkpoint before the (slow) translation
             missing = translate_scenes(s, scenes, p["lang"], check=ctx.check)
+            try:
+                ctx.progress(95, "Checking the Khmer lines")
+                khmer_issues = [] if p["lang"] != "km" else polish_khmer(s, p, scenes)
+                if p["lang"] == "km":
+                    ol["title_km"] = khmer_quality.film_title(s, p["title"] or str(ol.get("title") or ""), p["idea"])
+                checked = "and checked by a second AI model" if khmer_quality.can_judge(s) else "and not checked"
+            except ProviderError as e:
+                khmer_issues, checked = [], f"but not checked ({str(e)[:120]})"
             notes.append(
-                "Khmer dialogue and narration were translated from English by the local AI: please review them "
-                "(English kept next to each line)"
+                f"Khmer dialogue and narration were translated from English {checked}: please read them before you "
+                "make the film (English kept next to each line)"
             )
             if missing:
                 notes.append(
@@ -821,7 +874,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             target_seconds=float(p["minutes"]) * 60,
             lang=p["lang"],
         )
-        ol["continuity"] = issues
+        ol["continuity"] = issues + khmer_issues
         ol["generation_seconds"] = round(time.time() - t0, 1)
         projects.save_scenes(s, pid, version, scenes)
         projects.save_screenplay(

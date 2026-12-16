@@ -526,6 +526,9 @@ function Cast({ pid }) {
             {c.reference?.source && (
               <p className="muted">{c.reference.source}</p>
             )}
+            {c.reference?.check?.status === "fail" && (
+              <p className="warn">{t("ms_sheet_faults")}: {c.reference.check.faults.join("; ")}</p>
+            )}
             {c.data.look && <p>{c.data.look}</p>}
             <p className="muted">
               {c.data.role}
@@ -1180,11 +1183,29 @@ function Memory({ mem }) {
   );
 }
 
+const SCENE_FIELDS = ["characters", "location", "visual", "camera", "lighting", "duration_s"];
+
+const sceneField = (sc, k) =>
+  k === "characters" ? (sc.characters || []).join(", ") : String(sc[k] ?? "");
+
+/** Only what the owner changed is sent, so an untouched field keeps its exact value. */
+function sceneChanges(plan, sc) {
+  const out = {};
+  for (const k of SCENE_FIELDS) {
+    if (plan[k] === sceneField(sc, k)) continue;
+    if (k === "characters") out[k] = plan[k].split(",").map((n) => n.trim()).filter(Boolean);
+    else if (k === "duration_s") out[k] = Number(plan[k]) || undefined;
+    else out[k] = plan[k];
+  }
+  return out;
+}
+
 function Scene({ pid, version, sc, lang, onSaved }) {
   const { t } = useI18n();
   const toast = useToast();
   const [edit, setEdit] = useState(false);
   const [narr, setNarr] = useState(sc.narration || "");
+  const [plan, setPlan] = useState(() => Object.fromEntries(SCENE_FIELDS.map((k) => [k, sceneField(sc, k)])));
   const [dia, setDia] = useState(
     (sc.dialogue || []).map((x) => `${x.character}: ${x.line}`).join("\n"),
   );
@@ -1202,7 +1223,7 @@ function Scene({ pid, version, sc, lang, onSaved }) {
     try {
       await api(
         `/api/movie-projects/${pid}/screenplays/${version}/scenes/${sc.seq}`,
-        { method: "PUT", json: { narration: narr, dialogue } },
+        { method: "PUT", json: { narration: narr, dialogue, ...sceneChanges(plan, sc) } },
       );
       setEdit(false);
       onSaved();
@@ -1287,6 +1308,16 @@ function Scene({ pid, version, sc, lang, onSaved }) {
               onChange={(e) => setDia(e.target.value)}
             />
           </Field>
+          {SCENE_FIELDS.map((k) => (
+            <Field key={k} label={t(`ms_f_${k}`)} hint={k === "characters" || k === "visual" ? t(`ms_f_${k}_hint`) : undefined}>
+              {k === "visual" ? (
+                <textarea rows={3} lang="en" value={plan[k]} onChange={(e) => setPlan({ ...plan, [k]: e.target.value })} />
+              ) : (
+                <input type={k === "duration_s" ? "number" : "text"} min={k === "duration_s" ? 2 : undefined} max={k === "duration_s" ? 600 : undefined}
+                  value={plan[k]} onChange={(e) => setPlan({ ...plan, [k]: e.target.value })} />
+              )}
+            </Field>
+          ))}
           <button className="btn primary" onClick={save}>
             <FiSave aria-hidden="true" /> {t("ms_save")}
           </button>{" "}

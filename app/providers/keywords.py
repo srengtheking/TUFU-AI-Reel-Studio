@@ -86,6 +86,36 @@ def translate_keywords(settings: Settings, text: str) -> list[str]:
     return english_keywords(" ".join(str(k) for k in kws), 4)
 
 
+def plan(settings: Settings, title: str, scenes: list[dict]) -> dict:
+    """One look at the whole script: {"subject": "Angkor Wat temple", "scenes": [{"queries": [...], "picture": "..."}]}. Words picked sentence by
+    sentence lose the subject ("know largest religious"). Needs Gemini; {} without it, then :func:`scene_query` is used."""
+    from . import llm
+
+    if not scenes or llm.order(settings)[0] != "gemini":
+        return {}
+    text = "\n".join(f"{i + 1}. {str(s.get('narration') or '')[:300]}" for i, s in enumerate(scenes))
+    schema = {"type": "object", "required": ["subject", "scenes"], "properties": {
+        "subject": {"type": "string"}, "scenes": {"type": "array", "items": {"type": "object", "required": ["queries", "picture"], "properties": {
+            "queries": {"type": "array", "items": {"type": "string"}}, "picture": {"type": "string"}}}}}}
+    try:
+        d = llm.generate_json(settings, (
+            f"You choose pictures for a short video titled: {title[:200]}\nIts {len(scenes)} sentences:\n{text}\n\n"
+            "subject = 2 to 4 English words naming the main real thing or place of the video, good as a photo search (example: Angkor Wat temple). "
+            f"scenes = exactly {len(scenes)} entries in order. queries = 2 English photo searches of 2 to 4 words for that sentence, concrete things a camera can "
+            "see; name the real place, person or object whenever the sentence is about it, never abstract words (no 'significance', 'unity', 'energy'). For a greeting or "
+            "'follow me' use the subject again. picture = one English sentence of at most 25 words that describes a simple, ordinary photograph with one main thing: who or what, the action, the "
+            "place and country (a Khmer story happens in Cambodia). No text, letters or numbers in the picture. "
+            "If the story has a person, describe that person with the same words every time."), schema, temperature=0.2)
+    except ProviderError:
+        return {}
+    got = d.get("scenes") or []
+    if len(got) != len(scenes):
+        return {}
+    clean = [[" ".join(WORD.findall(str(q)))[:80] for q in (g.get("queries") or [])[:2]] for g in got]
+    return {"subject": " ".join(WORD.findall(str(d.get("subject") or "")))[:80],
+            "scenes": [{"queries": [q for q in qs if q], "picture": str(g.get("picture") or "")[:400]} for qs, g in zip(clean, got, strict=True)]}
+
+
 def scene_query(
     settings: Settings | None,
     *,

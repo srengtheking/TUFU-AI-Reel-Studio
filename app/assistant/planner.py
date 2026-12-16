@@ -24,6 +24,7 @@ from ..providers import ProviderError
 from . import common, growth, research
 
 PLATFORMS = ("youtube", "facebook", "tiktok")
+FICTION = ("original_story",)  # invented stories: no source text, no fact check
 
 
 class PlanIn(BaseModel):
@@ -62,8 +63,23 @@ def _decode(r) -> dict:  # type: ignore[no-untyped-def]
     d = dict(r)
     for k in ("platforms", "visuals", "sources"):
         d[k] = json.loads(d[k] or "[]")
-    d["storyboard"] = json.loads(d["storyboard"] or "{}")
+    for k in ("storyboard", "quality"):
+        d[k] = json.loads(d[k] or "{}")
     return d
+
+
+def _source(settings: Settings, b: PlanIn, topic: str, lang: str, notes: list[str]) -> list[dict]:
+    """The Wikipedia page of a topic (its language first, then English), or []."""
+    if not b.research:
+        return []
+    try:
+        hits = research.search(settings, topic, lang, n=1) or (research.search(settings, topic, "en", n=1) if lang != "en" else [])
+        sm = research.summary(settings, hits[0]["title"], "km" if "km.wikipedia" in hits[0]["url"] else "en") if hits else None
+    except ProviderError as e:
+        notes.append(f"research skipped: {e}")
+        b.research = False  # offline: do not retry for every item
+        return []
+    return [{"name": f"Wikipedia: {sm['title']}", "url": sm["url"], "retrieved_at": time.time(), "evidence": sm["extract"][:1500]}] if sm else []
 
 
 def create(settings: Settings, b: PlanIn) -> dict:
@@ -90,7 +106,8 @@ def create(settings: Settings, b: PlanIn) -> dict:
         need[key] = need.get(key, 0) + 1
     notes = []
     for (cat, lg), n in need.items():
-        s = topics.suggest(settings, cat, lg, custom=b.custom_topics if cat == "custom" else None, n=n, use_llm=b.use_llm)
+        s = topics.suggest(settings, cat, lg, custom=b.custom_topics if cat == "custom" else None, n=n + 2, use_llm=b.use_llm,
+                           planned=[t for ts in pool.values() for t in ts])
         pool[(cat, lg)] = list(s["topics"])
         for tp in s["topics"]:
             sources_of[tp] = s["source"]
@@ -99,29 +116,28 @@ def create(settings: Settings, b: PlanIn) -> dict:
     pid = uuid.uuid4().hex
     now = time.time()
     rows, seen = [], []
+    pages: dict[str, str] = {}  # Wikipedia pages of this plan: the Khmer and the English topic can be the same subject in other words
     for i in range(total):
         cat, lg = cats[i % len(cats)], langs[(i // len(cats)) % len(langs)]
         if not pool[(cat, lg)]:
             continue
         topic = pool[(cat, lg)].pop(0)
+        srcs = _source(settings, b, topic, lg, notes) if cat not in FICTION else []
+        passed_over = []
+        while srcs and srcs[0]["url"] in pages and pool[(cat, lg)]:
+            passed_over.append(topic)
+            topic = pool[(cat, lg)].pop(0)
+            srcs = _source(settings, b, topic, lg, notes)
+        pool[(cat, lg)] += passed_over  # better a flagged repeat later than an empty slot
+        same = pages.get(srcs[0]["url"], "") if srcs else ""
+        pages |= {x["url"]: topic for x in srcs if not same}
         dup = research.duplicates(settings, topic)
         in_plan = [s for s in seen if s.lower() == topic.lower()]
         seen.append(topic)
-        srcs = []
-        if b.research:
-            try:
-                hits = research.search(settings, topic, lg, n=1) or (research.search(settings, topic, "en", n=1) if lg != "en" else [])
-                if hits:
-                    sm = research.summary(settings, hits[0]["title"], "km" if "km.wikipedia" in hits[0]["url"] else "en")
-                    if sm:
-                        srcs.append({"name": f"Wikipedia: {sm['title']}", "url": sm["url"], "retrieved_at": time.time(), "evidence": sm["extract"][:1500]})
-            except ProviderError as e:
-                notes.append(f"research skipped: {e}")
-                b.research = False  # offline: do not retry for every item
         day = start + timedelta(days=i // b.per_day)
         rows.append((uuid.uuid4().hex, pid, day.isoformat(), times[i % b.per_day], json.dumps(plats), cat, topic,
                      b.audience or AUDIENCE[lg], lg, b.seconds, hook_for(topic, lg), json.dumps(srcs, ensure_ascii=False),
-                     sources_of.get(topic, ""), (dup["duplicates"][0]["topic"] if dup["is_duplicate"] else (in_plan[0] if in_plan else "")),
+                     sources_of.get(topic, ""), (dup["duplicates"][0]["topic"] if dup["is_duplicate"] else (in_plan[0] if in_plan else same)),
                      now, now))
     if not rows:
         raise PlannerError("No unused topics left for these categories. Add custom topics or choose other categories.")
@@ -171,7 +187,7 @@ def item(settings: Settings, iid: str) -> dict | None:
 
 def _update(settings: Settings, iid: str, **f) -> dict:
     f["updated_at"] = time.time()
-    for k in ("storyboard", "visuals", "sources", "platforms"):
+    for k in ("storyboard", "quality", "visuals", "sources", "platforms"):
         if k in f and not isinstance(f[k], str):
             f[k] = json.dumps(f[k], ensure_ascii=False)
     with session(settings) as c:
@@ -179,20 +195,26 @@ def _update(settings: Settings, iid: str, **f) -> dict:
     return item(settings, iid)  # type: ignore[return-value]
 
 
-def prepare(settings: Settings, iid: str, use_llm: bool = True) -> dict:
-    """Write the script + storyboard for one item (text AI when available, else the offline template)."""
+def prepare(settings: Settings, iid: str, use_llm: bool = True, wait: bool = False) -> dict:
+    """Write the script + storyboard for one item (text AI when available, else the offline template). Khmer goes through the quality
+    director, which may correct it once. ``wait``: raise when the text AI cannot answer now, instead of using the offline text."""
     from ..providers import script as sp
     from ..schemas import StoryboardRequest
 
     it = item(settings, iid)
     if not it:
         raise PlannerError("Unknown plan item")
-    req = StoryboardRequest(topic=it["topic"], lang=it["lang"], seconds=it["seconds"], provider="ollama" if use_llm else "template")
+    fiction = it["category"] in FICTION
+    facts = "" if fiction else "\n".join(x["evidence"] for x in it.get("sources") or [] if x.get("evidence"))
+    req = StoryboardRequest(topic=it["topic"], lang=it["lang"], seconds=it["seconds"], provider="ollama" if use_llm else "template",
+                            facts=facts[:6000], category=it["category"], fiction=fiction)
     sb = None
     if use_llm:
         try:
             sb = sp.generate(settings, req)
         except ProviderError as e:
+            if wait:
+                raise
             fallback_note = f"Text AI unavailable ({str(e)[:120]}); "
         else:
             fallback_note = ""
@@ -214,8 +236,28 @@ def prepare(settings: Settings, iid: str, use_llm: bool = True) -> dict:
     first = narr[0] if narr else it["hook"]
     hook = first.split("។")[0].split(". ")[0][:200]
     visuals = [s.visual_prompt or s.keywords or s.narration.strip()[:90] for s in sb.scenes]
-    return _update(settings, iid, script=script, hook=hook, storyboard=sb.model_dump(), visuals=visuals,
+    quality: dict = {}
+    if it["lang"] == "km" and sb.source in ("gemini", "ollama"):
+        from .. import khmer_quality
+
+        quality = khmer_quality.improve(settings, script, it["topic"])
+        new = quality["text"].split("\n")
+        if len(new) == len(narr):  # scenes keep their pictures and get the corrected words
+            for sc, line in zip([s for s in sb.scenes if s.narration.strip()], new, strict=True):
+                sc.narration = line
+            script, hook = quality["text"], new[0].split("។")[0][:200]
+    return _update(settings, iid, script=script, ai_script=script, quality=quality, hook=hook, storyboard=sb.model_dump(), visuals=visuals,
                    status="scripted" if it["status"] == "planned" else it["status"])
+
+
+def rewrite(settings: Settings, iid: str, text: str) -> dict:
+    """New words for an AI script, line by line: the scenes keep their pictures. The caller checked the text."""
+    it = item(settings, iid) or {}
+    sb, new = dict(it["storyboard"] or {}), text.split("\n")
+    spoken = [s for s in sb.get("scenes") or [] if s["narration"].strip()]
+    for sc, line in zip(spoken, new, strict=True) if len(spoken) == len(new) else ():
+        sc["narration"] = line
+    return _update(settings, iid, script=text, ai_script=text, storyboard=sb)
 
 
 def _sentences(text: str) -> list[str]:
@@ -258,17 +300,31 @@ class ItemPatch(BaseModel):
     audience: str | None = Field(default=None, max_length=200)
     seconds: int | None = Field(default=None, ge=10, le=180)
     status: str | None = Field(default=None, pattern=r"^(planned|scripted|skipped)$")
+    reason: str = Field(default="", max_length=500)  # why you corrected the script (kept in the text library)
+    approve_text: bool = False  # the script is good: use it as an example for later scripts
 
 
 def patch(settings: Settings, iid: str, p: ItemPatch) -> dict:
     if not item(settings, iid):
         raise PlannerError("Unknown plan item")
-    f = {k: v for k, v in p.model_dump().items() if v is not None}
+    f = {k: v for k, v in p.model_dump(exclude={"reason", "approve_text"}).items() if v is not None}
     if "platforms" in f:
         f["platforms"] = [x for x in f["platforms"] if x in PLATFORMS]
     if "topic" in f:
         dup = research.duplicates(settings, f["topic"])
         f["duplicate_of"] = dup["duplicates"][0]["topic"] if dup["is_duplicate"] else ""
+    old = item(settings, iid) or {}
+    script = f.get("script", old["script"])
+    changed = "script" in f and f["script"] != old["script"]
+    if changed:
+        f["quality"] = {}  # the old findings belong to the old words
+        if old["status"] == "needs_script" and "status" not in f:
+            f["status"] = "scripted"
+    if script.strip() and (p.approve_text or (changed and old["ai_script"])):
+        from .. import textlibrary
+
+        textlibrary.add(settings, textlibrary.EntryIn(lang=old["lang"], category=old["category"], topic=f.get("topic", old["topic"])[:300],
+                                                      original=old["ai_script"], final=script, reason=p.reason, ref=f"plan:{iid}", approved=p.approve_text))
     return _update(settings, iid, **f) if f else item(settings, iid)  # type: ignore[return-value]
 
 
@@ -287,6 +343,11 @@ def make_reel(settings: Settings, iid: str, overrides: dict | None = None) -> di
     body = {"topic": it["topic"], "lang": it["lang"], "seconds": it["seconds"], "script": it["script"], "title": it["topic"][:200],
             "scheduled_for": f"{it['day']}T{it['time']}" if it["time"] else it["day"],
             "notes": (f"From content plan. Hook: {it['hook']}. Sources: {srcs}")[:2000]} | (overrides or {})
+    if it["category"] in FICTION and "visuals" not in body:  # stock photos cannot show an invented story
+        from ..providers import aiimage
+
+        if aiimage.status(settings).get("ready"):
+            body["visuals"] = {"source": "ai"}
     req = AutoReelRequest.model_validate(body)
     job = JobRepo(settings).create("auto", req.model_dump(), title=req.title or it["topic"][:80], scheduled_for=req.scheduled_for, notes=req.notes)
     topics.record(settings, it["topic"], category=it["category"], lang=it["lang"], source="plan", job_id=job["id"])

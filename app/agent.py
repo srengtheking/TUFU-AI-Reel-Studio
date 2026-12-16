@@ -141,11 +141,24 @@ def quality_issues(job: dict) -> list[str]:
     return issues
 
 
+def empty_backgrounds(job: dict) -> list[str]:
+    """Scenes for which no fitting picture was found. A coloured background with text is not a finished video (seen 2026-12-17)."""
+    if ((job.get("params") or {}).get("visuals") or {}).get("source") == "template":
+        return []  # chosen on purpose
+    rows = ((job.get("result") or {}).get("auto") or {}).get("visuals") or []
+    empty = [str(i + 1) for i, r in enumerate(rows) if r.get("source") == "template"]
+    out = [f"No fitting picture for scene {', '.join(empty)} of {len(rows)} (only a coloured background): add pictures in the editor, or release it"] if empty else []
+    made = [str(i + 1) for i, r in enumerate(rows) if str(r.get("source") or "").startswith("ai:")]
+    if made:  # the small local image model paints odd food, hands and signs that a checking model can miss (seen 2026-12-17)
+        out.append(f"AI pictures in scene {', '.join(made)}: look at them before this video is released")
+    return out
+
+
 def gate(settings: Settings, job: dict, file: str = "reel.mp4") -> list[str]:
     """Reasons to hold a scheduled video instead of queuing posts (empty = OK)."""
     from .assistant import rights
 
-    out = quality_issues(job)
+    out = quality_issues(job) + empty_backgrounds(job)
     try:
         out += rights.blockers(
             settings, job["id"], file, include_review=False

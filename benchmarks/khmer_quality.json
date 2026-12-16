@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "about": "Khmer text benchmark. 'write' items ask for new Khmer text; 'facts' items have answers that can be checked; translation items come from FLEURS (human translations, CC BY 4.0) and are read from data/bench at run time.",
+  "items": [
+    {"id": "talk-1", "category": "conversation", "task": "Write a natural everyday conversation of 8 short lines between a mother and her teenage son about coming home late. Start each line with the speaker: ម្ដាយ៖ or កូន៖", "names": []},
+    {"id": "talk-2", "category": "conversation", "task": "Write a natural conversation of 8 short lines between a customer and a noodle seller at a Phnom Penh market. Start each line with the speaker: អ្នកទិញ៖ or អ្នកលក់៖", "names": []},
+    {"id": "story-1", "category": "short_story", "task": "Write an original short story of 6 to 8 sentences about a young weaver called ស្រីពៅ who finds an old unfinished silk cloth of her grandmother.", "names": ["ស្រីពៅ"]},
+    {"id": "story-2", "category": "short_story", "task": "Write an original short story of 6 to 8 sentences about a fisherman called តាសុខ who saves a small bird during a storm on the lake.", "names": ["តាសុខ"]},
+    {"id": "emotion-1", "category": "emotional_dialogue", "task": "Write an emotional dialogue of 8 short lines between two sisters, ម៉ាលី and នារី, who meet again after ten years. Start each line with the speaker's name and ៖", "names": ["ម៉ាលី", "នារី"]},
+    {"id": "emotion-2", "category": "emotional_dialogue", "task": "Write an emotional dialogue of 8 short lines in which an old teacher, លោកគ្រូវណ្ណា, says goodbye to his student, ដារ៉ា, on his last day of work. Start each line with the speaker's name and ៖", "names": ["វណ្ណា", "ដារ៉ា"]},
+    {"id": "screen-1", "category": "screenplay", "task": "Write a short screenplay scene in Khmer: place and time, two actions, and 6 lines of dialogue. A night guard, សុភ័ក្រ, hears music in an empty theatre and meets an old musician, តាមាស.", "names": ["សុភ័ក្រ", "តាមាស"]},
+    {"id": "edu-1", "category": "educational", "task": "Explain in 5 to 7 sentences for children aged 10 how rain is made.", "names": []},
+    {"id": "edu-2", "category": "educational", "task": "Explain in 5 to 7 sentences how a family can save money each month.", "names": []},
+    {"id": "caption-1", "category": "social_caption", "task": "Write a social media caption of 2 to 3 sentences for a short video about the sunrise over rice fields.", "names": []},
+    {"id": "caption-2", "category": "social_caption", "task": "Write a social media caption of 2 to 3 sentences that invites people to watch a new original short film about friendship.", "names": []},
+    {"id": "title-1", "category": "title", "task": "Write 3 short video titles, one per line, about the secrets of palm sugar.", "names": []},
+    {"id": "title-2", "category": "title", "task": "Write 3 short film titles, one per line, for a drama about a lost letter.", "names": []},
+    {"id": "desc-1", "category": "description", "task": "Write a video description of 3 to 4 sentences for an educational video about protecting mangrove forests.", "names": []},
+    {"id": "desc-2", "category": "description", "task": "Write a film description of 3 to 4 sentences without giving away the ending: a boy follows a paper boat down a flooded street.", "names": []},
+    {"id": "culture-1", "category": "culture", "task": "Explain in 4 to 6 sentences what families do during Pchum Ben.", "names": [], "expect": [["វត្ត"], ["បុព្វបុរស", "ដូនតា", "ញាតិ"]]},
+    {"id": "culture-2", "category": "culture", "task": "Explain in 4 to 6 sentences what the Khmer New Year is and when it is celebrated.", "names": [], "expect": [["មេសា", "ចេត្រ"]]},
+    {"id": "fact-1", "category": "factual", "task": "Answer in one sentence: which king built Angkor Wat, and in which century?", "names": [], "expect": [["សូរ្យវរ្ម័ន"], ["១២", "12", "ដប់ពីរ"]]},
+    {"id": "fact-2", "category": "factual", "task": "Answer in one sentence: what is the largest freshwater lake in Southeast Asia?", "names": [], "expect": [["ទន្លេសាប"]]},
+    {"id": "fact-3", "category": "factual", "task": "Answer in one sentence: on which date did Cambodia become independent from France?", "names": [], "expect": [["៩", "9"], ["វិច្ឆិកា"], ["១៩៥៣", "1953"]]},
+    {"id": "fact-4", "category": "factual", "task": "Answer in one sentence: what is the currency of Cambodia?", "names": [], "expect": [["រៀល"]]},
+    {"id": "fact-5", "category": "factual", "task": "Answer in one sentence: which planet is closest to the sun?", "names": [], "expect": [["ពុធ"]]},
+    {"id": "fact-6", "category": "factual", "task": "Answer in one sentence: at what temperature does water boil at sea level, in degrees Celsius?", "names": [], "expect": [["១០០", "100", "មួយរយ"]]}
+  ],
+  "translations": 10
+}

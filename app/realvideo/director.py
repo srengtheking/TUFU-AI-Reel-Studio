@@ -57,6 +57,8 @@ ACTION_TEXT = {
     "holding": "handles an object carefully with both hands", "standing": "stands, shifting weight, blinking and breathing",
     "talking": "talks, mouth moving, small head movements and hand gestures",
 }
+# These go on while somebody speaks: "walks along the path" must not turn into a talking head that stands still.
+KEEP_WHILE_SPEAKING = ("running", "walking", "rowing", "dancing", "sitting", "holding")
 ENVIRONMENT = (
     (("jungle", "forest", "tree", "leaves", "clearing", "ព្រៃ"), "leaves and branches sway in the wind"),
     (("rain", "storm", "ភ្លៀង"), "rain falls and splashes"),
@@ -65,10 +67,10 @@ ENVIRONMENT = (
     (("smoke", "mist", "fog", "steam", "dust"), "mist drifts slowly"),
     (("sky", "cloud", "sunset", "sunrise", "dawn", "dusk"), "clouds drift across the sky"),
     (("wind", "storm", "breeze"), "wind moves hair and clothes"),
-    (("market", "crowd", "village", "street", "city"), "people move in the background"),
+    (("market", "crowd", "crowded", "busy street"), "people move in the background"),  # a village or street alone may be empty
     (("boat", "canoe"), "the boat glides on the water"),
     (("car", "bus", "motorbike", "tuk-tuk", "cart"), "a vehicle moves in the background"),
-    (("glow", "glowing", "magic", "portal", "light"), "light shimmers and changes softly"),
+    (("glow", "glowing", "magic", "portal"), "light shimmers and changes softly")  # "light" alone made every shot flicker,
 )
 EXPRESSIONS = (
     (("tense", "fear", "afraid", "ominous", "danger", "worried", "suspense"), "worried, tense expression"),
@@ -82,12 +84,36 @@ TIME_WORDS = (("night", ("night", "moon", "midnight")), ("sunset", ("sunset", "d
 OBJECT_RE = re.compile(r"\b(?:the|a|an|her|his|their)\s+((?:[a-z-]+\s){0,2}(?:tablet|statue|lion|door|doors|gate|portal|sword|"
                        r"lantern|torch|book|scroll|boat|stone|map|amulet|necklace|bowl|basket|drum|bag|key|box))\b")
 
+# One shot cannot show both sides of a pair. Word lists, so only a warning: "from dusk till dawn" can be meant.
+CONFLICTS = (
+    ("time", "night", ("night", "midnight", "moonlight", "moonlit")), ("time", "morning", ("sunrise", "dawn", "morning")),
+    ("time", "noon", ("noon", "midday")), ("time", "evening", ("sunset", "dusk", "evening", "twilight")),
+    ("weather", "rain", ("rain", "storm", "downpour")), ("weather", "clear sky", ("clear sky", "cloudless", "bright sunshine", "blue sky")),
+    ("posture", "sitting", ("sits", "sitting", "seated", "kneels", "kneeling")), ("posture", "standing", ("stands", "standing")),
+    ("posture", "lying", ("lies down", "lying")), ("posture", "running", ("runs", "running")),
+    ("camera", "still camera", ("static camera", "locked camera", "fixed camera")),
+    ("camera", "moving camera", ("tracking shot", "camera follows", "drone", "dolly", "orbit")),
+)
+MAX_PEOPLE = 2  # more people in one shot: the small local video model mixes up faces and limbs
+
 MAX_SHOTS_PER_SCENE = 12
 SPEECH_CPS = {"km": 11.0, "en": 14.0}  # characters per second, only for planning before the voices exist
 
 
 def _has(text: str, words: tuple[str, ...]) -> bool:
     return any((w in text) if not w.isascii() else re.search("(?<![a-z])" + re.escape(w) + "(?![a-z])", text) for w in words)
+
+
+def contradictions(text: str, people: int = 0) -> list[str]:
+    """What one shot cannot show at the same time. Found in the plan, before an expensive generation."""
+    low, out = text.lower(), []
+    for topic in dict.fromkeys(t for t, _, _ in CONFLICTS):
+        found = [name for t, name, words in CONFLICTS if t == topic and _has(low, words)]
+        if len(found) > 1 and not (topic == "posture" and people > 1):  # two people may sit and stand
+            out.append(f"{topic}: {' and '.join(found)} in one shot")
+    if people > MAX_PEOPLE:
+        out.append(f"people: {people} in one shot; the local video model is reliable with up to {MAX_PEOPLE}")
+    return out
 
 
 def shot_type(scene: dict) -> str:
@@ -203,11 +229,14 @@ def plan_scene(scene: dict, cast: dict[str, dict], lang: str, *, clip_seconds: f
         subjects = []
         for name in focus or []:
             ch = cast.get(name.lower())
-            act = "talking" if line and name == who else action_of(_sentence_for(name, visual) or (visual if len(focus) == 1 else ""))
+            act = action_of(_sentence_for(name, visual) or (visual if len(focus) == 1 else ""))
+            speaks = bool(line) and name == who
+            if speaks and act not in KEEP_WHILE_SPEAKING:
+                act = "talking"
             own = next((d for d in lines if d.get("character") == name), None)
             subjects.append({
                 "character": name, "position": positions.get(name, "center"), "action": act,
-                "motion": ACTION_TEXT[act], "expression": expression_of(f"{(line or own or {}).get('emotion') or ''} {mood}"),
+                "motion": ACTION_TEXT[act] + (", speaking quietly" if speaks and act != "talking" else ""), "expression": expression_of(f"{(line or own or {}).get('emotion') or ''} {mood}"),
                 "look": characters.words(((ch or {}).get("data") or {}).get("look") or "", 24),
                 "safety": characters.safety_words((ch or {}).get("data") or {}) if ch else "",
             })

@@ -5,6 +5,7 @@ import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
 import { Sources } from "./Research.jsx";
 import { ask } from "../lib/confirm.jsx";
+import KhmerFindings from "../components/KhmerFindings.jsx";
 
 const PLAT = { youtube: "YouTube", facebook: "Facebook", tiktok: "TikTok" };
 
@@ -15,6 +16,8 @@ function Item({ it, onChange }) {
   const [edit, setEdit] = useState({ topic: it.topic, hook: it.hook, script: it.script, day: it.day, time: it.time });
   const [busy, setBusy] = useState("");
   const [useLlm, setUseLlm] = useState(true);
+  const [reason, setReason] = useState("");
+  const [sure, setSure] = useState(false);
   useEffect(() => setEdit({ topic: it.topic, hook: it.hook, script: it.script, day: it.day, time: it.time }), [it]);
   const run = async (key, fn, ok) => {
     setBusy(key);
@@ -51,6 +54,12 @@ function Item({ it, onChange }) {
             <Field label={t("pl_time")}><input type="time" value={edit.time} onChange={(e) => setEdit({ ...edit, time: e.target.value })} /></Field>
           </div>
           <Field label={t("pl_script")}><textarea rows={6} value={edit.script} maxLength={10000} onChange={(e) => setEdit({ ...edit, script: e.target.value })} placeholder={t("pl_script_ph")} /></Field>
+          <KhmerFindings quality={edit.script === it.script ? it.quality : null}
+            onFix={(i) => setEdit({ ...edit, script: edit.script.replace(i.quote, i.better) })} />
+          {edit.script !== it.script && it.ai_script && (
+            <Field label={t("kq_reason")}><input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder={t("kq_reason_ph")} /></Field>
+          )}
+          {it.script && <Toggle checked={sure} onChange={setSure} label={t("kq_example")} />}
           {it.visuals.length > 0 && <p className="small">{t("pl_visuals")}: {it.visuals.filter(Boolean).join(" · ")}</p>}
           {it.storyboard?.warnings?.length > 0 && <p className="small danger-text">{it.storyboard.warnings.join(" ")}</p>}
           <Sources sources={it.sources} />
@@ -59,7 +68,7 @@ function Item({ it, onChange }) {
             <button className="ghost small" onClick={() => run("prep", () => api(`/api/plan-items/${it.id}/prepare`, { method: "POST", json: { use_llm: useLlm } }))} disabled={!!busy}>
               {busy === "prep" ? <Spinner /> : <FiZap aria-hidden="true" />} {it.script ? t("pl_rewrite") : t("pl_prepare")}
             </button>
-            <button className="ghost small" onClick={() => run("save", () => api(`/api/plan-items/${it.id}`, { method: "PATCH", json: edit }), t("saved"))} disabled={!!busy || !dirty}>{t("save")}</button>
+            <button className="ghost small" onClick={() => run("save", () => api(`/api/plan-items/${it.id}`, { method: "PATCH", json: { ...edit, reason, approve_text: sure } }).then((r) => { setReason(""); setSure(false); return r; }), t("saved"))} disabled={!!busy || (!dirty && !sure)}>{t("save")}</button>
             <button className="small" onClick={() => run("reel", () => api(`/api/plan-items/${it.id}/reel`, { method: "POST" }), t("pl_reel_started"))}
               disabled={!!busy || dirty || it.status === "rendering" || it.status === "skipped"} title={dirty ? t("pl_save_first") : ""}>
               {busy === "reel" ? <Spinner /> : <FiFilm aria-hidden="true" />} {t("pl_make_reel")}
