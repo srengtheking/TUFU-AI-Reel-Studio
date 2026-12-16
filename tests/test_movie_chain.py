@@ -97,6 +97,24 @@ def test_a_failed_step_stops_the_workflow_with_the_reason(client, run_jobs, writ
     assert client.post(f"/api/director/productions/{pid}/workflow", json={"on": True}).json()["workflow"]["stopped"] == ""
 
 
+def test_resuming_a_paused_workflow_is_not_stopped_by_the_pause_itself(client, run_jobs, writer, fakes, monkeypatch, settings,  # noqa: F811
+                                                                       fake_video):  # noqa: F811
+    from app.realvideo import chain
+    from app.repository import JobRepo
+
+    p = _setup(client, run_jobs, monkeypatch, settings)
+    pid = _direct(client, p)["id"]
+    fake_video["script"]["sequence"] = ["generative"]
+    chain.configure(settings, pid, on=True)
+    assert chain.advance(settings, pid) == "generate"
+    jid = client.get(f"/api/director/productions/{pid}").json()["workflow"]["jobs"]["generate"]
+    chain.configure(settings, pid, on=False)
+    assert JobRepo(settings).request_cancel(jid)["status"] == "cancelled"
+    chain.configure(settings, pid, on=True)  # the owner paused it, so the cancelled job is no news
+    steps = _drive(settings, run_jobs, pid)
+    assert steps[0] == "generate" and "stopped" not in steps and "review" in steps, steps
+
+
 def test_a_project_without_storyboard_is_prepared_then_directed(client, run_jobs, writer, fakes, monkeypatch, settings):  # noqa: F811
     """Director on a bare project idea: screenplay → character sheets → storyboard → directed shot plan; assisted mode
     stops there for the owner's review (nothing generated)."""
