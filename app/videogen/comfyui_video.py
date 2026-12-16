@@ -161,12 +161,9 @@ class ComfyUIVideo(VideoProvider):
 
     def _release_other_gpu_users(self) -> None:
         """Best effort: unload the local image service first, so a 4 GB card has room for the video model."""
-        if not self.s.imagegen_url:
-            return
-        try:
-            httpx.post(self.s.imagegen_url + "/unload", timeout=10)
-        except httpx.HTTPError:
-            pass
+        from ..providers import imagegen
+
+        imagegen.unload(self.s)
 
     def release(self) -> None:
         """Best effort: ask ComfyUI to unload its models (frees VRAM/RAM for TTS, images and the next model)."""

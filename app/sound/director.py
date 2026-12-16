@@ -103,7 +103,7 @@ def identity(settings: Settings, parts: list[dict], files: list[Path], workdir: 
         return out
     tmp = settings.data_dir / "voiceclean" / "sound-check"
     tmp.mkdir(parents=True, exist_ok=True)
-    with heavy(settings, "Voice identity check"):
+    with heavy(settings, "Voice identity check", uses="voiceclean"):
         from ..providers import voxcpm
 
         if settings.voxcpm_url:

@@ -209,7 +209,7 @@ def synthesize(
     control = control_text(design, emotion)
     pieces: list[Path] = []
     stats: list[dict] = []
-    with heavy(settings, "VoxCPM2 speech synthesis", check=check):
+    with heavy(settings, "VoxCPM2 speech synthesis", check=check, uses="voxcpm"):
         if settings.voxcpm_unload_ollama:
             ollama.unload_models(settings)
         if settings.voiceclean_url:  # the voice cleaner's models leave RAM before VoxCPM2 loads

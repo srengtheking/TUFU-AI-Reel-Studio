@@ -5,6 +5,35 @@
 param([switch]$Json, [switch]$Snapshot, [int]$Port = 8090)
 . "$PSScriptRoot\lib\tufu-common.ps1"
 
+function Get-DiskUse([string]$Path) {
+  # GB really used on the drive. Docker's disk is a sparse file: its length is only the upper limit.
+  if (-not ("Tufu.Disk" -as [type])) {
+    Add-Type -Namespace Tufu -Name Disk -MemberDefinition '[DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern uint GetCompressedFileSizeW(string n, out uint high);'
+  }
+  $high = [uint32]0
+  $low = [Tufu.Disk]::GetCompressedFileSizeW($Path, [ref]$high)
+  return [math]::Round(($high * 4GB + $low) / 1GB, 1)
+}
+
+function Get-DockerDisk($DockerSettings) {
+  # Where Docker keeps images, volumes and caches: the moved data folder if there is one, else the default place.
+  $bases = @($DockerSettings.DataFolder, $DockerSettings.CustomWslDistroDir, (Join-Path $env:LOCALAPPDATA "Docker")) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+  $f = $bases | ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -File -Include *.raw, *.vhdx -ErrorAction SilentlyContinue } | Sort-Object Length -Descending | Select-Object -First 1
+  if (-not $f) { return $null }
+  return [ordered]@{ path = $f.FullName; drive = $f.PSDrive.Name + ":"; used_gb = (Get-DiskUse $f.FullName); limit_gb = [math]::Round($f.Length / 1GB, 1) }
+}
+
+function Get-ModelStores {
+  # AI model folders outside the studio's data folder
+  $ollama = @($env:OLLAMA_MODELS, [Environment]::GetEnvironmentVariable("OLLAMA_MODELS", "User"), (Join-Path $env:USERPROFILE ".ollama\models")) | Where-Object { $_ } | Select-Object -First 1
+  $comfy = Join-Path (Get-LocalAiRoot) "ComfyUI_windows_portable\ComfyUI\models"
+  foreach ($s in @(@("ollama", $ollama), @("comfyui", $comfy))) {
+    if (-not (Test-Path -LiteralPath $s[1])) { continue }
+    $sum = (Get-ChildItem -LiteralPath $s[1] -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+    [ordered]@{ id = $s[0]; path = $s[1]; drive = (Split-Path -Qualifier $s[1]); used_gb = [math]::Round($sum / 1GB, 1) }
+  }
+}
+
 function Get-HostSnapshot {
   $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
   $os = Get-CimInstance Win32_OperatingSystem
@@ -36,12 +65,17 @@ function Get-HostSnapshot {
   $snap.disks = @(Get-PhysicalDisk | ForEach-Object { [ordered]@{ name = $_.FriendlyName; media = "$($_.MediaType)"; bus = "$($_.BusType)"; size_gb = [math]::Round($_.Size / 1GB) } })
   $root = Get-TufuRoot
   $snap.project = [ordered]@{ path_drive = (Split-Path -Qualifier $root); data_dir = (Join-Path $root "data") }
-  $ds = Join-Path $env:APPDATA "Docker\settings-store.json"
-  if (Test-Path -LiteralPath $ds) {
-    $j = Get-Content -Raw -LiteralPath $ds | ConvertFrom-Json  # only the resource keys below are kept
+  $j = Get-DockerDesktopSettings  # only the resource keys below are kept
+  if ($j) {
     $snap.docker.engine = $j.EngineTypeWindows; $snap.docker.memory_mib_setting = $j.MemoryMiB; $snap.docker.cpus_setting = $j.Cpus; $snap.docker.swap_mib_setting = $j.SwapMiB
     $snap.docker.wsl2_engine = [bool]($j.EngineTypeWindows -eq "wsl2" -or ($null -eq $j.EngineTypeWindows -and $j.wslEngineEnabled))
   }
+  $snap.docker.gpu_engine = (Test-DockerGpuEngine)
+  $snap.docker.disk = Get-DockerDisk $j
+  $snap.execution = Get-ExecutionMode -DockerGpu:(Test-GpuVerified)
+  $snap.stores = @(Get-ModelStores)
+  $ng = Join-Path $root "data\hardware\native-gpu.json"
+  if (Test-Path $ng) { try { $snap.native_gpu = Get-Content -Raw $ng | ConvertFrom-Json } catch { } }
   $snap.docker.wslconfig_present = Test-Path (Join-Path $env:USERPROFILE ".wslconfig")
   if (Test-DockerReady) {
     $info = (& docker info --format "{{.MemTotal}}|{{.NCPU}}|{{.ServerVersion}}|{{.OperatingSystem}}" 2>$null) -split '\|'
@@ -82,7 +116,7 @@ $r = [ordered]@{
   docker = $(if (Test-DockerReady) { (& docker version --format "{{.Server.Version}}" 2>$null) } else { "not running" })
   wsl = ((& wsl.exe --status 2>$null) -join " " -replace "`0", "").Trim()
   gpu_verified_in_docker = (Test-GpuVerified)
-  expected_profile = $(if ($smi) { "NVIDIA (verify with scripts\check-gpu.ps1)" } else { "CPU_ONLY" })
+  execution = (Get-ExecutionMode -DockerGpu:(Test-GpuVerified))
 }
 try { $h = Invoke-RestMethod -TimeoutSec 15 -Uri "http://127.0.0.1:$Port/api/hardware"; $r.studio_profile = $h.profile.name; $r.studio_encoder = $h.encoder } catch { $r.studio_profile = "studio not running" }
 if ($Json) { $r | ConvertTo-Json -Depth 4 } else { $r.GetEnumerator() | ForEach-Object { "{0,-24} {1}" -f $_.Key, (($_.Value | ForEach-Object { if ($_ -is [System.Collections.IDictionary]) { "$($_.name) ($($_.driver))" } else { $_ } }) -join ", ") } }

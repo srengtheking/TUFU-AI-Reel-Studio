@@ -264,7 +264,7 @@ def _clean(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
     from ..heavy import heavy
     from ..providers import voxcpm
 
-    with heavy(s, "AI voice cleaning", check=ctx.check):
+    with heavy(s, "AI voice cleaning", check=ctx.check, uses="voiceclean"):
         if up and s.voxcpm_url:
             voxcpm.unload(s)  # never both in RAM
         # 3. speech segments + measurements

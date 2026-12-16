@@ -1,5 +1,26 @@
 # Hardware optimization status
 
+## Current computer, 2026-12-16 (branch fix/complete-adaptive-hardware-optimization)
+
+i5-12450H (8 cores, 12 threads), 15.7 GB RAM, RTX 2050 4 GB (driver 610.78), one 477 GB NVMe drive, Docker VMM engine. Mode: **hybrid**.
+
+| Item | Status | Evidence |
+|---|---|---|
+| CUDA and NVENC on Windows | Work | `scripts\check-gpu.ps1`: real fp16 calculation and 1080x1920 test encode |
+| CUDA and NVENC in Docker | Not available with Docker VMM | no `/dev/nvidia*` or `/dev/dxg`; `--gpus all` refused; `Cannot load libcuda.so.1` |
+| `setup.ps1` picks the mode and skips needless builds | Tested | nine cases: first run, unchanged, changed source, `-Gpu`, `-Cpu`, `-Rebuild`, both, `-ValidateOnly`, outdated GPU marker (stand-in for Docker); then three real starts in a copy with its own project, port and empty data: all containers healthy, second start without a build |
+| Docker to Windows services | Work | Ollama, pictures and a ComfyUI clip from an isolated container |
+| One heavy task at a time, Windows and Docker | Works | text request waited 447 s for a running clip; lock holds between two containers |
+| Previous model unloaded on a change | Works | memory left on the GPU after pictures + text: 3.8 GB before, 2.6 GB after |
+| Whisper base and small | Repaired, work | weights were complete, only links were lost; transcripts of a spoken English test were right |
+| Demucs, emotion, speaker similarity | Repaired, work | run offline; speaker similarity also needed a fix because Docker VMM cannot create symlinks. **Rebuild the voice cleaner image to get it** |
+| VoxCPM2 | Works, very slow | 59 s to load, 116 s for 2.1 s of speech on the CPU, 4.8 GB |
+| `real_video` jobs 77af32be6b45, df50c8f077d8 | Finished | status `done`; their shots wait for the owner's review. Nothing was resumed |
+
+Not done: the live studio was not started (the Master Agent is set to run and would begin real work), no commercial licence was re-checked, and a Windows program and a container do not share the lock file if the studio itself runs in both places at once.
+
+## Earlier status
+
 Updated 2026-12-07. Development PC: Intel i5-13500H, 16 GB RAM, Intel Iris Xe, **no NVIDIA GPU**. Target PC
 (NEKO-FLY6, arriving next week): i5-12450H, 16 GB RAM, **RTX 2050 4 GB**, ~154 GB free disk.
 

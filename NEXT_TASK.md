@@ -1,14 +1,13 @@
 # Next task
 
-**Hardware: decide on GPU inside Docker** (branch feat/adaptive-hardware-storage-optimization, 2026-12-12)
+**Hardware: first start with the new code** (branch fix/complete-adaptive-hardware-optimization, 2026-12-16)
 
-Docker Desktop runs the Docker VMM engine, which cannot pass the RTX 2050 into containers. Options: (a) keep it and use
-native Windows GPU services (current state: Khmer writing already goes to GPU Ollama automatically; start
-`scripts\start-local-ai.ps1` and set `IMAGEGEN_URL`/`COMFYUI_URL` to `http://host.docker.internal:8110`/`:8188` for
-images; ComfyUI video from Docker is verified, COMFYUI_URL=auto), or (b) switch Docker Desktop to the WSL2 engine (owner approval: empty image store, ≈25 GB rebuild/re-pull,
-Ollama models re-pulled, the `oracle12c` container hidden until switched back), then `setup.ps1 -Gpu` and
-`scripts\check-gpu.ps1`. Also pending: the two owner-paused `real_video` jobs (77af32be6b45, df50c8f077d8) need
-ComfyUI; incomplete faster-whisper base/small downloads (no model.bin) need re-download approval.
+Decided: keep Docker VMM and run GPU AI on Windows (hybrid, docs/HARDWARE_OPTIMIZATION.md). Still to do on the real studio:
+
+1. `.\setup.ps1` (one rebuild, then none until the code changes). Note: the Master Agent is switched on and starts its daily work.
+2. `docker compose --profile voiceclean build voiceclean`: the speaker comparison fails in the old image on Docker VMM.
+3. Review the shots of the two finished `real_video` productions (77af32be6b45, df50c8f077d8): all were marked "needs review".
+4. Optional, owner's choice: remove `tufu-reel-studio:before-redesign` and unused build cache. Never `docker system prune`: the Oracle database is inside its stopped container.
 
 **Khmer video tutorials — owner review** (recorded 2026-12-08)
 

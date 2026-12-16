@@ -395,6 +395,8 @@ list, how to re-record, and the limitations.
 - **Storage guard**: heavy jobs pause (not fail) when free disk is below `MIN_FREE_DISK_GB` (30 by default);
   cleanup removes only old temp/cache files, never approved movies, published content, originals or character
   references.
+- **Hybrid mode**: when Docker cannot use the GPU, `setup.ps1` keeps the containers on the CPU and the studio uses the GPU services on Windows
+  (Ollama, pictures, ComfyUI) while they run. Details: [docs/HARDWARE_OPTIMIZATION.md](docs/HARDWARE_OPTIMIZATION.md).
 - **NVIDIA**: `compose.gpu.yaml` (opt-in, needs Docker Desktop's WSL2 engine) — see
   [NVIDIA_GPU_SETUP_GUIDE.md](NVIDIA_GPU_SETUP_GUIDE.md). GPU passthrough into containers is not tested yet (this PC
   runs the Docker VMM engine; native GPU use is verified, see LOCAL_GPU_SETUP.md); [HARDWARE_OPTIMIZATION_STATUS.md](HARDWARE_OPTIMIZATION_STATUS.md) lists what is verified.

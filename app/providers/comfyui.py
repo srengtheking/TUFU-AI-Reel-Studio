@@ -19,6 +19,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlparse
 
 import httpx
 
@@ -141,6 +142,22 @@ def build_workflow(settings: Settings, values: dict) -> dict:
     return _fill(wf, values)  # type: ignore[return-value]
 
 
+def is_local(settings: Settings) -> bool:
+    """ComfyUI runs on this PC and shares its memory and GPU with the other AI services."""
+    return urlparse(settings.comfyui_url or "").hostname in ("127.0.0.1", "localhost", "::1", "host.docker.internal")
+
+
+def unload(settings: Settings) -> bool:
+    """Ask ComfyUI to free its models (RAM and VRAM). Only on this PC: another server's memory is not ours to manage."""
+    if not is_local(settings):
+        return False
+    try:
+        with _client(settings, 15) as c:
+            return c.post("/free", json={"unload_models": True, "free_memory": True}).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
 def generate(
     settings: Settings,
     prompt: str,
@@ -157,7 +174,7 @@ def generate(
     """Generate one image; returns (path, info). Cached by workflow + parameters."""
     from ..heavy import heavy
 
-    with heavy(settings, "ComfyUI image generation", check=check):
+    with heavy(settings, "ComfyUI image generation", check=check, uses="comfyui"):
         return _generate(settings, prompt, out_dir, size=size, seed=seed, steps=steps, cfg=cfg,
                          negative=negative, progress=progress, check=check)
 

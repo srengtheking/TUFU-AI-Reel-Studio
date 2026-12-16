@@ -11,6 +11,7 @@ import hashlib
 import json
 import random
 import shutil
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -23,19 +24,49 @@ from . import ProviderError
 SIZES = {"9:16": (512, 896), "4:5": (576, 720), "1:1": (640, 640), "16:9": (896, 512)}
 
 
+_gpu_seen: dict[str, tuple[float, bool]] = {}  # url -> (time, answers and has the model)
+
+
+def gpu_url(settings: Settings) -> str:
+    """The image service running on Windows with the GPU, seen from a container; "" when there is none to look for.
+    ``IMAGEGEN_GPU_URL=auto`` works like ``OLLAMA_GPU_URL``: the service itself stays bound to the PC's own localhost."""
+    v = settings.imagegen_gpu_url
+    if not settings.imagegen_url or v.lower() in ("off", "false", "0", "no", "none"):
+        return ""
+    if v.lower() == "auto":
+        v = "http://host.docker.internal:8110" if Path("/.dockerenv").exists() else ""
+    return "" if v == settings.imagegen_url else v
+
+
+def base_url(settings: Settings, max_age: float = 20.0) -> str:
+    """Where pictures are made now: the Windows GPU service while it is ready, otherwise IMAGEGEN_URL."""
+    url = gpu_url(settings)
+    if not url:
+        return settings.imagegen_url
+    hit = _gpu_seen.get(url)
+    if not hit or time.monotonic() - hit[0] > max_age:
+        try:
+            ok = bool(httpx.get(url + "/health", timeout=3).json().get("ready"))
+        except (httpx.HTTPError, ValueError, AttributeError):
+            ok = False
+        hit = _gpu_seen[url] = (time.monotonic(), ok)
+    return url if hit[1] else settings.imagegen_url
+
+
 def status(settings: Settings) -> dict:
     if not settings.imagegen_url:
         return {"configured": False, "reachable": False, "ready": False,
                 "reason": "Local image service not configured (IMAGEGEN_URL is empty)"}
-    info: dict = {"configured": True, "url": settings.imagegen_url, "reachable": False, "ready": False}
+    url = base_url(settings)
+    info: dict = {"configured": True, "url": url, "reachable": False, "ready": False}
     try:
-        h = httpx.get(settings.imagegen_url + "/health", timeout=4).json()
+        h = httpx.get(url + "/health", timeout=4).json()
     except (httpx.HTTPError, ValueError) as e:
         info["reason"] = (f"Local image service not running ({e.__class__.__name__}); start it with "
-                          "docker compose --profile imagegen up -d")
+                          "scripts\\start-local-ai.ps1 -Services imagegen (Windows GPU) or docker compose --profile imagegen up -d (CPU)")
         return info
     info.update(reachable=True, model=h.get("model"), loaded=h.get("loaded"), model_present=h.get("model_present"),
-                rss_mb=h.get("rss_mb"), busy=h.get("busy"))
+                rss_mb=h.get("rss_mb"), busy=h.get("busy"), device=h.get("device"))
     info["ready"] = bool(h.get("ready"))
     if not info["ready"]:
         info["reason"] = (f"Image model not downloaded ({h.get('model')}, about 4.3 GB); run: "
@@ -78,14 +109,14 @@ def generate(
     if cached.exists():
         shutil.copyfile(cached, dest)
         return dest, {**info, "cached": True}
-    with heavy(settings, "AI image generation", check=check):
+    with heavy(settings, "AI image generation", check=check, uses="imagegen"):
         _free_memory(settings)
         if check:
             check()
         if progress:
             progress(0.05)
         try:
-            r = httpx.post(settings.imagegen_url + "/generate", json=body, timeout=settings.imagegen_timeout)
+            r = httpx.post(st["url"] + "/generate", json=body, timeout=settings.imagegen_timeout)
         except httpx.TimeoutException as e:
             raise ProviderError(f"Local image generation exceeded {settings.imagegen_timeout}s") from e
         except httpx.HTTPError as e:
@@ -115,7 +146,11 @@ def _free_memory(settings: Settings) -> None:
 
 
 def unload(settings: Settings) -> bool:
-    try:
-        return httpx.post(settings.imagegen_url + "/unload", timeout=30).status_code == 200
-    except httpx.HTTPError:
-        return False
+    """Both copies, when there are two: the one that is off simply does not answer."""
+    done = False
+    for url in {u for u in (settings.imagegen_url, gpu_url(settings)) if u}:
+        try:
+            done = httpx.post(url + "/unload", timeout=httpx.Timeout(30, connect=3)).status_code == 200 or done
+        except httpx.HTTPError:
+            pass
+    return done

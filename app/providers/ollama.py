@@ -155,7 +155,7 @@ def chat_json(
     from ..heavy import heavy
 
     try:
-        with heavy(settings, f"Ollama ({settings.ollama_model})"):
+        with heavy(settings, f"Ollama ({settings.ollama_model})", uses=f"ollama:{settings.ollama_url}"):
             r = _chat(settings, body, temperature)
         content = r.json()["message"]["content"]
     except httpx.TimeoutException as e:

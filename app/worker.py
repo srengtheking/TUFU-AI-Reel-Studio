@@ -374,12 +374,6 @@ class Worker:
         except Exception:  # noqa: BLE001
             log.exception("movie workflow tick failed")
         try:
-            from . import master
-
-            master.tick(self.s)  # Master Agent daily workflow (off unless you started it)
-        except Exception:  # noqa: BLE001
-            log.exception("master agent tick failed")
-        try:
             from .assistant import report
 
             report.tick(self.s)
@@ -392,6 +386,20 @@ class Worker:
         except Exception:  # noqa: BLE001
             log.exception("comments tick failed")
 
+    def agent_once(self) -> None:
+        """Master Agent daily workflow (off unless you started it). Has its own thread: its text AI waits for the heavy-AI lock,
+        for example during a 20-minute video clip, and publishing must not wait with it."""
+        try:
+            from . import master
+
+            master.tick(self.s)
+        except Exception:  # noqa: BLE001
+            log.exception("master agent tick failed")
+
+    def _agent_loop(self, every: float = 10.0) -> None:
+        while not self.stop.wait(every):
+            self.agent_once()
+
     def _background_loop(self, every: float = 10.0) -> None:
         while not self.stop.wait(every):
             self.background_once()
@@ -399,6 +407,7 @@ class Worker:
     def run_forever(self, poll: float = 1.0) -> None:
         log.info("worker %s started", self.id)
         threading.Thread(target=self._background_loop, name="tufu-publisher", daemon=True).start()
+        threading.Thread(target=self._agent_loop, name="tufu-agent", daemon=True).start()
         last_cleanup = 0.0
         while not self.stop.is_set():
             self.last_loop = time.time()

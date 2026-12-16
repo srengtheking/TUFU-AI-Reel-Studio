@@ -115,6 +115,7 @@ class Settings:
     )
     comfyui_timeout: int = 600
     imagegen_url: str = ""  # optional local image service (services/imagegen), e.g. http://imagegen:8110
+    imagegen_gpu_url: str = "auto"  # the same service on Windows with the GPU; used while it runs (see providers/imagegen.py)
     imagegen_timeout: int = 900  # seconds per image (first call includes the model load)
     # AI Voice Cleaner (services/voiceclean: Demucs, Silero VAD, DeepFilterNet; optional, local, free)
     voiceclean_url: str = ""
@@ -341,6 +342,7 @@ def get_settings() -> Settings:
         comfyui_workflow=os.getenv("COMFYUI_WORKFLOW", ""),
         comfyui_timeout=_int("COMFYUI_TIMEOUT", 600),
         imagegen_url=_loopback(os.getenv("IMAGEGEN_URL", "").strip().rstrip("/")),
+        imagegen_gpu_url=os.getenv("IMAGEGEN_GPU_URL", "auto").strip().rstrip("/") or "auto",
         imagegen_timeout=_int("IMAGEGEN_TIMEOUT", 900),
         voiceclean_url=_loopback(os.getenv("VOICECLEAN_URL", "").strip().rstrip("/")),
         voiceclean_timeout=_int("VOICECLEAN_TIMEOUT", 1800),

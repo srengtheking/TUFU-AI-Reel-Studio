@@ -36,8 +36,9 @@ Steps it runs (read-only; it uses the studio's own image, so nothing is download
 | Step | Passes when |
 |---|---|
 | 1. NVIDIA Windows driver | `nvidia-smi` answers |
-| 2–3. WSL | WSL status works and a distribution runs as version 2 |
-| 4. Docker | the Docker engine answers |
+| 2. CUDA on Windows | a real calculation on the GPU succeeds (local AI Python) |
+| 3. NVENC on Windows | a 1-second 1080×1920 `h264_nvenc` test encode succeeds |
+| 4. Docker engine | Docker Desktop uses the WSL2 engine, and it is running |
 | 5. GPU in Docker | `docker run --gpus all … nvidia-smi` sees the GPU |
 | 6. NVENC in Docker | a 1-second 1080×1920 `h264_nvenc` test encode succeeds |
 

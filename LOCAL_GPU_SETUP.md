@@ -55,9 +55,10 @@ OLLAMA_URL=http://127.0.0.1:11434
 OLLAMA_MODEL=gemma3:4b
 ```
 
-Inside Docker containers (once Docker works) use `http://host.docker.internal:<port>` instead of `127.0.0.1`.
+These are for running the studio directly on Windows. In Docker nothing has to be set: ComfyUI (`COMFYUI_URL=auto`), Ollama for Windows (`OLLAMA_GPU_URL=auto`) and
+the image service (`IMAGEGEN_GPU_URL=auto`, since 2026-12-16) are found through `host.docker.internal` while they run.
 
-Only one large model fits in 4 GB of VRAM. The studio's ComfyUI provider unloads the image service before a clip
+Only one large model fits in 4 GB of VRAM. All heavy AI tasks take turns, and each one unloads the previous engine's model (docs/HARDWARE_OPTIMIZATION.md). The studio's ComfyUI provider unloads the image service before a clip
 and asks ComfyUI to free its models after each clip (`COMFYUI_VIDEO_FREE_AFTER=true`).
 
 ## Docker (Docker VMM engine, updated 2026-12-12)

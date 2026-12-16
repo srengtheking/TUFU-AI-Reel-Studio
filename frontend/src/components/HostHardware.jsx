@@ -1,5 +1,6 @@
+import { useEffect, useState } from "react";
 import { FiMonitor, FiBox } from "react-icons/fi";
-import { fmtDate } from "../api.js";
+import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 
 const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
@@ -12,6 +13,59 @@ function ago(sec) {
   return `${Math.round(sec / 86400)} d`;
 }
 
+/** Which AI service runs on Windows or in Docker, and whether it uses the GPU. The services are asked directly. */
+function WhereItRuns({ mode }) {
+  const { t } = useI18n();
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    let on = true;
+    const load = () =>
+      api("/api/hardware/services")
+        .then((d) => on && setRows(d.services))
+        .catch(() => on && setRows((r) => r || []));
+    load();
+    const id = setInterval(load, 30000);
+    return () => {
+      on = false;
+      clearInterval(id);
+    };
+  }, []);
+  return (
+    <section className="card" aria-labelledby="hw-mode">
+      <h2 id="hw-mode">{t("hw_mode")}</h2>
+      <p>
+        <b>{t(`hw_mode_${mode}`)}</b>
+      </p>
+      {rows?.length > 0 && (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{t("hw_svc")}</th>
+              <th>{t("hw_svc_where")}</th>
+              <th>{t("hw_svc_device")}</th>
+              <th>{t("hw_svc_state")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.id}>
+                <td>{t(`hw_s_${s.id}`)}</td>
+                <td>{t(`hw_where_${s.where}`)}</td>
+                <td>
+                  {!s.running
+                    ? "—"
+                    : t(s.device ? `hw_dev_${s.device}` : "hw_dev_unknown")}
+                </td>
+                <td>{t(s.running ? "hw_svc_running" : "hw_svc_stopped")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 /** Hardware page: the Windows host (from setup's snapshot) kept apart from the Docker VM and this container. */
 export default function HostHardware({ r }) {
   const { t } = useI18n();
@@ -20,6 +74,7 @@ export default function HostHardware({ r }) {
   const c = r.docker?.container || {};
   const changed = r.hardware_id?.changed_now || [];
   const gpuOllama = r.ollama?.gpu;
+  const tests = h.native_gpu;
   return (
     <>
       {changed.length > 0 && (
@@ -27,6 +82,7 @@ export default function HostHardware({ r }) {
           {fill(t("hw_changed"), { k: changed.join(", ") })}
         </p>
       )}
+      {r.execution && <WhereItRuns mode={r.execution} />}
       <div className="grid-2">
         <section className="card" aria-labelledby="hw-host">
           <h2 id="hw-host">
@@ -79,22 +135,25 @@ export default function HostHardware({ r }) {
                   </span>
                 </p>
               ))}
+              {tests && (
+                <p className="small">
+                  {t("hw_test_native")}:{" "}
+                  {["cuda", "nvenc"]
+                    .map(
+                      (k) =>
+                        `${k.toUpperCase()} ${t(!tests[k]?.tested ? "hw_cuda_untested" : tests[k].ok ? "hw_test_ok" : "hw_test_no")}`,
+                    )
+                    .join(" · ")}
+                  {tests.tested_at && (
+                    <span className="muted"> ({fmtDate(tests.tested_at)})</span>
+                  )}
+                </p>
+              )}
               <p className="muted small">
                 {t("hw_graphics")}:{" "}
                 {(h.display_adapters || []).map((a) => a.name).join(", ") ||
                   "—"}
               </p>
-              {h.native_services && (
-                <p className="small">
-                  {t("hw_native")}:{" "}
-                  {Object.entries(h.native_services)
-                    .map(
-                      ([k, v]) =>
-                        `${k} ${v === "running" ? t("hw_svc_running") : t("hw_svc_stopped")}`,
-                    )
-                    .join(" · ")}
-                </p>
-              )}
             </>
           )}
         </section>

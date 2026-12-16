@@ -169,12 +169,15 @@ def _ecapa():  # type: ignore[no-untyped-def]
             return None
         try:
             from speechbrain.inference.speaker import EncoderClassifier
+            from speechbrain.utils.fetching import LocalStrategy
         except ImportError:
             return None
         _models["ecapa"] = EncoderClassifier.from_hparams(
             source=SPEAKER_MODEL,
             savedir=str(SPEAKER_DIR),
             run_opts={"device": device()[0]},
+            # copies (about 85 MB, once), not links: Docker VMM cannot create symlinks in a Windows folder
+            local_strategy=LocalStrategy.COPY,
         )
     return _models["ecapa"]
 

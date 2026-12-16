@@ -249,7 +249,7 @@ def _cpu_util() -> float | None:
 
 
 def memory() -> dict:
-    """RAM in GB as seen by this process (inside Docker: the WSL2 VM's memory, not the whole PC)."""
+    """RAM in GB as seen by this process (inside Docker: the Docker VM's memory, not the whole PC)."""
     try:
         kv = {}
         for line in Path("/proc/meminfo").read_text().splitlines():
@@ -531,7 +531,7 @@ def host_snapshot(settings: Settings) -> dict:
     if not isinstance(d, dict):
         return {"available": False, "reason": "host snapshot is not valid JSON"}
     age = max(0.0, time.time() - float(d.get("taken_at") or 0))
-    for key in ("nvidia", "drives", "disks", "display_adapters"):  # PowerShell writes one item as an object
+    for key in ("nvidia", "drives", "disks", "display_adapters", "stores"):  # PowerShell writes one item as an object
         if isinstance(d.get(key), dict):
             d[key] = [d[key]]
     return d | {"available": True, "age_s": round(age), "stale": age > HOST_STALE_S}
@@ -661,9 +661,31 @@ def choose(settings: Settings, name: str) -> None:
     vault.set_value(settings, "HARDWARE_PROFILE_UI", name, secret=False)
 
 
+def ai_gpu(settings: Settings) -> dict:
+    """The GPU that AI work can use. Normally the one this process sees. Inside a container without GPU access it is the
+    card of the Windows host, because ComfyUI, the image service and Ollama then run there (``source`` = "windows")."""
+    here = nvidia()
+    if here["present"] or not docker_gpu()["in_docker"]:
+        return here | {"source": "here" if here["present"] else ""}
+    host = host_snapshot(settings)
+    gpus = [{"name": g.get("name"), "vram_total_gb": round(float(g.get("vram_total_mb") or 0) / 1024, 2), "driver": g.get("driver")}
+            for g in (host.get("nvidia") or []) if host.get("available") and g.get("name") and g.get("vram_total_mb")]
+    return {"present": True, "gpus": gpus, "reason": "", "source": "windows"} if gpus else here | {"source": ""}
+
+
+def execution_mode(settings: Settings) -> str:
+    """native-gpu | docker-gpu | hybrid (containers on the CPU, GPU AI as Windows programs) | cpu."""
+    if settings.gpu_enabled in ("FALSE", "0", "NO", "OFF"):
+        return "cpu"
+    source = ai_gpu(settings)["source"]
+    if source == "here":
+        return "docker-gpu" if docker_gpu()["in_docker"] else "native-gpu"
+    return "hybrid" if source == "windows" else "cpu"
+
+
 def profile(settings: Settings) -> dict:
-    """The active profile: the configured one, or AUTO's choice. A GPU profile without a visible GPU falls back to CPU."""
-    gpu = nvidia()
+    """The active profile: the configured one, or AUTO's choice. A GPU profile without a usable GPU falls back to CPU."""
+    gpu = ai_gpu(settings)
     want = chosen(settings)
     notes = []
     if settings.gpu_enabled in ("FALSE", "0", "NO", "OFF"):
@@ -685,6 +707,8 @@ def profile(settings: Settings) -> dict:
         )
         if settings.cpu_fallback:
             name = "CPU_ONLY"
+    if name != "CPU_ONLY" and gpu.get("source") == "windows":
+        notes.append("This GPU is used by the AI services on Windows; work inside the containers uses the CPU.")
     return {
         "name": name,
         "requested": want,
@@ -812,7 +836,7 @@ def benchmark_ollama(settings: Settings) -> dict:
         "options": {"num_predict": 64, "temperature": 0.2},
     }
     try:
-        with heavy(settings, "benchmark: Ollama", timeout=600):
+        with heavy(settings, "benchmark: Ollama", timeout=600, uses=f"ollama:{settings.ollama_url}"):
             t = time.monotonic()
             r = httpx.post(
                 settings.ollama_url + "/api/generate", json=body, timeout=600
@@ -860,6 +884,7 @@ def report(settings: Settings, deep: bool = False) -> dict:
         "gpu": gpu,
         "disk": disk(settings),
         "profile": profile(settings),
+        "execution": execution_mode(settings),
         "nvenc": nvenc(settings),
         "encoder": encoder(settings),
         "docker": docker_gpu() | {"container": container_limits()},

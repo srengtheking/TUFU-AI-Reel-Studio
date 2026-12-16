@@ -19,11 +19,11 @@ from .videogen import QuotaPaused
 # category -> (folders under DATA_DIR, default budget GB, safe to clean automatically)
 CATEGORIES: dict[str, tuple[tuple[str, ...], float, bool]] = {
     "models": (("models",), 35, False),
-    "projects": (("jobs", "movies"), 35, False),
+    "projects": (("jobs", "movies", "realvideo", "sound", "voiceclean", "tutorials"), 35, False),
     "assets": (("assets", "characters"), 10, False),
     "cache": (("cache", "tmp", "scene_cache"), 15, True),
     "backups": (("backups",), 10, False),
-    "tests": (("regress", "bench"), 5, False),
+    "tests": (("regress", "bench", "sound-acceptance"), 5, False),
 }
 HEAVY_KINDS = {
     "story",
@@ -68,19 +68,37 @@ def budget(category: str) -> float:
 
 
 def _size(p: Path) -> int:
+    """Bytes below ``p``. A file with several hard links (shared model weights) counts once; symlinks count as links."""
     total = 0
+    seen: set[tuple[int, int]] = set()
     try:
         if p.is_file():
             return p.stat().st_size
         for root, _dirs, files in os.walk(p):
             for f in files:
                 try:
-                    total += os.lstat(os.path.join(root, f)).st_size
+                    st = os.lstat(os.path.join(root, f))
+                    if st.st_nlink > 1:
+                        if (st.st_dev, st.st_ino) in seen:
+                            continue
+                        seen.add((st.st_dev, st.st_ino))
+                    total += st.st_size
                 except OSError:
                     pass
     except OSError:
         pass
     return total
+
+
+def _elsewhere(settings: Settings) -> list[dict]:
+    """Docker's disk and the model folders outside the data folder, as measured by the last Windows snapshot."""
+    from . import hardware
+
+    host = hardware.host_snapshot(settings)
+    if not host.get("available"):
+        return []
+    disk = (host.get("docker") or {}).get("disk")
+    return ([{"id": "docker"} | disk] if disk else []) + [x for x in host.get("stores") or [] if isinstance(x, dict)]
 
 
 def usage(settings: Settings, max_age: float = 120) -> dict:
@@ -111,6 +129,7 @@ def usage(settings: Settings, max_age: float = 120) -> dict:
         "min_free_gb": settings.min_free_disk_gb,
         "low": du.free / 1024**3 < settings.min_free_disk_gb,
         "measured_at": time.time(),
+        "elsewhere": _elsewhere(settings),
     }
     _cache = (time.monotonic(), out)
     return out

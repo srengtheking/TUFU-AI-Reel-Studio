@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import time
+from urllib.parse import urlparse
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -72,6 +75,63 @@ def hardware_report(deep: bool = False) -> dict:
     return r
 
 
+_services: tuple[float, list[dict]] = (0.0, [])
+
+
+def _where(url: str) -> str:
+    host = urlparse(url).hostname or ""
+    in_docker = hardware.docker_gpu()["in_docker"]
+    if host in ("127.0.0.1", "localhost", "::1"):
+        return "container" if in_docker else "windows"
+    return "windows" if host == "host.docker.internal" else "container" if in_docker and "." not in host else "other"
+
+
+def _ask(sid: str, url: str, path: str) -> dict:
+    """One AI service: where it runs and which device it reports. ``device`` is None while it has not said (no model loaded)."""
+    import httpx
+
+    row: dict = {"id": sid, "where": _where(url), "running": False, "device": None}
+    try:
+        d = httpx.get(url + path, timeout=httpx.Timeout(4, connect=3)).json()
+    except (httpx.HTTPError, ValueError):
+        return row
+    row["running"] = True
+    if sid.startswith("ollama"):
+        models = d.get("models") or []
+        if models:
+            row["device"] = "gpu" if any(m.get("size_vram") for m in models) else "cpu"
+    elif sid == "comfyui":
+        kinds = {str(x.get("type", "")).lower() for x in d.get("devices") or []}
+        row["device"] = "gpu" if "cuda" in kinds else "cpu" if kinds else None
+    elif d.get("device"):
+        row["device"] = "gpu" if "cuda" in str(d["device"]).lower() else "cpu"
+    return row
+
+
+@router.get("/api/hardware/services")
+def ai_services() -> dict:
+    """Which AI service runs on Windows or in a container, and on which device. Asked in parallel, kept for 20 s."""
+    global _services
+    from concurrent.futures import ThreadPoolExecutor
+
+    from .providers import imagegen, ollama
+
+    if time.monotonic() - _services[0] < 20 and _services[1]:
+        return {"services": _services[1]}
+    s = get_settings()
+    asks = [(i, u, p) for i, u, p in (
+        ("ollama", s.ollama_url, "/api/ps"), ("ollama_gpu", ollama.gpu_url(s), "/api/ps"), ("imagegen", imagegen.base_url(s), "/health"),
+        ("comfyui", s.comfyui_url, "/system_stats"), ("voxcpm", s.voxcpm_url, "/health"), ("voiceclean", s.voiceclean_url, "/health")) if u]
+    with ThreadPoolExecutor(len(asks) or 1) as pool:
+        rows = list(pool.map(lambda a: _ask(*a), asks))
+    here = "container" if hardware.docker_gpu()["in_docker"] else "windows"
+    if s.whisper_model or s.whisper_model_km:
+        rows.append({"id": "whisper", "where": here, "running": True, "device": "gpu" if s.whisper_device.startswith("cuda") else "cpu"})
+    rows.append({"id": "encoder", "where": here, "running": True, "device": "gpu" if hardware.encoder(s) == "h264_nvenc" else "cpu"})
+    _services = (time.monotonic(), rows)
+    return {"services": rows}
+
+
 class ProfileIn(BaseModel):
     profile: str
 
@@ -88,15 +148,18 @@ def set_profile(b: ProfileIn) -> dict:
 
 @router.post("/api/hardware/unload")
 def unload_models() -> dict:
-    """Free RAM/VRAM: unload Ollama models, the image model and VoxCPM (each reloads on next use)."""
+    """Free RAM/VRAM on Windows and in Docker: every AI service unloads its models (each reloads on next use)."""
     s = get_settings()
     out: dict[str, object] = {}
-    from .providers import imagegen, ollama, voxcpm
+    from .providers import comfyui, imagegen, ollama, voxcpm
+    from .voiceclean import client as voiceclean
 
     for name, fn in (
         ("ollama", ollama.unload_models),
         ("imagegen", imagegen.unload),
         ("voxcpm", voxcpm.unload),
+        ("voiceclean", voiceclean.unload),
+        ("comfyui", comfyui.unload),
     ):
         try:
             out[name] = fn(s)

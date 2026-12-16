@@ -22,6 +22,7 @@ import json
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -300,7 +301,8 @@ def generate(
             p = provider(settings, prev["provider"])
             if p.resumable:
                 prog(0.1, f"Resuming {p.label} task {prev['remote_id']}")
-                return _wait_and_store(settings, p, prev, work, prog, check, poll_interval, timeout_s or p.timeout_s(), assets)
+                with _local_turn(settings, p, check):
+                    return _wait_and_store(settings, p, prev, work, prog, check, poll_interval, timeout_s or p.timeout_s(), assets)
             # live session tasks (e.g. a Gradio queue job) do not survive a restart: submit again
             _update(settings, prev["id"], status="failed", error="Interrupted by a restart; submitted again", finished_at=time.time())
 
@@ -318,62 +320,73 @@ def generate(
             prog(1.0, "Reused an identical earlier generation (no API call)")
             return assets.get(hit["asset_id"]), {"generation_id": hit["id"], "provider": p.name, "model": m.id,
                                                  "cached": True, "cost_usd": 0.0, "notes": notes}
-        est = policy(settings, p, m, req, approve_cost)
-        gid = uuid.uuid4().hex
-        now = time.time()
-        with session(settings) as c:
-            c.execute("INSERT INTO video_generations (id, job_id, provider, model, mode, prompt, params, source_asset_id, cache_key, "
-                      "status, cost_usd_est, license, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?)",
-                      (gid, job_id, p.name, m.id, req.mode, req.prompt, json.dumps(req.cache_dict()), None, key, est,
-                       p.license_note, now, now))
-        day = ""
-        try:
-            est = policy(settings, p, m, req, approve_cost)  # again: an earlier attempt may have used up the quota
-            day = _reserve(settings, p.name, est)
-            prog(0.02, f"Submitting to {p.label} ({m.label})")
-            req.model = m.id
-            remote = _submit_with_retry(p, req, prog, check, busy_wait_s)
-        except ProviderError as e:
-            refused = isinstance(e, (PolicyError, NotSent))
-            sent = sent or not refused
-            if isinstance(e, NotSent):
-                _unreserve(settings, p.name, day, est)
-                if e.unreachable:
-                    down.add(p.name)
-            if isinstance(e, QuotaExhausted):
+        with _local_turn(settings, p, check):
+            est = policy(settings, p, m, req, approve_cost)
+            gid = uuid.uuid4().hex
+            now = time.time()
+            with session(settings) as c:
+                c.execute("INSERT INTO video_generations (id, job_id, provider, model, mode, prompt, params, source_asset_id, cache_key, "
+                          "status, cost_usd_est, license, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?)",
+                          (gid, job_id, p.name, m.id, req.mode, req.prompt, json.dumps(req.cache_dict()), None, key, est,
+                           p.license_note, now, now))
+            day = ""
+            try:
+                est = policy(settings, p, m, req, approve_cost)  # again: an earlier attempt may have used up the quota
+                day = _reserve(settings, p.name, est)
+                prog(0.02, f"Submitting to {p.label} ({m.label})")
+                req.model = m.id
+                remote = _submit_with_retry(p, req, prog, check, busy_wait_s)
+            except ProviderError as e:
+                refused = isinstance(e, (PolicyError, NotSent))
+                sent = sent or not refused
+                if isinstance(e, NotSent):
+                    _unreserve(settings, p.name, day, est)
+                    if e.unreachable:
+                        down.add(p.name)
+                if isinstance(e, QuotaExhausted):
+                    resets.append(quota.mark_exhausted(settings, p.name, e.reset_at, str(e), p.quota()))
+                elif getattr(e, "reset_at", None):
+                    resets.append(e.reset_at)  # type: ignore[attr-defined]
+                msg = vault.redact(settings, str(e))
+                _update(settings, gid, status="failed", error=msg, finished_at=time.time())
+                if not isinstance(e, PolicyError):
+                    _mark(settings, p.name, ok=False, error=msg)
+                notes.append(f"{p.label}: {msg}")
+                if isinstance(e, NotSent) and not e.unreachable and not model:
+                    continue  # model files missing: another model of this provider may be installed
+                if provider_name != "auto":
+                    if resets:
+                        raise QuotaPaused(f"{p.label}: free quota used up. {msg}", resets[-1]) from e
+                    raise (PolicyError if refused else ProviderError)(msg) from e
+                continue  # auto mode: try the next verified provider (nothing was generated or charged)
+            _update(settings, gid, status="running", remote_id=remote, cost_usd=est)
+            row = _row(settings, "SELECT * FROM video_generations WHERE id=?", (gid,))
+            try:
+                asset, info = _wait_and_store(settings, p, row, work, prog, check, poll_interval, timeout_s or p.timeout_s(), assets)  # type: ignore[arg-type]
+            except QuotaExhausted as e:
                 resets.append(quota.mark_exhausted(settings, p.name, e.reset_at, str(e), p.quota()))
-            elif getattr(e, "reset_at", None):
-                resets.append(e.reset_at)  # type: ignore[attr-defined]
-            msg = vault.redact(settings, str(e))
-            _update(settings, gid, status="failed", error=msg, finished_at=time.time())
-            if not isinstance(e, PolicyError):
-                _mark(settings, p.name, ok=False, error=msg)
-            notes.append(f"{p.label}: {msg}")
-            if isinstance(e, NotSent) and not e.unreachable and not model:
-                continue  # model files missing: another model of this provider may be installed
-            if provider_name != "auto":
-                if resets:
-                    raise QuotaPaused(f"{p.label}: free quota used up. {msg}", resets[-1]) from e
-                raise (PolicyError if refused else ProviderError)(msg) from e
-            continue  # auto mode: try the next verified provider (nothing was generated or charged)
-        _update(settings, gid, status="running", remote_id=remote, cost_usd=est)
-        row = _row(settings, "SELECT * FROM video_generations WHERE id=?", (gid,))
-        try:
-            asset, info = _wait_and_store(settings, p, row, work, prog, check, poll_interval, timeout_s or p.timeout_s(), assets)  # type: ignore[arg-type]
-        except QuotaExhausted as e:
-            resets.append(quota.mark_exhausted(settings, p.name, e.reset_at, str(e), p.quota()))
-            notes.append(f"{p.label}: {vault.redact(settings, str(e))}")
-            if provider_name != "auto":
-                raise QuotaPaused(f"{p.label}: free quota used up. {e}", resets[-1]) from e
-            continue
-        info["notes"] = notes + info.get("notes", [])
-        return asset, info
+                notes.append(f"{p.label}: {vault.redact(settings, str(e))}")
+                if provider_name != "auto":
+                    raise QuotaPaused(f"{p.label}: free quota used up. {e}", resets[-1]) from e
+                continue
+            info["notes"] = notes + info.get("notes", [])
+            return asset, info
     if resets:
         when = min(resets)
         raise QuotaPaused("All permitted free AI video quotas are used up until about "
                           f"{quota.fmt_time(settings, when)}. " + " | ".join(notes)[:1200], when)
     # nothing was sent anywhere: a refusal, so callers stop instead of repeating it for every shot
     raise (ProviderError if sent else PolicyError)("Every AI video provider failed: " + " | ".join(notes))
+
+
+def _local_turn(settings: Settings, p: VideoProvider, check):  # type: ignore[no-untyped-def]
+    """A clip made by ComfyUI on this PC is a heavy AI task like any other; an online provider uses nothing here."""
+    from ..heavy import heavy
+    from ..providers import comfyui
+
+    if p.name == "comfyui" and comfyui.is_local(settings):
+        return heavy(settings, "ComfyUI video clip", check=check, uses="comfyui")
+    return nullcontext()
 
 
 def _submit_with_retry(p: VideoProvider, req: VideoRequest, prog, check, busy_wait_s: float) -> str:

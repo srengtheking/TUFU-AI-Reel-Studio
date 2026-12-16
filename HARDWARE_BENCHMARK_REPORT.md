@@ -3,6 +3,29 @@
 Two machines. The **new PC** (2026-12-11, this section) is the one the studio runs on now; the previous PC's
 numbers are kept below for comparison. Every value was measured; nothing is copied from a model card.
 
+## New PC, hybrid mode (measured 2026-12-16)
+
+The same work, twice each, before (image of 2026-12-15) and after the change: one 512x896 picture, then 64 tokens of text with gemma3:4b.
+
+| | Before | After |
+|---|---|---|
+| Picture, calculation time | 2.7 to 16.5 s | 2.6 to 2.7 s |
+| Picture, total including model load | 6.2 to 17.4 s (107 s for the very first load) | 11.5 to 13.9 s |
+| Text speed | 8.4 to 20.1 tokens/s | 14.8 to 17.6 tokens/s |
+| GPU memory still in use afterwards | 3.8 GB | 2.6 GB |
+
+The change makes times steady and frees memory; it does not make this work faster overall, because the picture model loads again.
+
+| Task | Result |
+|---|---|
+| AI video, Wan 2.1 1.3B, 2 s, 480x832, started from Docker | 518 s in total, peak 3842 MiB VRAM, lowest free Windows memory 1.2 GB, real motion in four inspected frames |
+| Whisper base / small, CPU int8, 8.7 s of English | 1.2 s / 4.2 s, 0.6 / 1.6 GB RAM |
+| Demucs, 8.7 s of speech, CPU | 8.5 s, 1.35 GB RAM |
+| Emotion detection, CPU | 6.1 s including load, 1.4 GB RAM |
+| Speaker similarity, CPU | 2.8 to 3.5 s including load |
+| VoxCPM2, CPU int8 | load 59 s, 116 s for 2.1 s of speech, 4.8 GB RAM |
+| Encoding 10 s of 1080x1920 on Windows, PC idle | libx264 3.6 s three times; NVENC 2.9, 3.1 and 4.1 s. No clear winner, so the automatic choice by measurement stays |
+
 ## New PC (measured 2026-12-11)
 
 | Item | Value (measured) |

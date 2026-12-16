@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -69,11 +70,16 @@ def compatibility(need_gb: float | None, hw: dict, *, gpu_gb: float | None = Non
 
 def model_space(settings: Settings) -> float:
     """Free GB where Ollama stores its models, which is rarely the drive of the studio's data folder. In Docker it is a volume
-    on Docker's own disk, whose size is also limited by the Windows drive below it (C: unless it was moved)."""
+    on Docker's own disk, whose size is also limited by the Windows drive that holds it (named in the host snapshot). When that
+    drive is unknown, the fullest fixed drive counts: better a refused download than a full system drive."""
     if hardware.docker_gpu()["in_docker"]:
         host = hardware.host_snapshot(settings)
-        drives = [d for d in host.get("drives") or [] if str(d.get("letter", "")).upper() == "C:"] if host.get("available") else []
-        return round(min([shutil.disk_usage("/").free / 1024**3, *[float(d["free_gb"]) for d in drives if d.get("free_gb") is not None]]), 1)
+        drives = [d for d in host.get("drives") or [] if d.get("free_gb") is not None and d.get("type", "Fixed") == "Fixed"] if host.get("available") else []
+        on_windows = urlparse(settings.ollama_url).hostname == "host.docker.internal"
+        store = next((x for x in host.get("stores") or [] if x.get("id") == "ollama"), {}) if on_windows else (host.get("docker") or {}).get("disk") or {}
+        home = [d for d in drives if str(d.get("letter", "")).upper() == str(store.get("drive", "")).upper()] or drives
+        free = [float(d["free_gb"]) for d in home]
+        return round(min(free if on_windows and free else [shutil.disk_usage("/").free / 1024**3, *free]), 1)
     folder = Path(os.getenv("OLLAMA_MODELS") or Path.home() / ".ollama" / "models")
     while not folder.exists() and folder != folder.parent:
         folder = folder.parent
@@ -258,7 +264,7 @@ def load(settings: Settings, name: str, on: bool = True) -> dict:
     if not on:
         _call("POST", url, {"model": name, "keep_alive": 0}, 30, f"Ollama could not unload {name}")
         return {"name": name, "loaded": False}
-    with heavy(settings, f"Ollama ({name})", timeout=5):
+    with heavy(settings, f"Ollama ({name})", timeout=5, uses="ollama:" + url.removesuffix("/api/generate")):
         _call("POST", url, {"model": name, "keep_alive": "10m"}, settings.ollama_timeout, f"Ollama could not load {name}")
     return {"name": name, "loaded": True}
 
@@ -270,7 +276,7 @@ def test(settings: Settings, name: str) -> dict:
     name = valid_name(name)
     url = _url_for(settings, name) + "/api/generate"
     t = monotonic()
-    with heavy(settings, f"Ollama ({name})", timeout=5):
+    with heavy(settings, f"Ollama ({name})", timeout=5, uses="ollama:" + url.removesuffix("/api/generate")):
         d = _call("POST", url, {"model": name, "prompt": "Reply with one short sentence about the sea.", "stream": False,
                                 "options": {"num_predict": 48, "temperature": 0.2}}, settings.ollama_timeout, f"{name} did not answer")
     n, ns = d.get("eval_count") or 0, d.get("eval_duration") or 0

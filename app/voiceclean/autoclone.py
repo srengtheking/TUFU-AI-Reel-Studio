@@ -169,7 +169,7 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
     style: dict = {"styles": [], "checks": [], "genre_style": "unknown", "method": "not run"}
     from ..heavy import heavy
 
-    with heavy(s, "Voice analysis (emotion, style, pitch)", check=ctx.check):
+    with heavy(s, "Voice analysis (emotion, style, pitch)", check=ctx.check, uses="voiceclean"):
         if s.voxcpm_url:
             voxcpm.unload(s)
         if s.voice_auto_emotion_detection and p.get("emotion", True) and seg:
@@ -238,7 +238,7 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
             sim = None
             ctx.progress(90, "Checking the preview against the reference voice")
             t = time.time()
-            with heavy(s, "Voice similarity check", check=ctx.check):
+            with heavy(s, "Voice similarity check", check=ctx.check, uses="voiceclean"):
                 voxcpm.unload(s)
                 try:
                     sim = client.call(s, "/similarity", {"a": client.rel(s, ref), "b": client.rel(s, prev)})["cosine"]

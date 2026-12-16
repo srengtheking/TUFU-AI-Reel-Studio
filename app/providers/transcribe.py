@@ -19,6 +19,13 @@ log = logging.getLogger(__name__)
 _model_cache: dict[str, object] = {}
 
 
+def unload(settings: Settings) -> bool:
+    """Free the Whisper models held by this process."""
+    had = bool(_model_cache)
+    _model_cache.clear()
+    return had
+
+
 def status(settings: Settings) -> dict:
     info: dict = {
         "model": settings.whisper_model or None,
@@ -43,8 +50,11 @@ def status(settings: Settings) -> dict:
         info["downloaded"] = local is not None
         info["allow_download"] = settings.whisper_allow_download
         if local is None and not settings.whisper_allow_download:
+            broken = any(settings.models_dir.glob(f"models--Systran--faster-whisper-{settings.whisper_model}/snapshots/*/config.json"))
             info["reason"] = (
-                "Model not present in data/models and WHISPER_ALLOW_DOWNLOAD is false"
+                "Model folder is incomplete (model.bin is missing). Run: python scripts/repair_model_links.py"
+                if broken
+                else "Model not present in data/models and WHISPER_ALLOW_DOWNLOAD is false"
             )
     info["ready"] = (
         info["installed"]
@@ -126,7 +136,7 @@ def transcribe(
 ) -> dict:
     from ..heavy import heavy
 
-    with heavy(settings, "Whisper transcription", check=check):
+    with heavy(settings, "Whisper transcription", check=check, uses="whisper"):
         return _transcribe(settings, audio, lang, progress, check)
 
 

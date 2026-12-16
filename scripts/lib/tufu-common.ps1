@@ -55,9 +55,105 @@ function Get-ComposeFiles([switch]$Gpu) {
   return $files
 }
 
+function Get-DockerDesktopSettings {
+  # Docker Desktop's own settings file; $null when it is not there (other Docker installs)
+  $f = Join-Path $env:APPDATA "Docker\settings-store.json"
+  if (-not (Test-Path -LiteralPath $f)) { return $null }
+  try { return (Get-Content -Raw -LiteralPath $f | ConvertFrom-Json) } catch { return $null }
+}
+
+function Test-DockerGpuEngine {
+  # Only the WSL2 engine can pass an NVIDIA GPU into containers (not Docker VMM or Hyper-V). Unknown settings: let the real test decide.
+  $s = Get-DockerDesktopSettings
+  if (-not $s) { return $true }
+  return [bool]($s.EngineTypeWindows -eq "wsl2" -or (-not $s.EngineTypeWindows -and $s.wslEngineEnabled -ne $false))
+}
+
 function Test-GpuVerified {
-  # written by check-gpu.ps1 when Docker could really see the NVIDIA GPU
-  return (Test-Path (Join-Path (Get-TufuRoot) "data\hardware\gpu-verified.json"))
+  # written by check-gpu.ps1 when Docker could really see the NVIDIA GPU; worthless after a change to another Docker engine
+  return ((Test-Path (Join-Path (Get-TufuRoot) "data\hardware\gpu-verified.json")) -and (Test-DockerGpuEngine))
+}
+
+function Get-NvidiaGpu {
+  # "name, memory, driver" of the first NVIDIA GPU that Windows sees, or ""
+  if (-not (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { return "" }
+  $o = @(& nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>$null)
+  if ($LASTEXITCODE -ne 0 -or -not $o.Count) { return "" }
+  return "$($o[0])".Trim()
+}
+
+function Get-ExecutionMode([switch]$DockerGpu) {
+  # docker-gpu: containers use the GPU | hybrid: containers on the CPU, GPU AI as Windows programs | cpu: no usable NVIDIA GPU
+  if ($DockerGpu) { return "docker-gpu" }
+  if (Get-NvidiaGpu) { return "hybrid" }
+  return "cpu"
+}
+
+function Get-LocalAiRoot { return (Join-Path (Split-Path -Parent (Get-TufuRoot)) "tufu-local-ai") }
+
+function Test-NativeGpu([switch]$Force) {
+  # Real CUDA calculation and NVENC encode on Windows (no Docker). Kept in data\hardware\native-gpu.json until the GPU or driver changes.
+  $file = Join-Path (Get-TufuRoot) "data\hardware\native-gpu.json"
+  $gpu = Get-NvidiaGpu
+  if (-not $Force -and (Test-Path $file)) {
+    try { $old = Get-Content -Raw $file | ConvertFrom-Json; if ($old.gpu -eq $gpu) { return $old } } catch { }
+  }
+  $r = [ordered]@{ tested_at = [DateTimeOffset]::Now.ToUnixTimeSeconds(); gpu = $gpu
+    cuda = [ordered]@{ tested = $false; ok = $false; detail = "no NVIDIA GPU" }; nvenc = [ordered]@{ tested = $false; ok = $false; detail = "no NVIDIA GPU" } }
+  if ($gpu) {
+    $ai = Get-LocalAiRoot
+    $py = @((Join-Path $ai "ComfyUI_windows_portable\python_embeded\python.exe"), (Join-Path $ai "imagegen-venv\Scripts\python.exe")) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    $tmp = [IO.Path]::GetTempFileName()
+    $before = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    try {
+      if ($py) {
+        $code = "import torch; x=torch.randn(512,512,device='cuda',dtype=torch.float16); y=(x@x).float().sum().item(); print('OK' if y==y else 'NaN', 'PyTorch', torch.__version__)"
+        $o = (& $py -I -c $code 2>$tmp) -join " "
+        $r.cuda = [ordered]@{ tested = $true; ok = ($LASTEXITCODE -eq 0 -and $o -match '^OK '); detail = $(if ($o) { $o } else { "$(Get-Content $tmp -Tail 1)" }) }
+      } else { $r.cuda.detail = "no local AI Python found (LOCAL_GPU_SETUP.md)" }
+      if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+        & ffmpeg -hide_banner -v error -f lavfi -i testsrc2=size=1080x1920:rate=30:duration=1 -c:v h264_nvenc -pix_fmt yuv420p -f null - 2>$tmp
+        $r.nvenc = [ordered]@{ tested = $true; ok = ($LASTEXITCODE -eq 0); detail = $(if ($LASTEXITCODE -eq 0) { "h264_nvenc 1080x1920" } else { "$(Get-Content $tmp -Tail 1)" }) }
+      } else { $r.nvenc.detail = "ffmpeg is not installed on Windows" }
+    } finally { $ErrorActionPreference = $before; Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+  }
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $file) | Out-Null
+  [IO.File]::WriteAllText($file, ($r | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
+  return ($r | ConvertTo-Json -Depth 4 | ConvertFrom-Json)
+}
+
+# ---------------------------------------------------------------- is a rebuild needed?
+function Get-BuildHash {
+  # Everything the studio image is built from. Same hash + image still there = nothing to rebuild.
+  $root = Get-TufuRoot
+  $files = @(Get-Item (Join-Path $root "Dockerfile"), (Join-Path $root "requirements.txt"), (Join-Path $root "requirements-ml.txt"), (Join-Path $root ".dockerignore"))
+  $files += @(Get-ChildItem (Join-Path $root "app") -Recurse -File | Where-Object { $_.FullName -notmatch '\\__pycache__\\' })
+  $files += @(Get-ChildItem (Join-Path $root "frontend") -File)
+  foreach ($d in @(Get-ChildItem (Join-Path $root "frontend") -Directory | Where-Object { $_.Name -notin @("node_modules", "dist") })) { $files += @(Get-ChildItem $d.FullName -Recurse -File) }
+  $lines = $files | Sort-Object FullName | ForEach-Object { "{0} {1}" -f $_.FullName.Substring($root.Length), (Get-Sha256 $_.FullName) }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { return ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n")))) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+}
+
+function Get-ImageId([string]$Image) {
+  $before = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+  try { $id = & docker image inspect --format "{{.Id}}" $Image 2>$null; if ($LASTEXITCODE -eq 0) { return "$id".Trim() } } finally { $ErrorActionPreference = $before }
+  return ""
+}
+
+function Test-BuildNeeded([string]$Image) {
+  $id = Get-ImageId $Image
+  if (-not $id) { return $true }
+  try {
+    $b = Get-Content -Raw (Join-Path (Get-TufuRoot) "data\hardware\image-build.json") -ErrorAction Stop | ConvertFrom-Json
+    return -not ($b.image -eq $Image -and $b.id -eq $id -and $b.source -eq (Get-BuildHash))
+  } catch { return $true }
+}
+
+function Save-BuildRecord([string]$Image, [string]$Source) {
+  $f = Join-Path (Get-TufuRoot) "data\hardware\image-build.json"
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $f) | Out-Null
+  [IO.File]::WriteAllText($f, ([ordered]@{ image = $Image; id = (Get-ImageId $Image); source = $Source; built = (Get-Date).ToString("o") } | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
 }
 
 # ---------------------------------------------------------------- checksums

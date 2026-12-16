@@ -193,7 +193,7 @@ def test_mocked_ai_service_music_path(client, run_jobs, tmp_path: Path, vc, monk
     monkeypatch.setattr(voxcpm, "synth_sentence", fake_sentence)
     monkeypatch.setattr("app.providers.ollama.unload_models", lambda s: None)
     voxcpm.synthesize(config.get_settings(), "Hello.", "en", tmp_path / "o.wav")
-    assert unloaded == [True]
+    assert unloaded and all(unloaded)  # before VoxCPM2 loads; asking twice is harmless
 
 
 def test_compare_needs_consent_and_a_finished_cleaning(client, run_jobs, tmp_path: Path, vc, monkeypatch: pytest.MonkeyPatch) -> None:

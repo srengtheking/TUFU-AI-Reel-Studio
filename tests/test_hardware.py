@@ -217,3 +217,156 @@ def test_hardware_change_invalidates_cached_results_and_benchmarks(hw, settings,
 def test_container_limits_without_cgroup_files_are_unknown(hw, monkeypatch):
     monkeypatch.setattr(hw, "_read_int", lambda path: None)
     assert hw.container_limits() == {"memory_limit_gb": None, "memory_used_gb": None, "cpu_limit": None}
+
+
+# ------------------------------------------------------------------ Windows GPU seen from Docker, engine switching, storage
+HOST = {"cpu": {"model": "CPU X"}, "memory": {"total_gb": 15.7}, "nvidia": [{"name": "NVIDIA GeForce RTX 2050", "vram_total_mb": 4096, "driver": "610.78"}],
+        "drives": [{"letter": "C:", "type": "Fixed", "free_gb": 50.0}, {"letter": "D:", "type": "Fixed", "free_gb": 70.0}, {"letter": "F:", "type": "Removable", "free_gb": 1.0}]}
+
+
+def _in_docker(hw, settings, monkeypatch, **host):  # noqa: ANN001
+    monkeypatch.setattr(hw, "nvidia", lambda ttl=5: {"present": False, "gpus": [], "reason": "nvidia-smi not found"})
+    monkeypatch.setattr(hw, "docker_gpu", lambda: {"in_docker": True, "devices": [], "gpu_passed_in": False})
+    p = settings.data_dir / "hardware" / "host.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(HOST | {"taken_at": time.time()} | host), encoding="utf-8")
+
+
+def test_container_without_gpu_uses_the_windows_card_for_the_profile(hw, settings, monkeypatch):
+    assert hw.execution_mode(settings) in ("cpu", "native-gpu")  # outside Docker: whatever this computer has
+    _in_docker(hw, settings, monkeypatch)
+    assert hw.execution_mode(settings) == "hybrid"
+    p = hw.profile(settings)
+    assert p["name"] == "NVIDIA_LOW_VRAM" and "RTX 2050" in p["reason"] and "Windows" in p["notes"][0]
+    assert hw.report(settings)["execution"] == "hybrid" and not hw.report(settings)["gpu"]["present"]  # the container's own view stays honest
+    hw.choose(settings, "CPU_ONLY")
+    assert hw.profile(settings)["name"] == "CPU_ONLY"
+    _in_docker(hw, settings, monkeypatch, nvidia=[])
+    assert hw.execution_mode(settings) == "cpu"
+
+
+def test_model_space_follows_the_drive_that_holds_the_docker_disk(hw, settings, monkeypatch):
+    import dataclasses
+    from collections import namedtuple
+
+    from app import modelhub
+
+    monkeypatch.setattr(modelhub.shutil, "disk_usage", lambda p: namedtuple("U", "total used free")(0, 0, 200 * 1024**3))
+    _in_docker(hw, settings, monkeypatch, docker={"disk": {"path": "D:\\x.raw", "drive": "D:", "used_gb": 40}}, stores={"id": "ollama", "drive": "C:"})
+    assert modelhub.model_space(settings) == 70.0  # not assumed to be C:
+    on_windows = dataclasses.replace(settings, ollama_url="http://host.docker.internal:11434")
+    assert modelhub.model_space(on_windows) == 50.0  # Ollama on Windows keeps its models on C: here
+    _in_docker(hw, settings, monkeypatch)
+    assert modelhub.model_space(settings) == 50.0  # drive unknown: the fullest fixed drive, not a USB stick
+
+
+def test_hard_linked_weights_count_once(settings):
+    from app import storage
+
+    a = settings.data_dir / "models" / "blobs" / "w"
+    a.parent.mkdir(parents=True, exist_ok=True)
+    a.write_bytes(b"x" * 1000)
+    os.link(a, settings.data_dir / "models" / "model.bin")
+    assert storage._size(settings.data_dir / "models") == 1000
+
+
+def test_another_engine_unloads_the_previous_one(settings, monkeypatch):
+    from app import heavy as h
+
+    gone = []
+    monkeypatch.setattr(h, "_unload", lambda s, e: gone.append(e))
+    with h.heavy(settings, "a", uses="ollama:http://x"):
+        pass
+    with h.heavy(settings, "b", uses="ollama:http://x"):  # same engine: its model stays warm
+        pass
+    assert gone == []
+    with h.heavy(settings, "clip", uses="comfyui"):
+        assert gone == ["ollama:http://x"]
+        with h.heavy(settings, "inner", uses="whisper"):  # nested work with another model frees the outer one too
+            pass
+    assert gone == ["ollama:http://x", "comfyui"]
+    with h.heavy(settings, "no engine named"):
+        pass
+    assert len(gone) == 2
+
+    def broken(s, e):  # noqa: ANN001
+        raise OSError("service is off")
+
+    monkeypatch.setattr(h, "_unload", broken)
+    with h.heavy(settings, "d", uses="voxcpm"):  # a service that is off never blocks the next task
+        pass
+
+
+def test_every_engine_can_be_unloaded_when_its_service_is_off(settings):
+    from app import heavy as h
+
+    for engine in ("ollama:http://127.0.0.1:9", "comfyui", "imagegen", "voxcpm", "voiceclean", "whisper"):
+        h._unload(settings, engine)
+
+
+def test_image_service_prefers_windows_gpu_while_it_is_ready(settings, monkeypatch):
+    import dataclasses
+
+    from app.providers import imagegen
+
+    s = dataclasses.replace(settings, imagegen_url="http://imagegen:8110", imagegen_gpu_url="http://win:8110")
+    ready = {"v": True}
+
+    class R:
+        status_code = 200
+
+        def json(self):  # noqa: ANN202
+            return {"ready": ready["v"], "device": "cuda"}
+
+    posts = []
+    monkeypatch.setattr(imagegen.httpx, "get", lambda url, timeout=0: R())
+    monkeypatch.setattr(imagegen.httpx, "post", lambda url, timeout=0: posts.append(url) or R())
+    imagegen._gpu_seen.clear()
+    assert imagegen.status(s)["url"] == "http://win:8110" and imagegen.status(s)["device"] == "cuda"
+    ready["v"] = False
+    imagegen._gpu_seen.clear()
+    assert imagegen.base_url(s) == "http://imagegen:8110"
+    assert imagegen.unload(s) and sorted(posts) == ["http://imagegen:8110/unload", "http://win:8110/unload"]
+    assert imagegen.gpu_url(dataclasses.replace(s, imagegen_gpu_url="off")) == ""
+    assert imagegen.gpu_url(dataclasses.replace(s, imagegen_url="")) == ""  # an empty IMAGEGEN_URL keeps AI pictures off
+    imagegen._gpu_seen.clear()
+
+
+def test_services_endpoint_names_place_and_device(client, monkeypatch):
+    from app import api_hardware as a
+
+    monkeypatch.setattr(a, "_services", (0.0, []))
+    rows = {r["id"]: r for r in client.get("/api/hardware/services").json()["services"]}
+    assert rows["ollama"] == {"id": "ollama", "where": "windows", "running": False, "device": None} or rows["ollama"]["where"] == "container"
+    assert rows["encoder"]["device"] == "cpu"
+    monkeypatch.setattr(a.hardware, "docker_gpu", lambda: {"in_docker": True})
+    assert [a._where(u) for u in ("http://ollama:11434", "http://host.docker.internal:8188", "http://192.168.1.5:8188")] == ["container", "windows", "other"]
+
+
+def test_model_links_are_repaired_only_for_undamaged_weights(tmp_path):
+    import hashlib
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("repair", Path(__file__).parent.parent / "scripts" / "repair_model_links.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    def model(name: str, content: bytes, digest: str) -> Path:
+        m = tmp_path / f"models--o--{name}"
+        (m / "refs").mkdir(parents=True)
+        (m / "refs" / "main").write_text("abc123")
+        (m / "trees").mkdir()
+        (m / "trees" / "abc123.json").write_text(json.dumps({"files": {"model.bin": {"lfs_sha256": digest}}}))
+        blob = tmp_path / "blobs" / name[:2] / name
+        blob.parent.mkdir(parents=True)
+        blob.write_bytes(content)
+        blob.with_suffix(".refs").write_text(f"models--o--{name}/blobs/{digest}")
+        return m / "snapshots" / "abc123" / "model.bin"
+
+    good = model("good", b"weights", hashlib.sha256(b"weights").hexdigest())
+    bad = model("bad", b"cut off", hashlib.sha256(b"whole").hexdigest())
+    assert {r["state"] for r in mod.repair(tmp_path)} == {"can be linked", "weights are damaged: download the model again"} and not good.exists()
+    mod.repair(tmp_path, apply=True)
+    assert good.read_bytes() == b"weights" and not bad.exists()
+    assert "ok" in {r["state"] for r in mod.repair(tmp_path)}

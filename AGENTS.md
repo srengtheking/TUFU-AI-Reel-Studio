@@ -105,3 +105,11 @@ Read [docs/FRONTEND_ARCHITECTURE.md](docs/FRONTEND_ARCHITECTURE.md) and [docs/UI
 - A new page goes into `routes.js` and `pages.jsx`. Use `kit.jsx` components, `useLive` for polling and `ask()` for confirmations.
 - Show only real data and real states; never sample numbers or pretended progress.
 - Check with `npm.cmd test`, `npm.cmd run build` and `npm.cmd run test:e2e` in `frontend`.
+
+## Hardware and AI services (since 2026-12-16)
+
+Read [docs/HARDWARE_OPTIMIZATION.md](docs/HARDWARE_OPTIMIZATION.md) first. This PC runs in hybrid mode: containers on the CPU, GPU AI as Windows programs.
+- A new local AI call goes inside `heavy(settings, "what", uses="<engine>")`; a new engine also needs an entry in `heavy._unload`.
+- Never assume a drive letter, the WSL2 engine or a GPU inside Docker: use `hardware.execution_mode`, `hardware.ai_gpu` and the host snapshot.
+- Do not create symlinks under `data/` (Docker VMM refuses them).
+- Never touch the `oracle12c` container and never run global Docker cleanup: its database is inside the container.

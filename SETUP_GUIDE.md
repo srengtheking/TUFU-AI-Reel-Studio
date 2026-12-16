@@ -9,10 +9,10 @@ cd TUFU-AI-Reel-Studio
 curl.exe --fail http://localhost:8090/api/health
 ```
 
-Open http://localhost:8090. The setup command validates Compose, copies the safe configuration template on first run, and builds and starts the CPU stack. It uses your existing configuration on later runs. Allow network access for the first base-image and dependency downloads. Manual rendering can use your own script and media with narration disabled.
+Open http://localhost:8090. The setup command validates Compose, copies the safe configuration template on first run, detects the hardware, builds the image when it is missing or its source changed, and starts the stack. It uses your existing configuration on later runs. Allow network access for the first base-image and dependency downloads. Manual rendering can use your own script and media with narration disabled.
 
 - Run `.\setup.ps1 -ValidateOnly` to validate the CPU Compose configuration without writing settings or starting services.
-- For an NVIDIA machine, verify Docker GPU access with `.\scripts\check-gpu.ps1` before using `.\setup.ps1 -Gpu`. See [NVIDIA setup](NVIDIA_GPU_SETUP_GUIDE.md).
+- For an NVIDIA machine, verify Docker GPU access with `.\scripts\check-gpu.ps1` first; `.\setup.ps1` then uses it by itself. Without GPU access in Docker, GPU AI runs as Windows programs ([hardware](docs/HARDWARE_OPTIMIZATION.md)). See [NVIDIA setup](NVIDIA_GPU_SETUP_GUIDE.md).
 - Ollama and other AI model weights are opt-in. See [provider setup](PROVIDERS.md).
 - For a move with existing data, read the [migration guide](MIGRATION_GUIDE.md) before starting the new copy.
 

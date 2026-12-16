@@ -525,3 +525,25 @@ def test_webm_clip_is_stored_and_delivered_as_h264_mp4(settings, client, fakevid
     assert a["filename"].endswith(".mp4") and ffmpeg.is_h264_mp4(stored)
     shutil.copyfile(webm, stored)  # like a clip stored before the fix: the reused clip is converted on delivery
     assert ffmpeg.is_h264_mp4(run_job()) and len(fakevid["submits"]) == 1
+
+
+def test_local_comfyui_clip_takes_the_heavy_ai_turn(settings, fakevid, tmp_path, monkeypatch):
+    import dataclasses
+
+    from app import videogen
+    from app.heavy import holder
+
+    s = dataclasses.replace(settings, comfyui_url="http://host.docker.internal:8188")
+    seen = []
+
+    class P:
+        name = "comfyui"
+
+    with videogen._local_turn(s, P(), None):
+        seen.append(holder(s))
+    with videogen._local_turn(dataclasses.replace(s, comfyui_url="http://192.168.1.5:8188"), P(), None):
+        seen.append(holder(s))  # ComfyUI on another computer does not use this one's memory
+    P.name = "hfspace"
+    with videogen._local_turn(s, P(), None):
+        seen.append(holder(s))
+    assert "ComfyUI video clip" in seen[0] and seen[1:] == ["", ""]

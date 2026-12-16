@@ -1588,3 +1588,18 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
   both pages in English, and the monitor in Khmer at 390 px; 23 interface unit tests; full pytest result in the commit message.
 - Not run: a production with shot subjects on the GPU; ComfyUI stop/start through the button (same code path); the helper after a Windows restart.
 - Note: `IMAGEGEN_URL` points to the Docker image service, so the studio does not use the Windows one; the card says so.
+
+
+## 2026-12-16 Adaptive hardware, hybrid mode (branch fix/complete-adaptive-hardware-optimization)
+- `setup.ps1` forced CPU mode and a rebuild on every run; it now detects the mode and builds only after source changes.
+- Containers use the Windows card for the profile (`hybrid`, NVIDIA_LOW_VRAM) and find the Windows image service (`IMAGEGEN_GPU_URL=auto`).
+- Local ComfyUI clips take the heavy-AI lock; a change of engine unloads the previous model; the Master Agent has its own thread, so a waiting text
+  request cannot delay publishing.
+- Model space follows Docker's real disk location; storage shows Docker, Ollama and ComfyUI folders; hard links count once.
+- Whisper base/small, Demucs, emotion and speaker models had lost their links in the migration; repaired with `scripts/repair_model_links.py`, nothing downloaded.
+- Speaker similarity failed on Docker VMM (no symlinks in Windows folders): files are copied now (`services/voiceclean`).
+- Evidence: baseline pytest 640 passed; afterwards 648 passed and 1 failed: the test expected exactly one unload request before VoxCPM2, now there are two (harmless);
+  test corrected and the voice and hardware tests run again, 47 passed; ruff clean; 23 interface unit tests; 22 browser tests against an isolated Docker
+  container; measurements in HARDWARE_BENCHMARK_REPORT.md.
+- Not done: start of the real studio (its data, Telegram and Master Agent), Docker GPU (not possible with this engine).
+- Next action: NEXT_TASK.md, first entry.

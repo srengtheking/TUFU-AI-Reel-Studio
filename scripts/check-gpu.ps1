@@ -1,5 +1,6 @@
-# Verify NVIDIA support step by step (Windows driver, WSL2, Docker GPU access, CUDA, NVENC). Read-only, except that
-# on success it writes data\hardware\gpu-verified.json so start-studio.ps1 uses compose.gpu.yaml.
+# Verify NVIDIA support: first on Windows (driver, CUDA, NVENC), then inside Docker (engine, GPU access, NVENC). Writes the Windows
+# results to data\hardware\native-gpu.json, and data\hardware\gpu-verified.json when Docker works, so start-studio.ps1 uses compose.gpu.yaml.
+# Exit code: 0 = the GPU works in Docker, 1 = it works on Windows only, or not at all (see the last lines).
 # No images are downloaded: the Docker test uses the studio's own local image.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\check-gpu.ps1
 param([string]$Image = "tufu-reel-studio:local")
@@ -9,14 +10,16 @@ function Step([string]$name, [bool]$pass, [string]$detail) {
   "{0,-34} {1}  {2}" -f $name, $(if ($pass) { "OK  " } else { "FAIL" }), $detail
   if (-not $pass) { $script:ok = $false }
 }
-$smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-$out = if ($smi) { (& nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>&1) -join "; " } else { "nvidia-smi not found: install the NVIDIA Windows driver" }
-Step "1. NVIDIA Windows driver" ([bool]$smi -and $LASTEXITCODE -eq 0) $out
-$st = ((& wsl.exe --status 2>&1) -join " " -replace "`0", "")
-Step "2. WSL status" ($LASTEXITCODE -eq 0) ($st.Trim().Substring(0, [Math]::Min(120, $st.Trim().Length)))
-$lv = ((& wsl.exe --list --verbose 2>&1) -join " | " -replace "`0", "")
-Step "3. WSL distributions (version 2)" ($lv -match "\s2\s*") $lv.Trim()
-Step "4. Docker running" (Test-DockerReady) ""
+$out = Get-NvidiaGpu
+$native = Test-NativeGpu -Force
+Step "1. NVIDIA Windows driver" ([bool]$out) $(if ($out) { $out } else { "no answer from nvidia-smi: install the NVIDIA Windows driver" })
+Step "2. CUDA on Windows" $native.cuda.ok $native.cuda.detail
+Step "3. NVENC on Windows" $native.nvenc.ok $native.nvenc.detail
+$onWindows = [bool]$out -and ($native.cuda.ok -or $native.nvenc.ok)
+$ok = [bool]$out  # the Docker steps depend on the driver, not on the Windows tests
+$engine = (Get-DockerDesktopSettings).EngineTypeWindows
+Step "4. Docker engine can pass the GPU" (Test-DockerGpuEngine) $(if ($engine) { "engine: $engine (only wsl2 can)" } else { "engine not stated in Docker's settings" })
+if ($ok) { Step "   Docker running" (Test-DockerReady) "" }
 if ($ok) {
   $d = (& docker run --rm --gpus all --entrypoint nvidia-smi $Image --query-gpu=name,memory.total --format=csv,noheader 2>&1) -join " "
   Step "5. GPU visible inside Docker" ($LASTEXITCODE -eq 0) $d
@@ -33,6 +36,9 @@ if ($ok) {
   "PyTorch CUDA (image service) and faster-whisper CUDA are tested separately on the Hardware page (Run CUDA test) after the GPU build."
 } else {
   Remove-Item (Join-Path $hw "gpu-verified.json") -ErrorAction SilentlyContinue
-  "`nNVIDIA acceleration is NOT available here; the studio runs in CPU mode (this is expected on a PC without an NVIDIA GPU)."
+  if ($onWindows) {
+    "`nThe NVIDIA GPU works on Windows, but not inside Docker. The studio runs in hybrid mode: containers on the CPU, GPU AI as Windows programs"
+    "(Ollama for Windows, and scripts\start-local-ai.ps1 for ComfyUI and pictures)."
+  } else { "`nNVIDIA acceleration is NOT available here; the studio runs in CPU mode (this is expected on a PC without an NVIDIA GPU)." }
 }
 exit $(if ($ok) { 0 } else { 1 })

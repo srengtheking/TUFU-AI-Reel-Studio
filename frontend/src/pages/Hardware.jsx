@@ -143,7 +143,14 @@ export default function Hardware() {
             </>
           ) : (
             <p>
-              {t("hw_no_gpu")} <span className="muted">({r.gpu.reason})</span>
+              {r.docker.in_docker && r.host?.nvidia?.length ? (
+                fill(t("hw_no_gpu_docker"), { g: r.host.nvidia[0].name })
+              ) : (
+                <>
+                  {t("hw_no_gpu")}{" "}
+                  <span className="muted">({r.gpu.reason})</span>
+                </>
+              )}
             </p>
           )}
           <p>
@@ -287,6 +294,31 @@ export default function Hardware() {
               ))}
             </tbody>
           </table>
+          {st.elsewhere?.length > 0 && (
+            <>
+              <h3>{t("hw_elsewhere")}</h3>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>{t("hw_category")}</th>
+                    <th>{t("hw_used")}</th>
+                    <th>{t("hw_place")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {st.elsewhere.map((x) => (
+                    <tr key={x.id}>
+                      <td>{t(`hw_e_${x.id}`)}</td>
+                      <td>{x.used_gb}</td>
+                      <td className="muted small" style={{ overflowWrap: "anywhere" }}>
+                        {x.path}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
           <p className="muted">{t("hw_clean_note")}</p>
           <div className="row">
             <button

@@ -4,10 +4,16 @@ VoxCPM2, Ollama, Whisper and ComfyUI each need several GB of RAM; on a 16 GB mac
 two of them at once can push the system into swap or OOM. Every heavy call runs inside
 ``heavy(settings, "what")``, which takes an exclusive file lock in ``data/locks``. The lock is
 re-entrant within a thread, waits up to ``timeout`` seconds and then raises a clear ProviderError.
+
+The lock alone is not enough on a small GPU: engines keep their model loaded for minutes after the work is done. A caller
+therefore names its engine (``uses="ollama:<url>"``, ``"comfyui"``, ``"imagegen"``, ``"voxcpm"``, ``"voiceclean"``,
+``"whisper"``); the engine that ran last is noted next to the lock and is asked to unload when another one takes over. This
+covers services in Docker and on Windows alike, because both are asked over HTTP. Nothing is ever terminated.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import time
@@ -18,6 +24,7 @@ from pathlib import Path
 from .config import Settings
 from .providers import ProviderError
 
+log = logging.getLogger(__name__)
 _local = threading.local()
 _thread_lock = (
     threading.Lock()
@@ -73,15 +80,58 @@ def holder(settings: Settings) -> str:
         return ""
 
 
+def _keeps_models(settings: Settings) -> bool:
+    """A very large GPU has room for several models; everything else frees one before the next loads."""
+    from . import hardware
+
+    return hardware.profile(settings)["name"] == "GPU_ADVANCED"
+
+
+def _unload(settings: Settings, engine: str) -> None:
+    from .providers import comfyui, imagegen, ollama, transcribe, voxcpm
+    from .voiceclean import client as voiceclean
+
+    name, _, url = engine.partition(":")
+    if name == "ollama":
+        ollama._unload(url or settings.ollama_url)
+    elif name in ("comfyui", "imagegen", "voxcpm", "voiceclean", "whisper"):
+        {"comfyui": comfyui.unload, "imagegen": imagegen.unload, "voxcpm": voxcpm.unload, "voiceclean": voiceclean.unload,
+         "whisper": transcribe.unload}[name](settings)
+
+
+def _switch(settings: Settings, uses: str) -> None:
+    """Called with the lock held: free the previous engine's RAM/VRAM when another engine takes over. Best effort."""
+    note = _lock_path(settings).with_suffix(".engine")
+    try:
+        last = note.read_text(encoding="utf-8").strip()
+    except OSError:
+        last = ""
+    if last == uses:
+        return
+    if last and not (last.startswith("ollama") and uses == "voxcpm" and not settings.voxcpm_unload_ollama):
+        try:
+            if not _keeps_models(settings):
+                _unload(settings, last)
+        except Exception as e:  # noqa: BLE001 - a service that is switched off has nothing to free
+            log.info("could not unload %s before %s: %s", last.split(":")[0], uses.split(":")[0], type(e).__name__)
+    try:
+        note.write_text(uses, encoding="utf-8")
+    except OSError:
+        pass
+
+
 @contextmanager
 def heavy(
     settings: Settings,
     what: str,
     timeout: float | None = None,
     check: Callable[[], None] | None = None,
+    uses: str = "",
 ) -> Iterator[None]:
     depth = getattr(_local, "depth", 0)
     if depth:  # re-entrant: already held by this thread
+        if uses:
+            _switch(settings, uses)
         _local.depth = depth + 1
         try:
             yield
@@ -116,6 +166,8 @@ def heavy(
             pass
         _local.depth = 1
         try:
+            if uses:
+                _switch(settings, uses)
             yield
         finally:
             _local.depth = 0
