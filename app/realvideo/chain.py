@@ -49,7 +49,12 @@ def configure(settings: Settings, prod_id: str, *, on: bool, quality: str = "pre
     pr = production.get(settings, prod_id)
     if not pr:
         raise ValueError("Production not found")
-    c = _save(settings, pr, on=on, quality=quality, stopped="", by=actor, at=time.time())
+    seen = {}
+    if on:  # a job that was paused or failed before this moment is known to the owner: it must not stop the workflow again
+        last = JobRepo(settings).get((cfg(pr).get("jobs") or {}).get(cfg(pr).get("last", ""), ""))
+        if last and last["status"] in ("failed", "cancelled"):
+            seen[f"seen_{last['id']}"] = True
+    c = _save(settings, pr, on=on, quality=quality, stopped="", by=actor, at=time.time(), **seen)
     _decide(settings, pr, "chain_on" if on else "chain_off", f"Automatic workflow {'on' if on else 'off'} ({quality}) by {actor}")
     return c
 

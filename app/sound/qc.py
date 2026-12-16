@@ -86,7 +86,7 @@ def check(plan: dict, stems: dict[str, np.ndarray], mix: np.ndarray, timeline_se
             issues.append({"type": "sfx_outside", "event": e["id"], "detail": f"{e['kind']} starts after the scene ends"})
         elif e["kind"] in ("thunder", "explosion", "sting", "dog", "sword", "impact") and any(a - 0.1 < e["start"] < b for a, b in windows):
             issues.append({"type": "sfx_on_voice", "event": e["id"], "detail": f"loud {e['kind']} at {e['start']} s covers a line"})
-    if timeline_seconds is not None and abs(timeline_seconds - dur) > SYNC_TOLERANCE_S:  # dur = the picture's length
+    if timeline_seconds is not None and timeline_seconds - dur > SYNC_TOLERANCE_S:  # dur = the picture, which may go on after the last line
         issues.append({"type": "av_sync", "detail": f"dialogue timeline {timeline_seconds:.2f} s vs picture {dur:.2f} s: re-render the scene"})
     return issues
 

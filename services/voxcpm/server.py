@@ -23,6 +23,18 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+
+def _cores() -> int:
+    """CPU cores this container may really use. More threads than that fight each other: with 8 threads on 4 cores VoxCPM2 was
+    4 times slower (measured)."""
+    n = os.cpu_count() or 2
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        return n if quota == "max" else max(1, min(n, int(quota) // int(period)))
+    except (OSError, ValueError):
+        return n
+
+
 MODEL_DIR = Path(os.getenv("VOXCPM_MODEL_DIR", "/data/models/VoxCPM2"))
 HF_ID = os.getenv("VOXCPM_HF_ID", "openbmb/VoxCPM2")
 ALLOW_DOWNLOAD = os.getenv("VOXCPM_ALLOW_DOWNLOAD", "false").lower() in (
@@ -32,7 +44,7 @@ ALLOW_DOWNLOAD = os.getenv("VOXCPM_ALLOW_DOWNLOAD", "false").lower() in (
 )
 IDLE_UNLOAD = float(os.getenv("VOXCPM_IDLE_UNLOAD", "600"))
 QUEUE_WAIT = float(os.getenv("VOXCPM_QUEUE_WAIT", "1800"))
-THREADS = int(os.getenv("VOXCPM_THREADS", "0") or 0) or (os.cpu_count() or 2)
+THREADS = int(os.getenv("VOXCPM_THREADS", "0") or 0) or _cores()
 DEVICE = os.getenv("VOXCPM_DEVICE", "cpu")
 DENOISER = os.getenv("VOXCPM_DENOISER", "false").lower() in ("1", "true", "yes")
 # Low-memory mode (experimental, see lowmem.py): "" = official bf16 loader; "int8" or "int8-lm" = quantized
@@ -64,8 +76,17 @@ def _model_present() -> bool:
     return (MODEL_DIR / "config.json").exists() and any(MODEL_DIR.glob("*.safetensors"))
 
 
+def _vram() -> dict:
+    """VRAM of this process in MB (PyTorch's own count), only on the GPU."""
+    if not DEVICE.startswith("cuda") or _state["model"] is None:
+        return {}
+    import torch
+
+    return {"vram_mb": round(torch.cuda.memory_reserved() / 1e6), "vram_peak_mb": round(torch.cuda.max_memory_reserved() / 1e6)}
+
+
 def _versions() -> dict:
-    out = {}
+    out: dict = {}
     try:
         import torch
 
@@ -105,9 +126,9 @@ def _load():  # type: ignore[no-untyped-def]
     t = time.time()
     # voxcpm 2.0.x: torch.compile "optimize" is CUDA-only; CPU keeps the checkpoint dtype (bf16, ~5 GB RAM)
     if LOWMEM:
-        from lowmem import load_model
+        from lowmem import load_model, load_model_cuda
 
-        _state["model"] = load_model(src, LOWMEM, MAX_LENGTH)
+        _state["model"] = (load_model_cuda if DEVICE.startswith("cuda") else load_model)(src, LOWMEM, MAX_LENGTH)
     else:
         _state["model"] = VoxCPM.from_pretrained(
             src, load_denoiser=DENOISER, optimize=DEVICE == "cuda", device=DEVICE
@@ -121,6 +142,10 @@ def _unload() -> None:
     _state["model"] = None
     _state["loaded_at"] = None
     gc.collect()
+    if DEVICE.startswith("cuda"):
+        import torch
+
+        torch.cuda.empty_cache()
     try:  # give the freed weights back to the OS
         import ctypes
 
@@ -175,6 +200,7 @@ def health() -> dict:
         "lowmem": LOWMEM or None,
         "allow_download": ALLOW_DOWNLOAD,
         "last_error": _state["error"],
+        **_vram(),
         **_versions(),
     }
 

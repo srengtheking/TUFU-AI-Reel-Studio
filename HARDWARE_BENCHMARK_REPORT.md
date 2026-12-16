@@ -23,7 +23,7 @@ The change makes times steady and frees memory; it does not make this work faste
 | Demucs, 8.7 s of speech, CPU | 8.5 s, 1.35 GB RAM |
 | Emotion detection, CPU | 6.1 s including load, 1.4 GB RAM |
 | Speaker similarity, CPU | 2.8 to 3.5 s including load |
-| VoxCPM2, CPU int8 | load 59 s, 116 s for 2.1 s of speech, 4.8 GB RAM |
+| VoxCPM2, CPU int8 | load 59 s, 116 s for 2.1 s of speech, 4.8 GB RAM. Since then: about 19 s per second of speech on the CPU, 2.5 to 3.5 s on the GPU (docs/PRODUCTION_ACCEPTANCE.md) |
 | Encoding 10 s of 1080x1920 on Windows, PC idle | libx264 3.6 s three times; NVENC 2.9, 3.1 and 4.1 s. No clear winner, so the automatic choice by measurement stays |
 
 ## New PC (measured 2026-12-11)
@@ -91,4 +91,4 @@ Notes:
 
 Measured on 2026-12-11 natively (Docker cannot start yet): see "New PC" at the top.
 
-Not measured yet on the new PC: Whisper transcription on the GPU, VoxCPM2 voice cloning on the GPU.
+Not measured: Whisper transcription on the GPU.

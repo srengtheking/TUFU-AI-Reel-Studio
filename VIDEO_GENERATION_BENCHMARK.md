@@ -43,8 +43,12 @@ Synthetic unit-test clips (`tests/test_realvideo.py`): still → static, pan →
 
 Quota: ZeroGPU 5 GPU-minutes per 24 h with a free account token (the studio reserves time per call and counts it).
 
-## Not measured (no hardware)
+## Local: Wan 2.1 1.3B on the RTX 2050
 
-Any local model (CogVideoX-2B, Wan 2.1 1.3B, LTX-Video local, Wan 2.2 5B, MuseTalk). These need the NVIDIA PC
+Measured on 2026-12-16: [docs/PRODUCTION_ACCEPTANCE.md](docs/PRODUCTION_ACCEPTANCE.md). A 5 s shot takes 15 to 17 minutes.
+
+## Not measured (old PC, no hardware)
+
+Other local models (CogVideoX-2B, LTX-Video local, Wan 2.2 5B, MuseTalk). These need the NVIDIA PC
 (Phase B); NVIDIA_GPU_SETUP_GUIDE.md lists the benchmark steps. A 3-minute movie (66 planned shots for project
 cd31354d) was **not** attempted: at a few clips per day of free quota it would take weeks.

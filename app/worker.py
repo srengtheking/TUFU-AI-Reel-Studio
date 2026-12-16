@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from .config import Settings, get_settings
 from .context import JobContext, TimedOut, WorkerShutdown
-from . import storage
+from . import heavy, storage
 from .videogen import QuotaPaused
 from .realvideo.production import NeedsOwner
 from .db import migrate
@@ -176,7 +176,8 @@ def _aivideo(ctx: JobContext) -> tuple[list[str], dict]:
         image_sha = a.get("sha256") or ""
     vreq = VideoRequest(mode=req.mode, prompt=req.prompt, model=req.model, negative_prompt=req.negative_prompt,
                         duration=req.duration, aspect=req.aspect, resolution=req.resolution, style=req.style,
-                        camera=req.camera, motion=req.motion, seed=req.seed, image_path=image_path, image_sha=image_sha)
+                        camera=req.camera, motion=req.motion, seed=req.seed,
+                        quality=req.quality, steps=req.steps, cache=req.cache, scale=req.scale, image_path=image_path, image_sha=image_sha)
     try:
         asset, info = videogen.generate(ctx.settings, vreq, ctx.work, provider_name=req.provider, model=req.model,
                                         approve_cost=req.approve_cost, job_id=ctx.job["id"],
@@ -280,7 +281,8 @@ class Worker:
         try:
             if job["kind"] in storage.HEAVY_KINDS:
                 storage.guard(self.s, job["kind"])  # low disk: pause and resume later instead of failing midway
-            outputs, result = handle(ctx)
+            with heavy.patient(ctx.waiting):
+                outputs, result = handle(ctx)
             self.repo.finish(job["id"], outputs, result)
             shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
             log.info("job %s done: %s", job["id"], outputs)
@@ -392,7 +394,8 @@ class Worker:
         try:
             from . import master
 
-            master.tick(self.s)
+            with heavy.patient():
+                master.tick(self.s)
         except Exception:  # noqa: BLE001
             log.exception("master agent tick failed")
 

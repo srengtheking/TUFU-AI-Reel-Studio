@@ -380,7 +380,7 @@ def direct(settings: Settings, prod_id: str, genre: str = "", mode: str = "auto"
 
 
 def start(settings: Settings, project_id: str, version: int = 0, *, genre: str = "", mode: str = "auto", aspect: str = "9:16",
-          clip_seconds: float = 5.0, provider: str = "auto", max_shots: int = 120) -> dict:
+          clip_seconds: float = 5.0, provider: str = "auto", max_shots: int = 120, gen_quality: str = "") -> dict:
     """A directed production: the Cinematic Director's shot list, then the Movie Director's vision and direction.
     ``version`` 0 = the project's latest storyboard; a project without one is *prepared* by the movie workflow first
     (screenplay → character sheets → storyboard → shot plan), then directed."""
@@ -396,7 +396,7 @@ def start(settings: Settings, project_id: str, version: int = 0, *, genre: str =
     name = p.get("title") or p["idea"][:60]
     if not version:
         pr = production.create_pending(settings, project_id=project_id, title=f"Directed: {name}", mode=mode_v, aspect=aspect,
-                                       clip_seconds=clip_seconds, provider=provider, max_shots=max_shots)
+                                       clip_seconds=clip_seconds, provider=provider, max_shots=max_shots, gen_quality=gen_quality)
         pending = {"pending": True, "genre": genre, "genre_label": GENRES[genre]["label"] if genre else "", "mode": mode if mode in MODES else "auto"}
         chain = {"on": True, "quality": "preview", "by": "director", "at": time.time(), "prepare": True,
                  "hold_after_plan": mode != "auto"}  # assisted/manual: stop when the plan is ready for review
@@ -405,7 +405,7 @@ def start(settings: Settings, project_id: str, version: int = 0, *, genre: str =
     _context(settings, project_id, version)  # the storyboard exists
     pr = production.create(settings, source="movie", mode=mode_v, project_id=project_id, version=version, aspect=aspect,
                            clip_seconds=clip_seconds, provider=provider, style="realistic", max_shots=max_shots,
-                           title=f"Directed: {name} (v{version})")
+                           title=f"Directed: {name} (v{version})", gen_quality=gen_quality)
     pr = direct(settings, pr["id"], genre, mode)
     chain = {"on": mode == "auto", "quality": "preview", "by": "director", "at": time.time()}  # assisted/manual: the owner switches it on
     production.save(settings, pr["id"], settings=pr["settings"] | {"chain": chain})

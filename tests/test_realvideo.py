@@ -322,6 +322,8 @@ def test_movie_production_cuts_scenes_from_ai_shots_and_assembles_an_honest_movi
     sbd = client.get(f"/api/movie-projects/{p['id']}/storyboards/1").json()
     r1 = sbd["frames"][0]["render"]["real-preview"]
     assert r1["picture_key"] and r1["models"] == ["fake-t2v"] and media_info(settings.data_dir / "scene_cache" / p["id"] / r1["file"]).has_audio
+    clips = [s["accepted"]["duration"] for s in out["shots"] if s["scene"] == 1]
+    assert r1["duration"] >= sum(clips) - 0.2  # generated video is not cut away when the lines are short
     assert "preview" not in sbd["frames"][0]["render"]  # the still render is separate and was not made
     r = client.post(f"/api/movie-projects/{p['id']}/storyboards/1/assemble", json={"source": "real", "titles": False})
     assert r.status_code == 202, r.text
@@ -509,3 +511,13 @@ def test_each_shot_can_have_its_own_subject(client):
     body = {"source": "prompt"} | base
     assert client.post("/api/realvideo/productions", json=body | {"subjects": ["a", "b", "c", "d", "e"]}).status_code == 422
     assert client.post("/api/realvideo/productions", json=body | {"subjects": ["x" * 301]}).status_code == 422
+
+
+def test_lone_character_acts_as_described_even_when_not_named():
+    from app.realvideo import director
+
+    cast = {"sok": {"name": "Sok", "kind": "character", "data": {"look": "an old fisherman"}}}
+    scene = {"seq": 1, "characters": ["Sok"], "visual": "an old fisherman in a straw hat rows a small boat across the river", "duration_s": 4}
+    shot = director.plan_scene(scene, cast, "en", clip_seconds=5)[0]
+    assert shot["subjects"][0]["action"] == "rowing" and "stands" not in shot["prompt"]
+    assert "the boat glides on the water" in shot["prompt"] and "vehicle" not in shot["prompt"]

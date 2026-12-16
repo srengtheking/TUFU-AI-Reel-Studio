@@ -893,6 +893,7 @@ def report(settings: Settings, deep: bool = False) -> dict:
         "memory_headroom_gb": memory_headroom_gb(),
         "checked_at": time.time(),
         "heavy_task": heavy.holder(settings),
+        "ai_queue": heavy.queue(settings),
         "profiles": list(NAMES),
         "benchmarks": benchmarks(settings, 20),
         "capacity": capacity(settings),

@@ -75,6 +75,11 @@ def test_proofread_khmer_and_english(client, settings):
     assert [(i["kind"], i["text"], i["severity"]) for i in mixed if i["kind"] in ("script", "latin")] == [
         ("script", "강", "error"), ("latin", "menjelang bencana", "warn"), ("latin", "José", "warn")]
     assert not [i for i in textcheck.proofread("ខ្ញុំទៅសាលា ១២ ថ្ងៃ។", "km")["issues"] if i["kind"] in ("script", "latin")]
+    # live agent script (2026-12-16) and a common typing error: the subscript belongs before the vowel; two marks never share a letter
+    late = textcheck.proofread("បរិសា្ថនថ្មី", "km")
+    assert late["corrected"] == "បរិស្ថានថ្មី" and late["counts"]["error"] == 1
+    assert [i["kind"] for i in textcheck.proofread("ស្ថាបត៌៍អង្គរវត្ត", "km")["issues"]] == ["marks"]
+    assert textcheck.proofread("ធម៌ ទូរស័ព្ទ ប្រយោជន៍ ស្ត្រី កម្ពុជា", "km")["counts"]["error"] == 0
     e = textcheck.proofread("This is is a test .  the end", "en")
     assert e["corrected"].startswith("This is a test.") and any(i["kind"] == "case" and i["fix"] is None for i in e["issues"])
     client.post("/api/lexicon", json={"lang": "en", "term": "Angkor", "variants": ["Ankor"]})
@@ -163,6 +168,7 @@ def test_transcription_uses_dictionary(settings, monkeypatch, tmp_path):
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
     monkeypatch.setattr(transcribe, "_model_cache", {})
+    monkeypatch.setattr(transcribe, "_speech_spans", lambda samples: [(0.0, 1.0)])  # the real voice detector belongs to faster-whisper
     wav = tmp_path / "a.wav"
     with wave.open(str(wav), "wb") as w:
         w.setnchannels(1)

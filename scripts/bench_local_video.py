@@ -53,11 +53,12 @@ class Sampler(threading.Thread):
             self.stop.wait(1.0)
 
 
-def run_one(prov, template: str, seconds: int, aspect: str, prompt: str, seed: int, out: Path) -> dict:  # type: ignore[no-untyped-def]
+def run_one(prov, template: str, seconds: int, aspect: str, prompt: str, seed: int, out: Path, quality: str = "") -> dict:  # type: ignore[no-untyped-def]
     from app.realvideo import motionqc
     from app.videogen.base import VideoRequest
 
-    req = VideoRequest(mode="text", prompt=prompt, model=template, duration=seconds, aspect=aspect, style="custom", seed=seed)
+    req = VideoRequest(mode="text", prompt=prompt, model=template, duration=seconds, aspect=aspect, style="custom", seed=seed,
+                       quality=quality)
     sampler = Sampler()
     sampler.start()
     t0 = time.monotonic()
@@ -71,7 +72,7 @@ def run_one(prov, template: str, seconds: int, aspect: str, prompt: str, seed: i
         took = time.monotonic() - t0
         if st.state == "failed":
             return {"ok": False, "error": st.error, "took_s": round(took, 1)}
-        dest = out / f"{template}-{seconds}s-{aspect.replace(':', 'x')}-seed{seed}.webm"
+        dest = out / f"{template}-{seconds}s-{aspect.replace(':', 'x')}-seed{seed}{"-" + quality if quality else ""}.webm"
         prov.fetch(st, dest)
     finally:
         sampler.stop.set()
@@ -89,6 +90,7 @@ def main() -> int:
     ap.add_argument("--template", default="wan21-1.3b")
     ap.add_argument("--seconds", type=int, nargs="+", default=[2])
     ap.add_argument("--steps", type=int, default=0, help="0 = template default (30)")
+    ap.add_argument("--quality", default="", choices=["", "fast", "balanced", "high"], help="profile (app/videogen/quality.py)")
     ap.add_argument("--aspect", default="9:16")
     ap.add_argument("--prompt", default=PROMPT)
     ap.add_argument("--seed", type=int, default=7)
@@ -98,7 +100,7 @@ def main() -> int:
     import dataclasses
 
     from app import config, hardware
-    from app.videogen import comfy_templates
+    from app.videogen import comfy_templates, quality
     from app.videogen.comfyui_video import ComfyUIVideo
 
     s = config.get_settings()
@@ -110,9 +112,11 @@ def main() -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     t = comfy_templates.TEMPLATES[a.template]
+    gpu = next((g["name"] for g in hardware.ai_gpu(s).get("gpus") or []), "")
     for sec in a.seconds:
-        r = run_one(prov, a.template, sec, a.aspect, a.prompt, a.seed, out)
-        r |= {"template": a.template, "clip_seconds": sec, "steps": a.steps or t.steps, "aspect": a.aspect,
+        r = run_one(prov, a.template, sec, a.aspect, a.prompt, a.seed, out, a.quality)
+        q = quality.plan(t, a.quality, a.aspect, sec, default_steps=a.steps)
+        r |= {"template": a.template, "clip_seconds": sec, "steps": q.steps, "cache": q.cache, "quality": q.quality, "gpu": gpu, "aspect": a.aspect,
               "frames_requested": comfy_templates.length_for(t, sec)}
         print(json.dumps(r, ensure_ascii=False), flush=True)
         if a.record and r["ok"]:

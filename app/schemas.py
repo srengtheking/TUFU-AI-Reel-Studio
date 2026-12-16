@@ -339,6 +339,11 @@ class AIVideoRequest(BaseModel):
     image_asset_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     approve_cost: bool = False  # explicit approval for a paid request (only when FREE_ONLY=false)
     fallback: Literal["none", "animated_image", "stock"] = "none"
+    # local video model: "" = the model's official setting; steps, cache and scale count for "custom" only
+    quality: Literal["", "auto", "fast", "balanced", "high", "custom"] = ""
+    steps: int = Field(default=0, ge=0, le=50)
+    cache: float = Field(default=0.0, ge=0, le=0.5)
+    scale: float = Field(default=1.0, ge=0.5, le=1.0)
 
     @model_validator(mode="after")
     def _image(self) -> AIVideoRequest:

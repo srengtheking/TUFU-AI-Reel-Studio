@@ -64,11 +64,14 @@ class Settings:
     )
     # VoxCPM2 (optional local TTS service, see services/voxcpm). Empty URL = disabled.
     voxcpm_url: str = ""
+    voxcpm_gpu_url: str = "auto"  # the same service on Windows with the GPU; used while it runs (providers/native.py)
     voxcpm_timeout: int = 1200  # seconds per sentence request (CPU inference is slow)
     voxcpm_cfg: float = 2.0
     voxcpm_steps: int = 10
     voxcpm_unload_ollama: bool = True  # free Ollama's RAM before VoxCPM loads
-    heavy_wait: int = 1800  # seconds a heavy AI call waits for another one to finish
+    heavy_wait: int = 1800  # seconds a click in the browser waits for another AI task; worker jobs wait longer (next two lines)
+    heavy_max_hold: int = 7200  # a job stops waiting when one AI task has been running for this long
+    heavy_wait_max: int = 21600  # longest time a job waits in the AI queue altogether
     # Hardware (see app/hardware.py and HARDWARE_OPTIMIZATION_STATUS.md)
     hardware_profile: str = "AUTO"  # AUTO | CPU_ONLY | NVIDIA_LOW_VRAM (GPU_LOW_VRAM) | NVIDIA_STANDARD | NVIDIA_HIGH_VRAM | GPU_ADVANCED
     gpu_enabled: str = "AUTO"  # AUTO | true | false
@@ -305,12 +308,15 @@ def get_settings() -> Settings:
         ollama_km_constrained=os.getenv("OLLAMA_KM_CONSTRAINED", "true").strip().lower()
         in ("1", "true", "yes"),
         voxcpm_url=_loopback(os.getenv("VOXCPM_URL", "").strip().rstrip("/")),
+        voxcpm_gpu_url=os.getenv("VOXCPM_GPU_URL", "auto").strip().rstrip("/") or "auto",
         voxcpm_timeout=int(os.getenv("VOXCPM_TIMEOUT", "1200") or 1200),
         voxcpm_cfg=float(os.getenv("VOXCPM_CFG", "2.0") or 2.0),
         voxcpm_steps=int(os.getenv("VOXCPM_STEPS", "10") or 10),
         voxcpm_unload_ollama=os.getenv("VOXCPM_UNLOAD_OLLAMA", "true").strip().lower()
         in ("1", "true", "yes"),
         heavy_wait=int(os.getenv("HEAVY_WAIT", "1800") or 1800),
+        heavy_max_hold=max(60, _int("HEAVY_MAX_HOLD", 7200)),
+        heavy_wait_max=max(60, _int("HEAVY_WAIT_MAX", 21600)),
         hardware_profile=(os.getenv("HARDWARE_PROFILE") or "AUTO").strip().upper(),
         gpu_enabled=(os.getenv("GPU_ENABLED") or "AUTO").strip().upper(),
         nvenc_enabled=(os.getenv("NVENC_ENABLED") or "AUTO").strip().upper(),

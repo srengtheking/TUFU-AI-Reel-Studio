@@ -61,6 +61,7 @@ def test_director_writes_vision_and_full_direction_into_every_shot(client, run_j
     assert [x["step"] for x in out["pipeline"]][:4] == ["master_agent", "story", "screenplay", "vision"]
     assert out["progress"]["eta_basis"].startswith("unknown") and out["review"]["not_assessed"]
     assert client.get("/api/director/productions").json()[0]["id"] == out["id"]
+    assert out["settings"]["gen_quality"] == ""  # no profile chosen: the model's official settings
 
 
 def test_edit_improve_and_regenerate_only_the_chosen_shot(client, run_jobs, writer, fakes, monkeypatch, settings, fake_video):  # noqa: F811

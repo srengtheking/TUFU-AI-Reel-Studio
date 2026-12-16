@@ -89,7 +89,7 @@ def spoken_parts(scene: dict, cast: dict[str, dict], lang: str, genre: str = "")
 def scene_key(frame: dict, parts: list[dict], size: tuple[int, int], settings: Settings) -> str:
     blob = json.dumps([RENDER_VERSION, frame.get("image_key"), frame.get("image"), frame.get("move"), size,
                        [(p["text"], p["voice"], p["rate"], p["pitch"]) + ((p["preset"], p["delivery"], p.get("pause")) if p.get("preset") else ()) for p in parts], settings.caption_font,
-                       frame.get("silent_seconds")] + ([frame["picture_key"]] if frame.get("picture_key") else []),
+                       frame.get("silent_seconds")] + ([frame["picture_key"], "whole"] if frame.get("picture_key") else []),
                       ensure_ascii=False)
     return hashlib.sha256(blob.encode()).hexdigest()[:20]
 
@@ -177,6 +177,8 @@ def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, d
         cues += cap.chunk_cues(p["text"], a, b, cap.default_width(p["text"], W, fs))
     if not parts:
         total = round(frame["silent_seconds"], 3)
+    if frame.get("picture"):  # generated video is never cut to a short line: it was planned for the scene's length
+        total = max(total, round(float(media_info(Path(frame["picture"])).duration or 0), 3))
     audio = work / "audio.m4a"
     if speech:
         args: list[object] = []

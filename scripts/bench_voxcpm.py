@@ -70,7 +70,7 @@ def main() -> int:
         body = {"text": voxcpm.control_text("", emo) + text, "cfg_value": a.cfg or s.voxcpm_cfg,
                 "inference_timesteps": a.steps or s.voxcpm_steps, "seed": 1234}
         t = time.time()
-        r = httpx.post(s.voxcpm_url + "/synthesize", json=body, timeout=s.voxcpm_timeout)
+        r = httpx.post(voxcpm.base_url(s) + "/synthesize", json=body, timeout=s.voxcpm_timeout)
         wall = time.time() - t
         if r.status_code != 200:
             print(f"{i} {lang} FAILED HTTP {r.status_code}: {r.text[:200]}")

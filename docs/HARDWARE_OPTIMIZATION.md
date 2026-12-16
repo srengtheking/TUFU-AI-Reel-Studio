@@ -35,7 +35,12 @@ From a container the Windows services are reached through `host.docker.internal`
 - **Model space**: free space is read from the drive that really holds Docker's disk or the Windows Ollama models, not from C: by assumption.
 - **Storage**: the dashboard warns when the drive is nearly full. New heavy jobs wait for free space instead of failing.
 
+- **Waiting is not working**: a job waiting for the AI turn shows its place, can be cancelled, and does not use up its time limit. A holder that stops reporting is replaced.
+- **After sleep**: `scripts\host-helper.ps1` sets the CPU limit of the studio's own containers again. Docker VMM can otherwise leave them frozen at 0 %.
+
 ## Measured
+
+Voice, video, voice cleaning and speech recognition are in [PRODUCTION_ACCEPTANCE.md](PRODUCTION_ACCEPTANCE.md).
 
 | What | Result |
 |---|---|
@@ -57,7 +62,7 @@ The tests ran while other programs and the backend test suite were using the com
 ## Memory on this computer
 
 - Docker showed 1.9 GB until 2026-12-12 because the Docker VMM engine starts with 2 GB and ignores `.wslconfig`. Docker Desktop is now set to 10 GB (9.8 GB visible). The limits in `compose.yaml` are maximums per container, not use.
-- Measured 2026-12-16: studio 139 MB, worker 49 MB, VoxCPM2 4.8 GB while loaded, voice cleaner up to 1.4 GB, Whisper base 0.6 GB and small 1.6 GB.
+- Measured 2026-12-16: studio 139 MB, worker 49 MB, VoxCPM2 4.8 GB while loaded in Docker (on the GPU: 3.6 GB VRAM and 2.5 GB RAM), voice cleaner up to 1.4 GB, Whisper base 0.6 GB and small 1.6 GB.
 - During a ComfyUI clip Windows had 1.2 GB free at the lowest point. Start VoxCPM2, the voice cleaner and other large containers only when needed.
 
 ## Storage

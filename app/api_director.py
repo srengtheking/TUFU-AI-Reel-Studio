@@ -61,6 +61,7 @@ class DirectIn(BaseModel):
     clip_seconds: float = Field(default=5.0, ge=2, le=8)
     provider: str = Field(default="auto", max_length=40)
     max_shots: int = Field(default=120, ge=1, le=300)
+    gen_quality: str = Field(default="", pattern=r"^(|auto|fast|balanced|high)$")  # local video model; "" = official settings
 
 
 @router.get("/api/director/productions")
@@ -77,7 +78,7 @@ def direct(b: DirectIn) -> dict:
         raise HTTPException(422, f"Unknown style {b.genre}")
     try:
         pr = moviedirector.start(get_settings(), b.project_id, b.version, genre=b.genre, mode=b.mode, aspect=b.aspect,
-                                 clip_seconds=b.clip_seconds, provider=b.provider, max_shots=b.max_shots)
+                                 clip_seconds=b.clip_seconds, provider=b.provider, max_shots=b.max_shots, gen_quality=b.gen_quality)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     if moviedirector.is_pending(pr):  # no storyboard yet: the workflow writes it first (screenplay, sheets, storyboard)

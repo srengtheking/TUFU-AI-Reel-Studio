@@ -66,6 +66,16 @@ class JobContext:
             if self.repo.is_cancel_requested(self.id):
                 raise Cancelled("Cancelled by user")
 
+    def waiting(self, task: str, seconds: float) -> None:
+        """Called while this job waits for another AI task: waiting is not working time, so the deadline moves along."""
+        self.deadline += seconds
+        self.repo.progress(self.id, max(0, self._last_progress[1]), f"Waiting for its turn: {task} is running")
+        self.check()
+
+    def restart_deadline(self) -> None:
+        """A job of several long steps (one AI clip after another) has the job timeout for each step, not for all together."""
+        self.deadline = time.monotonic() + self.settings.job_timeout_s
+
     def progress(self, pct: float, message: str) -> None:
         pct = self._map(pct)
         now = time.monotonic()

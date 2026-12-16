@@ -99,6 +99,28 @@ def test_copied_source_script_waits_for_rewrite(settings, wired):
     assert any(n["key"].startswith("needs-script:") for n in master.notifications(settings))
 
 
+@pytest.mark.parametrize("second", ["អង្គរវត្តជាប្រាសាទដ៏ធំ។", "សកល្បា្ឋប័ទ្មខ្មែរ។"])
+def test_broken_khmer_script_is_written_again_then_waits_for_you(settings, wired, monkeypatch, second):
+    from app import master
+    from app.assistant import planner
+
+    cfg = master.config(settings)
+    cfg.langs, cfg.use_llm = ["km"], True
+    master.save_config(settings, cfg)
+    texts = ["ស្ថាបត៌៍អង្គរវត្ត។", second]
+    monkeypatch.setattr(planner, "prepare", lambda s, iid, use_llm=True: planner._update(
+        s, iid, script=texts.pop(0), status="scripted", storyboard={"source": "ollama", "warnings": [], "scenes": []}))
+    _drain(settings)
+    by = {t["kind"]: t for t in master.get_run(settings, master.runs(settings)[0]["id"])["tasks"]}
+    assert not texts and any(d["action"] == "rewrite" for d in master.decisions(settings))
+    if second.startswith("អង្គរ"):
+        assert by["script"]["status"] == "done"
+    else:
+        assert by["script"]["status"] == "skipped" and wired["calls"]["render"] == 0
+        assert planner.item(settings, by["script"]["item_id"])["status"] == "needs_script"
+        assert any(n["key"].startswith("needs-script:") for n in master.notifications(settings))
+
+
 def test_manual_mode_waits_for_you(settings, wired):
     from app import master
 
@@ -172,6 +194,16 @@ def test_autonomous_only_with_env_permission(settings, wired, monkeypatch):
     st = {p["platform"]: p["status"] for p in service.list_jobs(s2)}
     assert st["youtube"] == "queued"  # explicitly allowed account + env permission
     assert st.get("tiktok", "awaiting_approval") == "awaiting_approval"  # TikTok: per-post consent, never automatic
+    # the same permission is not enough when the fact check could not run, or when the local text AI wrote the Khmer
+    for change in ("UPDATE agent_tasks SET output='{\"available\": false}' WHERE key LIKE '%:factcheck'", "UPDATE plan_items SET lang='km'"):
+        with session(s1) as c:
+            c.execute("DELETE FROM publish_jobs")
+            c.execute("UPDATE agent_tasks SET output='{\"available\": true, \"support\": 1}' WHERE key LIKE '%:factcheck'")
+            c.execute(change)
+            c.execute("UPDATE agent_tasks SET status='pending', attempts=0, next_at=0 WHERE key LIKE '%:queue'")
+            c.execute("UPDATE agent_runs SET status='running'")
+        _drain(s2)
+        assert {p["status"] for p in service.list_jobs(s2)} == {"awaiting_approval"}, change
 
 
 def test_recovery_retry_backoff_and_failure(settings, wired, monkeypatch):

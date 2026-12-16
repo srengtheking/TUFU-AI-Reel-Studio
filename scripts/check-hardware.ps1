@@ -83,7 +83,7 @@ function Get-HostSnapshot {
     $snap.docker.compose_version = ((& docker compose version --short 2>$null) -join "").Trim()
     $snap.docker.disk_usage = @(& docker system df --format "{{.Type}}|{{.Size}}|{{.Reclaimable}}" 2>$null | ForEach-Object { $f = $_ -split '\|'; [ordered]@{ type = $f[0]; size = $f[1]; reclaimable = $f[2] } })
   } else { $snap.docker.version = "not running" }
-  foreach ($svc in @(@("ollama", 11434, "/api/version"), @("comfyui", 8188, "/system_stats"), @("imagegen", 8110, "/health"))) {
+  foreach ($svc in @(@("ollama", 11434, "/api/version"), @("comfyui", 8188, "/system_stats"), @("imagegen", 8110, "/health"), @("voxcpm", 8100, "/health"))) {
     try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri ("http://127.0.0.1:{0}{1}" -f $svc[1], $svc[2]) | Out-Null; $snap.native_services[$svc[0]] = "running" }
     catch { $snap.native_services[$svc[0]] = "not running" }
   }

@@ -89,7 +89,7 @@ def comfy(settings, monkeypatch):
 
     monkeypatch.setenv("COMFYUI_URL", "http://192.168.1.50:8188")
     monkeypatch.setenv("COMFYUI_VIDEO_COST", "free")
-    monkeypatch.setattr(comfyui_video, "_local_vram_gb", lambda: 0.0)
+    monkeypatch.setattr(comfyui_video, "local_vram_gb", lambda s: 0.0)
     config.get_settings.cache_clear()
     ctl = {"posted": None, "info": object_info()}
 
@@ -188,3 +188,50 @@ def test_local_clips_may_take_50_minutes_online_ones_30(comfy, monkeypatch, tmp_
     config.get_settings.cache_clear()
     videogen.generate(config.get_settings(), VideoRequest(**req), tmp_path, provider_name="comfyui", model="wan21-1.3b")
     assert used == [3000, 1200] and 3000 < s.job_timeout_s
+
+
+def test_quality_profiles_change_only_what_they_say():
+    from app.videogen import comfy_templates as ct
+    from app.videogen import quality as q
+
+    t = ct.TEMPLATES["wan21-1.3b"]
+    plain = ct.build(t.id, prompt="x", negative="", seed=1, aspect="9:16", seconds=2)
+    high = q.plan(t, "high", "9:16", 2)
+    assert ct.build(t.id, prompt="x", negative="", seed=1, aspect="9:16", seconds=2, steps=high.steps, cache=high.cache,
+                    size=(high.width, high.height)) == plain
+    assert q.plan(t, "", "9:16", 2).steps == t.steps  # no profile asked for: the official setting
+    fast, bal = q.plan(t, "fast", "9:16", 2), q.plan(t, "balanced", "9:16", 2)
+    assert (fast.width, fast.height) < (bal.width, bal.height) == t.sizes["9:16"] and fast.width % 16 == 0 == fast.height % 16
+    assert q.plan(t, "auto", "9:16", 2).quality == "high" and q.plan(t, "auto", "9:16", 5).quality == "balanced"
+    c = q.plan(t, "custom", "9:16", 2, steps=12, cache=0.2, scale=0.5)
+    assert (c.steps, c.cache, c.width, c.height) == (12, 0.2, 240, 416)
+    g = ct.build(t.id, prompt="x", negative="", seed=1, aspect="9:16", seconds=2, cache=0.1)
+    assert g["3"]["inputs"]["model"] == ["90", 0] and g["90"]["inputs"]["model"] == ["48", 0]
+
+
+def test_quality_estimate_needs_a_measurement(settings, monkeypatch):
+    from app import hardware
+    from app.videogen import comfy_templates as ct
+    from app.videogen import quality as q
+
+    monkeypatch.setattr(hardware, "ai_gpu", lambda s: {"present": True, "source": "windows", "gpus": [{"name": "Card", "vram_total_gb": 4}]})
+    t = ct.TEMPLATES["wan21-1.3b"]
+    high = q.plan(t, "high", "9:16", 2)
+    assert q.estimate(settings, t, high, 2)["seconds"] is None
+    row = {"gpu": "Card", "took_s": 470, "fixed_s": 60, "width": 480, "height": 832, "frames": 33, "steps": 30, "cache": 0, "vram_peak_mb": 3889}
+    hardware.record_benchmark(settings, "video_wan21-1.3b", 470, **row)
+    hardware.record_benchmark(settings, "video_wan21-1.3b", 5, **row | {"gpu": "Other card", "took_s": 5})
+    e = q.estimate(settings, t, high, 2)
+    assert e == {"seconds": 470, "vram_mb": 3889, "exact": True}
+    half = q.estimate(settings, t, q.plan(t, "custom", "9:16", 2, steps=15), 2)
+    assert half["seconds"] == 265 and not half["exact"]
+    longer = q.estimate(settings, t, high, 4)["seconds"]
+    assert longer > e["seconds"] * 65 / 33 * 1.1  # a longer clip takes more than its share of extra time
+    assert q.estimate(settings, t, q.plan(t, "balanced", "9:16", 2), 2)["seconds"] is None  # never timed with the cache
+
+
+def test_old_requests_keep_their_cache_key():
+    from app.videogen.base import VideoRequest
+
+    assert "quality" not in VideoRequest(mode="text", prompt="x").cache_dict()
+    assert VideoRequest(mode="text", prompt="x", quality="fast").cache_dict()["quality"] == "fast"

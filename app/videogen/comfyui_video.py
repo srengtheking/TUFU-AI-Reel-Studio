@@ -22,22 +22,22 @@ from pathlib import Path
 
 import httpx
 
+from ..config import Settings
 from ..providers import ProviderError
 from ..providers.comfyui import _fill
-from . import comfy_templates
+from . import comfy_templates, quality
 from .base import FREE, PAID, UNKNOWN, ModelInfo, NotSent, TaskStatus, VideoProvider, VideoRequest
 
 DIMS = {"9:16": (480, 848), "16:9": (848, 480), "1:1": (640, 640), "4:5": (576, 720)}
 VIDEO_EXT = (".mp4", ".webm", ".mov", ".gif", ".webp")
 
 
-def _local_vram_gb() -> float:
-    """Largest NVIDIA card visible to this process (0 when none or unknown); only used to order the templates."""
+def local_vram_gb(settings: Settings) -> float:
+    """The PC's NVIDIA card (from a container: the one of the Windows host); 0 when none or unknown. Only orders the templates."""
     try:
         from .. import hardware
 
-        g = hardware.nvidia()
-        return float(max((x["vram_total_gb"] for x in g.get("gpus") or []), default=0.0))
+        return float(max((x["vram_total_gb"] for x in hardware.ai_gpu(settings).get("gpus") or []), default=0.0))
     except Exception:  # noqa: BLE001 - ordering hint only
         return 0.0
 
@@ -64,7 +64,7 @@ class ComfyUIVideo(VideoProvider):
         out = [ModelInfo(id=t.id, label=t.label, cost_class=self._cost(), modes=list(t.modes), aspects=list(t.sizes),
                          durations=[2, 3, 4, 5], resolutions=["template"], supports_seed=True, supports_negative=True,
                          price_note=self._price_note() + " Needs on the server: " + ", ".join(f"{k}/{v}" for k, v in t.files.items()))
-               for t in comfy_templates.ordered(_local_vram_gb())]
+               for t in comfy_templates.ordered(local_vram_gb(self.s))]
         if not self.s.comfyui_video_workflow:
             return out
         wf = Path(self.s.comfyui_video_workflow).name
@@ -186,9 +186,11 @@ class ComfyUIVideo(VideoProvider):
                     image = self._upload(c, Path(req.image_path))
                 if req.mode not in comfy_templates.TEMPLATES[req.model].modes:
                     raise ProviderError(f"{comfy_templates.TEMPLATES[req.model].label} cannot do {req.mode}-to-video")
+                q = quality.plan(comfy_templates.TEMPLATES[req.model], req.quality, req.aspect, req.duration, steps=req.steps,
+                                 cache=req.cache, scale=req.scale, default_steps=self.s.comfyui_video_steps)
                 graph = comfy_templates.build(req.model, prompt=req.full_prompt(), negative=req.negative_prompt, seed=seed,
                                               aspect=req.aspect, seconds=req.duration, image=image,
-                                              steps=self.s.comfyui_video_steps)
+                                              steps=q.steps, cache=q.cache, size=(q.width, q.height))
                 probs = comfy_templates.check_against_server(graph, info)
                 if probs:
                     raise NotSent("ComfyUI server is not ready for this template: " + "; ".join(probs[:4]))

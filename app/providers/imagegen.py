@@ -11,46 +11,29 @@ import hashlib
 import json
 import random
 import shutil
-import time
 from pathlib import Path
 from typing import Callable
 
 import httpx
 
 from ..config import Settings
-from . import ProviderError
+from . import ProviderError, native
 
 # Generation sizes per aspect (multiples of 64 near SD1.5's native 512 px; the renderer scales to output size)
 SIZES = {"9:16": (512, 896), "4:5": (576, 720), "1:1": (640, 640), "16:9": (896, 512)}
 
 
-_gpu_seen: dict[str, tuple[float, bool]] = {}  # url -> (time, answers and has the model)
+_gpu_seen = native._seen
 
 
 def gpu_url(settings: Settings) -> str:
-    """The image service running on Windows with the GPU, seen from a container; "" when there is none to look for.
-    ``IMAGEGEN_GPU_URL=auto`` works like ``OLLAMA_GPU_URL``: the service itself stays bound to the PC's own localhost."""
-    v = settings.imagegen_gpu_url
-    if not settings.imagegen_url or v.lower() in ("off", "false", "0", "no", "none"):
-        return ""
-    if v.lower() == "auto":
-        v = "http://host.docker.internal:8110" if Path("/.dockerenv").exists() else ""
-    return "" if v == settings.imagegen_url else v
+    """The image service running on Windows with the GPU, seen from a container; "" when there is none to look for."""
+    return native.gpu_url(settings.imagegen_url, settings.imagegen_gpu_url, 8110)
 
 
-def base_url(settings: Settings, max_age: float = 20.0) -> str:
+def base_url(settings: Settings) -> str:
     """Where pictures are made now: the Windows GPU service while it is ready, otherwise IMAGEGEN_URL."""
-    url = gpu_url(settings)
-    if not url:
-        return settings.imagegen_url
-    hit = _gpu_seen.get(url)
-    if not hit or time.monotonic() - hit[0] > max_age:
-        try:
-            ok = bool(httpx.get(url + "/health", timeout=3).json().get("ready"))
-        except (httpx.HTTPError, ValueError, AttributeError):
-            ok = False
-        hit = _gpu_seen[url] = (time.monotonic(), ok)
-    return url if hit[1] else settings.imagegen_url
+    return native.choose(settings.imagegen_url, gpu_url(settings), "ready")
 
 
 def status(settings: Settings) -> dict:
@@ -146,11 +129,4 @@ def _free_memory(settings: Settings) -> None:
 
 
 def unload(settings: Settings) -> bool:
-    """Both copies, when there are two: the one that is off simply does not answer."""
-    done = False
-    for url in {u for u in (settings.imagegen_url, gpu_url(settings)) if u}:
-        try:
-            done = httpx.post(url + "/unload", timeout=httpx.Timeout(30, connect=3)).status_code == 200 or done
-        except httpx.HTTPError:
-            pass
-    return done
+    return native.unload([settings.imagegen_url, gpu_url(settings)])

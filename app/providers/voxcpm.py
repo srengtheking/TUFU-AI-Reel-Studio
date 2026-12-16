@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import shutil
 import time
 from collections.abc import Callable
@@ -26,8 +27,9 @@ from pathlib import Path
 import httpx
 
 from ..config import Settings
-from . import ProviderError
+from . import ProviderError, native
 
+log = logging.getLogger(__name__)
 MODEL_ID = "openbmb/VoxCPM2"
 LICENSE = "VoxCPM2 (OpenBMB) Apache-2.0 — AI-generated voice"
 
@@ -55,6 +57,16 @@ def control_text(design: str = "", emotion: str = "", style: str = "") -> str:
     return f"({', '.join(parts)})" if parts else ""
 
 
+def gpu_url(settings: Settings) -> str:
+    """The voice service running on Windows with the GPU (scripts\\start-local-ai.ps1 -Services voxcpm); "" = none to look for."""
+    return native.gpu_url(settings.voxcpm_url, settings.voxcpm_gpu_url, 8100)
+
+
+def base_url(settings: Settings) -> str:
+    """Where speech is made now: the Windows GPU service while it is ready, otherwise VOXCPM_URL."""
+    return native.choose(settings.voxcpm_url, gpu_url(settings), "model_present")
+
+
 def status(settings: Settings, timeout: float = 2.0) -> dict:
     info: dict = {
         "enabled": bool(settings.voxcpm_url),
@@ -66,15 +78,16 @@ def status(settings: Settings, timeout: float = 2.0) -> dict:
             "VoxCPM2 service not configured (set VOXCPM_URL and start: docker compose --profile voxcpm up -d)"
         )
         return info
+    url = info["url"] = base_url(settings)
     try:
-        r = httpx.get(settings.voxcpm_url + "/health", timeout=timeout)
+        r = httpx.get(url + "/health", timeout=timeout)
         r.raise_for_status()
         info.update(r.json())
         info["reachable"] = True
     except (httpx.HTTPError, ValueError) as e:
         info["reachable"] = False
         info["reason"] = (
-            f"VoxCPM2 service not reachable at {settings.voxcpm_url} ({type(e).__name__})"
+            f"VoxCPM2 service not reachable at {url} ({type(e).__name__})"
         )
         return info
     if not info.get("model_present"):
@@ -132,12 +145,15 @@ def synth_sentence(
         "prompt_wav_b64": _b64(ref) if ref and ref_text and not control else None,
         "prompt_text": (ref_text or None) if not control else None,
     }
+    url = base_url(settings)
+    gpu_error = ""
     try:
-        r = httpx.post(
-            settings.voxcpm_url + "/synthesize",
-            json=body,
-            timeout=settings.voxcpm_timeout,
-        )
+        r = httpx.post(url + "/synthesize", json=body, timeout=settings.voxcpm_timeout)
+        if r.status_code == 500 and url != settings.voxcpm_url:  # e.g. another program took the card's memory
+            log.warning("GPU voice service failed (%s); using the CPU one", r.text[:200])
+            native.failed(url)
+            gpu_error = f"; before that the GPU service failed: {r.text[:200]}"
+            r = httpx.post(settings.voxcpm_url + "/synthesize", json=body, timeout=settings.voxcpm_timeout)
     except httpx.TimeoutException as e:
         raise ProviderError(
             f"VoxCPM2 took longer than {settings.voxcpm_timeout} s for one sentence (CPU inference is slow). "
@@ -145,7 +161,7 @@ def synth_sentence(
         ) from e
     except httpx.HTTPError as e:
         raise ProviderError(
-            f"VoxCPM2 service unavailable ({type(e).__name__}: {str(e)[:120]})"
+            f"VoxCPM2 service unavailable ({type(e).__name__}: {str(e)[:120]}){gpu_error}"
         ) from e
     if r.status_code != 200 or not r.content.startswith(b"RIFF"):
         detail = (
@@ -155,7 +171,7 @@ def synth_sentence(
             )
             else ""
         )
-        raise ProviderError(f"VoxCPM2 failed (HTTP {r.status_code}) {detail}".strip())
+        raise ProviderError(f"VoxCPM2 failed (HTTP {r.status_code}) {detail}{gpu_error}".strip())
     stats = {
         k: float(r.headers[h])
         for k, h in (
@@ -280,12 +296,7 @@ def _concat(pieces: list[Path], out: Path, gap: float) -> None:
 
 
 def unload(settings: Settings) -> bool:
-    try:
-        return (
-            httpx.post(settings.voxcpm_url + "/unload", timeout=30).status_code == 200
-        )
-    except httpx.HTTPError:
-        return False
+    return native.unload([settings.voxcpm_url, gpu_url(settings)])
 
 
 def wait_ready(

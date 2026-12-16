@@ -547,3 +547,17 @@ def test_local_comfyui_clip_takes_the_heavy_ai_turn(settings, fakevid, tmp_path,
     with videogen._local_turn(s, P(), None):
         seen.append(holder(s))
     assert "ComfyUI video clip" in seen[0] and seen[1:] == ["", ""]
+
+
+def test_daily_limit_pauses_the_job_until_tomorrow(settings, fakevid, tmp_path, monkeypatch):
+    """A long production must stop at the limit and go on the next day, not spend an attempt on every shot."""
+    import dataclasses
+    import time
+
+    from app import videogen
+
+    s = dataclasses.replace(settings, video_daily_limit=1)
+    videogen.generate(s, _req(), tmp_path / "a", poll_interval=0, provider_name="fake")
+    with pytest.raises(videogen.QuotaPaused, match="Daily AI video limit") as e:
+        videogen.generate(s, _req(prompt="Another river"), tmp_path / "b", poll_interval=0, provider_name="fake")
+    assert 0 < e.value.resume_at - time.time() <= 86400 + 60

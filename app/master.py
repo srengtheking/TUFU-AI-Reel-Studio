@@ -195,6 +195,15 @@ def readiness(settings: Settings) -> dict:
         "Text AI available for scripts and titles." if ready else
         "No text AI reachable (Ollama or a free Gemini key). Scripts will be built from the Wikipedia source and wait for your rewrite; "
         "no generic filler is rendered.", "#/providers")
+    if "km" in cfg.langs:
+        local = llm.order(settings)[0] == "ollama"
+        add("khmer_text", "warn" if local else "ok",
+            "Khmer scripts are written by the local text AI. In our test most of them contained nonsense words: read and correct every script. "
+            "They are never published automatically." if local else "Khmer scripts are written by Gemini first; read them before approving.", "#/planner")
+    add("facts", "ok" if settings.wikimedia_contact else "warn",
+        "Research and fact checks can use Wikipedia." if settings.wikimedia_contact else
+        "Wikipedia may refuse the studio: set WIKIMEDIA_CONTACT (email or website) in .env. Without it scripts are not fact-checked; "
+        "check them yourself before approving.", "#/research")
     usage = shutil.disk_usage(settings.data_dir)
     free = usage.free / 1024**3
     add("disk", "ok" if free > 10 else ("warn" if free > 3 else "fail"), f"{free:.1f} GB free on the data drive.", "#/system")
@@ -522,8 +531,15 @@ def _script(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     from .assistant import planner
 
     it = _item(settings, t)
-    if not it.get("script"):
+    broken: list[str] = []
+    if not it.get("script"):  # a script you wrote yourself is never replaced or held
         it = planner.prepare(settings, it["id"], use_llm=cfg.use_llm)
+        broken = _broken_khmer(it)
+        if broken and cfg.use_llm:
+            decide(settings, "script", "rewrite", f"Script for '{it['topic']}' had broken Khmer ({', '.join(broken[:4])}): written again",
+                   run_id=run["id"], item_id=it["id"])
+            it = planner.prepare(settings, it["id"], use_llm=True)
+            broken = _broken_khmer(it)
     src = (it.get("storyboard") or {}).get("source", "")
     warns = (it.get("storyboard") or {}).get("warnings") or []
     if src == "template":
@@ -533,9 +549,23 @@ def _script(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
                f"'{it['topic']}': text AI was unavailable, so the script was copied from the Wikipedia source. Rewrite it in the "
                "Content planner, then press Make reel.", "#/planner")
         raise Skip(f"'{it['topic']}': script copied from the source (text AI unavailable) — waits for your rewrite", "needs_script")
+    if broken:
+        notify(settings, f"needs-script:{it['id']}", "warn", "Khmer script needs your correction",
+               f"'{it['topic']}': the text AI wrote broken Khmer twice ({', '.join(broken[:4])}). Correct the script in the Content planner, "
+               "then press Make reel.", "#/planner")
+        raise Skip(f"'{it['topic']}': broken Khmer in the AI script ({', '.join(broken[:4])}) — waits for your correction", "needs_script")
     decide(settings, "script", "script", f"Script ready for '{it['topic']}' ({len(it['script'])} characters, {src or 'AI'})",
            {"hook": it.get("hook")}, run_id=run["id"], item_id=it["id"])
     return {"chars": len(it["script"]), "source": src}
+
+
+def _broken_khmer(it: dict) -> list[str]:
+    """Spelling that no Khmer word can have. An empty list does not mean the text is good Khmer: that needs a reader."""
+    from .textcheck import proofread
+
+    if it["lang"] != "km":
+        return []
+    return [i["text"] for i in proofread(it.get("script") or "", "km")["issues"] if i["severity"] == "error"]
 
 
 def _factcheck(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
@@ -685,7 +715,9 @@ def _queue(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     live = config(settings)
     cfg = cfg.model_copy(update={"account_ids": live.account_ids, "auto_publish_account_ids": live.auto_publish_account_ids, "mode": live.mode})
     fc = _task_output(settings, run["id"], t["key"].split(":")[0] + ":factcheck")
-    weak_facts = fc.get("support") is not None and fc["support"] < cfg.min_fact_support
+    # a check that could not run proves nothing: such a video is never approved automatically
+    weak_facts = fc.get("available") is False or (fc.get("support") is not None and fc["support"] < cfg.min_fact_support)
+    unread_khmer = it["lang"] == "km" and (it.get("storyboard") or {}).get("source") == "ollama"  # small local models write nonsense Khmer
     accs = [a for a in accounts.for_language(accounts.list_accounts(settings), it["lang"])
             if a["id"] in cfg.account_ids and a["status"] == "connected" and a["platform"] in it["platforms"]
             and (not a.get("langs") or it["lang"] in a.get("langs", []))]
@@ -707,7 +739,7 @@ def _queue(settings: Settings, run: dict, cfg: MasterConfig, t: dict) -> dict:
     posts, notes = [], []
     for a in accs:
         auto = (cfg.mode == "autonomous" and a["id"] in cfg.auto_publish_account_ids and settings.auto_publish_enabled
-                and not settings.require_publish_approval and a["platform"] != "tiktok" and not weak_facts)
+                and not settings.require_publish_approval and a["platform"] != "tiktok" and not weak_facts and not unread_khmer)
         desc = (meta.get("descriptions") or {}).get(a["platform"], "")
         opts: dict = {"ai_generated": True}
         if a["platform"] == "tiktok":

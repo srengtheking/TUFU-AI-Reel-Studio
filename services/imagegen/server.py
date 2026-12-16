@@ -25,6 +25,18 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+
+def _cores() -> int:
+    """CPU cores this container may really use. More threads than that fight each other: with 8 threads on 4 cores VoxCPM2 was
+    4 times slower (measured)."""
+    n = os.cpu_count() or 2
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()[:2]
+        return n if quota == "max" else max(1, min(n, int(quota) // int(period)))
+    except (OSError, ValueError):
+        return n
+
+
 HF_ID = os.getenv("IMAGEGEN_HF_ID", "SimianLuo/LCM_Dreamshaper_v7")
 MODEL_DIR = Path(os.getenv("IMAGEGEN_MODEL_DIR", "/data/models/LCM_Dreamshaper_v7"))
 ALLOW_DOWNLOAD = os.getenv("IMAGEGEN_ALLOW_DOWNLOAD", "false").lower() in (
@@ -39,7 +51,7 @@ SLICING = os.getenv("IMAGEGEN_ATTENTION_SLICING", "false").lower() in (
     "true",
     "yes",
 )
-THREADS = int(os.getenv("IMAGEGEN_THREADS", "0") or 0) or (os.cpu_count() or 2)
+THREADS = int(os.getenv("IMAGEGEN_THREADS", "0") or 0) or _cores()
 # GPU (optional, compose.gpu.yaml): IMAGEGEN_DEVICE=auto|cpu|cuda. On CUDA the pipeline runs in fp16 with VAE
 # slicing/tiling and IMAGEGEN_OFFLOAD (model = CPU offload per sub-model, sequential = lowest VRAM, none). An
 # out-of-memory error falls back to the CPU for that image (IMAGEGEN_CPU_FALLBACK=true).

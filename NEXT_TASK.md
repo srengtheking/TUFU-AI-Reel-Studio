@@ -1,12 +1,20 @@
 # Next task
 
+**After the production acceptance tests** (2026-12-16, docs/PRODUCTION_ACCEPTANCE.md). Needs the owner:
+
+1. Listen and watch: `data/acceptance/2026-12-16/` (film, Khmer voices, cleaned recordings, sound mix). Are pronunciation and wording right?
+2. Khmer scripts: gemma3:4b writes nonsense Khmer. Use Gemini (free key), write the scripts yourself, or let the agent make English videos.
+3. Set `WIKIMEDIA_CONTACT` in `.env`, otherwise research and fact checks are refused.
+4. Decide when the Master Agent may work again: starting the real studio starts it.
+
 **Hardware: first start with the new code** (branch fix/complete-adaptive-hardware-optimization, 2026-12-16)
 
 Decided: keep Docker VMM and run GPU AI on Windows (hybrid, docs/HARDWARE_OPTIMIZATION.md). Still to do on the real studio:
 
 1. `.\setup.ps1` (one rebuild, then none until the code changes). Note: the Master Agent is switched on and starts its daily work.
 2. `docker compose --profile voiceclean build voiceclean`: the speaker comparison fails in the old image on Docker VMM.
-3. Review the shots of the two finished `real_video` productions (77af32be6b45, df50c8f077d8): all were marked "needs review".
+3. The two old `real_video` productions are checked (2026-12-16) and have nothing to approve: 77af32be6b45 has two clips, both rightly
+   rejected because the runner is missing; df50c8f077d8 has no clips, its attempts hit the daily limit (that fault is fixed).
 4. Optional, owner's choice: remove `tufu-reel-studio:before-redesign` and unused build cache. Never `docker system prune`: the Oracle database is inside its stopped container.
 
 **Khmer video tutorials — owner review** (recorded 2026-12-08)
