@@ -59,6 +59,14 @@ def S():  # noqa: N802 - short accessor
     return get_settings()
 
 
+@router.get("/api/lexicon/page")
+def dictionary_page(q: str = Query("", max_length=300), offset: int = Query(0, ge=0),
+                    limit: int = Query(100, ge=1, le=250), lang: str = Query("", max_length=8)) -> dict:
+    from . import lexicon
+
+    return lexicon.page(S(), q.strip(), offset, limit, lang)
+
+
 def _err(e: Exception) -> HTTPException:
     if isinstance(e, UploadError):
         return HTTPException(e.status, str(e))

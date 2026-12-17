@@ -25,11 +25,12 @@ import uuid
 from pydantic import BaseModel, Field, field_validator
 
 from .config import Settings
-from .db import session
+from . import languages
+from .db import immediate, session
 
 KINDS = ("vocab", "name", "place", "brand", "term")
-LANGS = ("km", "en")
-MAX_ENTRIES = 5000
+LANGS = tuple(languages.REGISTRY)
+MAX_ENTRIES = 150_000
 _CSV_INJECTION = ("=", "+", "-", "@", "\t", "\r")
 
 
@@ -42,12 +43,17 @@ def _clean(s: str, limit: int = 120) -> str:
 
 
 class EntryIn(BaseModel):
-    lang: str = Field(pattern=r"^(km|en)$")
+    lang: str
     term: str = Field(min_length=1, max_length=120)
     spoken: str = Field(default="", max_length=200)
     variants: list[str] = Field(default_factory=list, max_length=30)
     kind: str = Field(default="vocab", pattern=r"^(vocab|name|place|brand|term)$")
     note: str = Field(default="", max_length=300)
+
+    @field_validator("lang")
+    @classmethod
+    def _lang(cls, value: str) -> str:
+        return languages.check(value, "dictionary")
 
     @field_validator("term", "spoken", "note")
     @classmethod
@@ -86,6 +92,8 @@ def get(settings: Settings, eid: str) -> dict | None:
 
 
 def _validate(e: EntryIn) -> None:
+    if not e.term.strip(" \u200b"):
+        raise LexiconError("A term cannot be empty")
     if e.term in e.variants:
         raise LexiconError("A wrong form cannot be the same as the correct term")
     if e.spoken and e.spoken == e.term:
@@ -142,36 +150,65 @@ def export_csv(settings: Settings) -> str:
 
 def import_csv(settings: Settings, text: str, dry_run: bool = True) -> dict:
     """Columns lang, term, spoken, variants (separated by |), kind, note. Existing terms are updated."""
-    rows = list(csv.DictReader(io.StringIO(text.lstrip("﻿"))))
-    if rows and not {"lang", "term"} <= set(rows[0].keys()):
+    rows = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    if not {"lang", "term"} <= set(rows.fieldnames or []):
         raise LexiconError("CSV needs at least the columns lang and term")
-    added, updated, errors = 0, 0, []
-    existing = {(e["lang"], e["term"]): e["id"] for e in entries(settings)}
-    for n, r in enumerate(rows[:MAX_ENTRIES], 2):
+    total = 0
+    errors: list[str] = []
+    pending: dict[tuple[str, str], tuple[str, str, str, str]] = {}
+    for total, r in enumerate(rows, 1):
+        if total > MAX_ENTRIES:
+            raise LexiconError(f"CSV exceeds {MAX_ENTRIES} rows")
         try:
             term = (r.get("term") or "").strip()
             term = term[1:] if term.startswith("'") and term[1:2] in _CSV_INJECTION else term
+            kind = (r.get("kind") or "vocab").strip().lower() or "vocab"
             e = EntryIn(lang=(r.get("lang") or "").strip(), term=term, spoken=r.get("spoken") or "",
-                        variants=[v for v in (r.get("variants") or "").split("|")], kind=(r.get("kind") or "vocab").strip() or "vocab",
+                        variants=(r.get("variants") or "").split("|"), kind="vocab" if kind == "word" else kind,
                         note=r.get("note") or "")
+            e.variants = [v for v in e.variants if v != e.term and v.strip(" \u200b")]
             _validate(e)
-        except (ValueError, LexiconError) as ex:
-            errors.append(f"Row {n}: {str(ex).splitlines()[0][:160]}")
+        except ValueError as ex:
+            if len(errors) < 50:
+                errors.append(f"Row {total + 1}: {str(ex).splitlines()[0][:160]}")
             continue
-        key = (e.lang, e.term)
-        if key in existing:
-            updated += 1
-            if not dry_run:
-                update(settings, existing[key], e)
-        else:
-            added += 1
-            if not dry_run:
-                existing[key] = add(settings, e)["id"]
-    return {"rows": len(rows), "added": added, "updated": updated, "errors": errors[:50], "dry_run": dry_run}
+        pending[e.lang, e.term] = (e.spoken, json.dumps(e.variants, ensure_ascii=False), e.kind, e.note)
+    with session(settings) as c, immediate(c):
+        existing = set(map(tuple, c.execute("SELECT lang, term FROM lexicon")))
+        added = sum(key not in existing for key in pending)
+        if len(existing) + added > MAX_ENTRIES:
+            raise LexiconError(f"Import would exceed {MAX_ENTRIES} entries")
+        if not dry_run:
+            now = time.time()
+            c.executemany(
+                """INSERT INTO lexicon (id,lang,term,spoken,variants,kind,note,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(lang,term) DO UPDATE SET spoken=excluded.spoken,variants=excluded.variants,
+                   kind=excluded.kind,note=excluded.note,updated_at=excluded.updated_at""",
+                ((uuid.uuid4().hex, *key, *values, now, now) for key, values in pending.items()),
+            )
+    return {"rows": total, "added": added, "updated": len(pending) - added, "errors": errors, "dry_run": dry_run}
+
+
+def page(settings: Settings, query: str, offset: int, limit: int, lang: str = "") -> dict:
+    where, args = [], []
+    if lang:
+        where.append("lang=?")
+        args.append(lang)
+    if query:
+        where.append("instr(casefold(term || ' ' || spoken || ' ' || variants), ?) > 0")
+        args.append(query.casefold())
+    clause = " WHERE " + " AND ".join(where) if where else ""
+    with session(settings) as c:
+        c.create_function("casefold", 1, str.casefold)
+        total = c.execute("SELECT COUNT(*) FROM lexicon" + clause, args).fetchone()[0]
+        offset = min(offset, max(0, (total - 1) // limit * limit))
+        items = c.execute("SELECT * FROM lexicon" + clause + " ORDER BY lang,term LIMIT ? OFFSET ?", [*args, limit, offset])
+        return {"total": total, "offset": offset, "items": [_row(r) for r in items]}
 
 
 # ------------------------------------------------------------------ applying the dictionary
 ZWSP_OR_SPACE = "​ "
+_NO_SPACES = str.maketrans("", "", ZWSP_OR_SPACE)
 _KM_DEPENDENT = re.compile("[ា-៓៝]")  # vowel signs, signs and COENG continue the previous syllable
 
 
@@ -193,9 +230,16 @@ def _pattern(s: str) -> re.Pattern[str]:
 def find_variants(text: str, items: list[dict]) -> list[dict]:
     """Wrong forms found in ``text``: [{start, end, found, term}] (longest match first, no overlaps)."""
     hits: list[dict] = []
-    pairs = sorted(((v, e["term"]) for e in items for v in e["variants"]), key=lambda p: -len(p[0]))
+    compact = text.casefold().translate(_NO_SPACES)
+    pairs = [(v, e["term"]) for e in items for v in e["variants"] if v.casefold().translate(_NO_SPACES) in compact]
+    owners: dict[str, set[str]] = {}
+    for v, term in pairs:
+        owners.setdefault(v.casefold(), set()).add(term)
+    pairs.sort(key=lambda p: -len(p[0]))
     taken: list[tuple[int, int]] = []
     for v, term in pairs:
+        if len(owners[v.casefold()]) > 1:
+            continue
         for m in _pattern(v).finditer(text):
             if any(m.start() < b and a < m.end() for a, b in taken):
                 continue
@@ -222,10 +266,14 @@ def correct_for(settings: Settings, text: str, lang: str) -> tuple[str, list[dic
 def to_spoken(text: str, items: list[dict]) -> tuple[str, list[tuple[str, str]]]:
     """Replace terms that have a pronunciation with their spoken form. Returns (text, [(written, spoken)])."""
     used: list[tuple[str, str]] = []
+    compact = text.casefold().translate(_NO_SPACES)
     for e in sorted((e for e in items if e.get("spoken")), key=lambda e: -len(e["term"])):
+        if e["term"].casefold().translate(_NO_SPACES) not in compact:
+            continue
         pat = _pattern(e["term"])
         if pat.search(text):
             text = pat.sub(lambda _m, s=e["spoken"]: s, text)
+            compact = text.casefold().translate(_NO_SPACES)
             used.append((e["term"], e["spoken"]))
     return text, used
 

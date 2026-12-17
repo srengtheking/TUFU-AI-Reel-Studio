@@ -134,8 +134,29 @@ function Dictionary() {
   const [error, setError] = useState(null);
   const [imp, setImp] = useState(null);
   const fileRef = useRef(null);
-  const load = useCallback(() => api("/api/lexicon").then(setItems).catch(setError), []);
-  useEffect(() => { load(); }, [load]);
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [lang, setLang] = useState("");
+  const [languages, setLanguages] = useState([]);
+  const [revision, refresh] = useState(0);
+  const load = () => refresh(n => n + 1);
+  const limit = 100;
+  useEffect(() => {
+    api("/api/languages").then(r => setLanguages(r.translation.map(x => ({ value: x.code, label: x.native })))).catch(setError);
+  }, []);
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(() => {
+      const query = new URLSearchParams({ q: filter, lang, offset, limit });
+      api("/api/lexicon/page?" + query).then(r => {
+        if (!current) return;
+        setItems(r.items);
+        setTotal(r.total);
+        setOffset(r.offset);
+      }).catch(e => { if (current) setError(e); });
+    }, filter ? 250 : 0);
+    return () => { current = false; clearTimeout(timer); };
+  }, [filter, lang, offset, revision]);
   const save = async (e) => {
     e.preventDefault();
     setError(null);
@@ -171,14 +192,14 @@ function Dictionary() {
       setError(e);
     }
   };
-  const shown = (items || []).filter((i) => !filter || `${i.term} ${i.spoken} ${i.variants.join(" ")}`.toLowerCase().includes(filter.toLowerCase()));
+  const shown = items || [];
   return (
     <>
       <section className="card">
         <h2>{editId ? t("lq_edit_entry") : t("lq_add_entry")}</h2>
         <p className="small muted">{t("lq_dict_d")}</p>
         <form onSubmit={save} className="grid-2">
-          <Field label={t("language")}><Select value={form.lang} onChange={(v) => setForm({ ...form, lang: v })} options={[{ value: "km", label: "ខ្មែរ" }, { value: "en", label: "English" }]} /></Field>
+          <Field label={t("language")}><Select value={form.lang} onChange={(v) => setForm({ ...form, lang: v })} options={languages} /></Field>
           <Field label={t("lq_kind")}><Select value={form.kind} onChange={(v) => setForm({ ...form, kind: v })} options={["vocab", "name", "place", "brand", "term"].map((k) => ({ value: k, label: t(`lq_kind_${k}`) }))} /></Field>
           <Field label={t("lq_term")} hint={t("lq_term_h")}><input required maxLength={120} value={form.term} onChange={(e) => setForm({ ...form, term: e.target.value })} lang={form.lang} /></Field>
           <Field label={t("lq_spoken")} hint={t("lq_spoken_h")}><input maxLength={200} value={form.spoken} onChange={(e) => setForm({ ...form, spoken: e.target.value })} lang={form.lang} /></Field>
@@ -193,9 +214,12 @@ function Dictionary() {
       </section>
       <section className="card">
         <div className="row between wrap">
-          <h2>{t("lq_dict_title")} ({items ? items.length : "…"})</h2>
+          <h2>{t("lq_dict_title")} ({items ? total : "…"})</h2>
           <div className="row gap wrap">
-            <input type="search" placeholder={t("search")} aria-label={t("search")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <Select aria-label={t("language")} value={lang} options={[{value: "", label: t("mo_all")}, ...languages]}
+              onChange={v => { setLang(v); setOffset(0); }} />
+            <input type="search" maxLength={300} placeholder={t("search")} aria-label={t("search")} value={filter}
+              onChange={(e) => { setFilter(e.target.value); setOffset(0); }} />
             <a className="button ghost" href="/api/lexicon/export.csv"><FiDownload aria-hidden="true" /> CSV</a>
           </div>
         </div>
@@ -205,6 +229,11 @@ function Dictionary() {
           {imp && imp.dry_run && <button onClick={() => importCsv(false)}>{t("lq_import_do")}</button>}
         </div>
         {imp && <p className="small">{t("lq_import_res")}: +{imp.added} · ↻{imp.updated}{imp.errors.length ? ` · ${imp.errors.join("; ")}` : ""}{imp.dry_run ? ` (${t("lq_dry")})` : ""}</p>}
+        {total > limit && <div className="row gap wrap">
+          <button className="ghost" disabled={!offset} onClick={() => setOffset(offset - limit)}>{t("lq_previous")}</button>
+          <span aria-live="polite">{offset + 1}–{offset + shown.length} / {total}</span>
+          <button className="ghost" disabled={offset + limit >= total} onClick={() => setOffset(offset + limit)}>{t("lq_next")}</button>
+        </div>}
         {!items ? <Spinner /> : shown.length === 0 ? <Empty>{t("lq_dict_empty")}</Empty> : (
           <div className="table-wrap">
             <table>

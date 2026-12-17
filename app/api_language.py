@@ -61,9 +61,9 @@ def lexicon_export() -> Response:
 
 @router.post("/api/lexicon/import")
 async def lexicon_import(file: UploadFile = File(...), dry_run: bool = Query(default=True)) -> dict:
-    raw = await file.read(1024 * 1024 + 1)
-    if len(raw) > 1024 * 1024:
-        raise HTTPException(413, "CSV too large (max 1 MB)")
+    raw = await file.read(25 * 1024 * 1024 + 1)
+    if len(raw) > 25 * 1024 * 1024:
+        raise HTTPException(413, "CSV too large (max 25 MB)")
     try:
         return lexicon.import_csv(get_settings(), raw.decode("utf-8", errors="replace"), dry_run=dry_run)
     except lexicon.LexiconError as e:
