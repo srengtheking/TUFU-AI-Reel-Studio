@@ -115,6 +115,10 @@ def gpu() -> dict:
 
 def _row(settings: Settings, key: str, info: dict, selected: str, g: dict) -> dict:
     ready = info["status"] == "active" or (installed(settings, key) and (g["present"] or not info["needs_gpu"]))
+    if key == "musetalk":
+        from ..api_lipsync import online
+
+        ready = online()
     why = ""
     if not ready:
         why = "needs an NVIDIA GPU and has not been installed or tested yet" if not g["present"] else "not installed and tested yet"

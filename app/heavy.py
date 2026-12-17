@@ -246,6 +246,8 @@ def _unload(settings: Settings, engine: str) -> None:
     from .voiceclean import client as voiceclean
 
     name, _, url = engine.partition(":")
+    if name == "musetalk":
+        return  # The Windows helper runs inference in a fresh process per clip.
     if name == "ollama":
         ollama._unload(url or settings.ollama_url)
     elif name in ("comfyui", "imagegen", "voxcpm", "voiceclean", "whisper"):

@@ -40,13 +40,13 @@ SIDECHAIN = "sidechaincompress=threshold=0.02:ratio=8:attack=20:release=600"
 LABELS = {
     "en": {"story": "Story", "cast": "Cast and voices", "pictures": "Pictures", "music": "Music", "ambience": "Ambience",
            "ai_story": "AI draft ({src})", "edited": "edited by hand", "ai_pictures": "AI images ({src}) with camera moves — not AI video",
-           "ai_video": "AI video ({src}), every shot motion-checked; no lip sync",
+           "ai_video": "AI video ({src}), every shot motion-checked",
            "other_pictures": "Character sheets and placeholder cards", "amb_value": "synthesised locally (CC0)",
            "no_music": "none", "made": "Made with TUFU AI Reel Studio", "narrator": "Narrator"},
     "km": {"story": "សាច់រឿង", "cast": "តួអង្គ និងសំឡេង", "pictures": "រូបភាព", "music": "តន្ត្រី", "ambience": "សំឡេងបរិយាកាស",
            "ai_story": "សេចក្ដីព្រាងដោយ AI ({src})", "edited": "កែសម្រួលដោយមនុស្ស",
            "ai_pictures": "រូបភាព AI ({src}) មានចលនាកាមេរ៉ា — មិនមែនវីដេអូ AI ទេ",
-           "ai_video": "វីដេអូ AI ({src}) ពិនិត្យចលនាគ្រប់ឈុត គ្មានការធ្វើសមកាលកម្មបបូរមាត់",
+           "ai_video": "វីដេអូ AI ({src}) ពិនិត្យចលនាគ្រប់ឈុត",
            "other_pictures": "សន្លឹកតួអង្គ និងកាតជំនួស", "amb_value": "បង្កើតក្នុងកុំព្យូទ័រ (CC0)",
            "no_music": "គ្មាន", "made": "បង្កើតដោយ TUFU AI Reel Studio", "narrator": "អ្នកនិទានរឿង"},
 }
@@ -462,6 +462,11 @@ def run(ctx) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
                   "label": ("movie: generated AI video shots (motion-checked), voices, captions, music and ambience; no lip sync"
                             if source == "real" else
                             "movie: animated stills with camera moves, voices, captions, music and ambience (not AI video)")}
+        if source == "real":
+            synced = [f["seq"] for f in sb["frames"] if f["render"][rkey].get("lip_sync") == "MuseTalk"]
+            if synced:
+                result["lip_sync_scenes"] = synced
+                result["label"] = result["label"].replace("no lip sync", f"MuseTalk on {len(synced)} scenes, review required")
         for old in mdir.glob(f"{out.stem}-*"):  # trailer, posters and reels cut from the previous version no longer match
             old.unlink(missing_ok=True)
         storyboard.save(s, pid, version, movie=(sb.get("movie") or {}) | {rkey: result})

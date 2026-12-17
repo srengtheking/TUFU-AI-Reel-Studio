@@ -209,8 +209,24 @@ def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, d
             raise ProviderError(f"Scene {frame['seq']} has no frame image")
         image_clip(ctx, img, total, frame.get("move") or "ken_burns", size, still)
 
+    extra = {}
+    if str(frame.get("picture_key", "")).endswith("-musetalk"):
+        from ..api_lipsync import MAX_SECONDS, sync_scene
+
+        if 0 < total <= MAX_SECONDS and speech:
+            synced = work / "synced.mp4"
+            sync_scene(still, audio, synced)
+            still = synced
+            notes.append(f"Scene {frame['seq']}: MuseTalk applied. Review the speaker and mouth timing before approval.")
+        else:
+            notes.append(f"Scene {frame['seq']}: lip sync skipped (requires speech and at most {MAX_SECONDS} seconds)")
+            extra["picture_key"] = frame["picture_key"].removesuffix("-musetalk")
+            key = scene_key(frame | extra, parts, size, s)
+            out = cache_dir(s, project["id"]) / f"scene{frame['seq']:03d}-{quality}-{key}.mp4"
     # 3. captions + fades, final encode
     vf = [f"fade=t=in:st=0:d={FADE}", f"fade=t=out:st={max(0.0, total - FADE):.3f}:d={FADE}"]
+    if still.name == "synced.mp4":
+        vf.insert(0, f"scale={W}:{H},setsar=1,fps=30,tpad=stop_mode=clone:stop_duration=0.1")
     if cues:
         (work / "captions.ass").write_text(cap.to_ass(cues, size, font=s.caption_font, font_size=fs), encoding="utf-8")
         from ..media.render import ass_filter
@@ -226,7 +242,7 @@ def render_scene(ctx, project: dict, frame: dict, scene: dict, cast: dict[str, d
         raise ProviderError(f"Scene {frame['seq']}: the rendered clip failed its check")
     tmp.replace(out)
     return {"key": key, "file": out.name, "duration": round(float(info.duration or 0), 2), "size": list(size),
-            "cached": False, "parts": len(parts), "notes": notes, "at": time.time()}
+            "cached": False, "parts": len(parts), "notes": notes, "at": time.time(), **extra}
 
 
 def rough_cut(ctx, pid: str, version: int, frames: list[dict], quality: str) -> dict | None:  # type: ignore[no-untyped-def]

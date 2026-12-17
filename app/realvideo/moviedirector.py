@@ -201,7 +201,7 @@ def vision(project: dict, sp: dict, cast: dict[str, dict], genre: str = "", mode
             "camera_style": ", ".join(look["moves"]), "pacing": look["pacing"], "music": look["music"],
             "emotional_arc": arc, "characters": people, "relationships": _relationships(scenes, cast), "lighting_keys": keys,
             "camera_control": CAMERA_CONTROL_NOTE,
-            "lip_sync": "not available (no lip-sync model installed); dialogue shots are labelled",
+            "lip_sync": "Optional MuseTalk at scene cutting for short, single-speaker dialogue shots",
             "at": time.time()}
 
 
@@ -815,4 +815,4 @@ def _sound_state(settings, pid: str, version: int) -> tuple[str, str]:
         return ("todo", "run the AI Sound Director (dialogue, effects, ambience, score, mix, QC)")
     st = [r["result"].get("status") for r in recs.values()]
     bad = sum(x == "needs_attention" for x in st)
-    return ("done" if not bad else "partial", f"{len(recs)} scenes mixed, {bad} need attention; lip sync not available (no GPU)")
+    return ("done" if not bad else "partial", f"{len(recs)} scenes mixed, {bad} need attention; see scene cuts for lip sync")

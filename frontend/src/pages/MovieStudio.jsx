@@ -8,6 +8,7 @@ import {
 } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
 import { api, fmtDate } from "../api.js";
+import LipSync from "../components/LipSync.jsx";
 import { useI18n } from "../i18n.jsx";
 import {
   Empty,
@@ -83,6 +84,7 @@ function Projects() {
         </h1>
         <p className="muted">{t("ms_intro")}</p>
       </header>
+      <LipSync />
       <ErrorBox error={error} />
       <form className="card" onSubmit={create}>
         <h2>

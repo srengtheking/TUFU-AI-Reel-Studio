@@ -22,6 +22,7 @@ from .api_master import router as master_router
 from .api_hardware import router as hardware_router
 from .api_movies import router as movies_router
 from .api_realvideo import router as realvideo_router
+from .api_lipsync import router as lipsync_router
 from .api_director import router as director_router
 from .api_telegram import router as telegram_router
 from .api_video import router as video_router
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(media_router)
     app.include_router(movies_router)
     app.include_router(realvideo_router)
+    app.include_router(lipsync_router)
     app.include_router(director_router)
     app.include_router(hardware_router)
     app.include_router(voiceclean_router)

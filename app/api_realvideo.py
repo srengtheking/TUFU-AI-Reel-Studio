@@ -38,6 +38,8 @@ def _busy(pr: dict) -> str:
 @router.get("/api/realvideo/status")
 def status() -> dict:
     """Settings that decide what the engine may do, and the hardware it runs on."""
+    from .api_lipsync import online
+
     s = get_settings()
     rep = catalog.report(s)
     return {"default_mode": s.default_movie_mode, "modes": production.MODES,
@@ -47,7 +49,7 @@ def status() -> dict:
             "free_only": s.free_only, "profile": rep["profile"], "profile_reason": rep["profile_reason"], "gpu": rep["gpu"],
             "providers": rep["providers"], "usable_now": rep["usable_now"], "usable_local": rep["usable_local"],
             "usable_remote": rep["usable_remote"],
-            "lip_sync": "not available: no lip-sync model is installed (MuseTalk is the 4 GB candidate; owner approval needed)"}
+            "lip_sync": "MuseTalk single-speaker clips" if online() else "not available: MuseTalk helper offline"}
 
 
 @router.get("/api/realvideo/models")

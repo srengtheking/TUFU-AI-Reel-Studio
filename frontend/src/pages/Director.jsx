@@ -7,6 +7,7 @@ import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, useToast } from "../components/ui.jsx";
 import VideoQuality from "../components/VideoQuality.jsx";
+import LipSync from "../components/LipSync.jsx";
 
 const Pick = ({ options, ...rest }) => <Select {...rest} options={options.map(([value, label]) => ({ value, label }))} />;
 const DONE = ["accepted", "owner_accepted"];
@@ -45,6 +46,7 @@ export default function Director() {
         </h1>
         <p className="muted">{t("dr_intro")}</p>
       </header>
+      <LipSync />
       <section className="card">
         <h2>{t("dr_engine")}</h2>
         <p>

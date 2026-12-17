@@ -49,6 +49,12 @@ try {
   }
   $port = [int]$Matches[1]
 } finally { Pop-Location }
+$musePython = Join-Path $root "data\musetalk\runtime\Scripts\python.exe"
+if ((Test-Path $musePython) -and (Test-Path (Join-Path $root "data\musetalk\TUFU_TESTED"))) {
+  try {
+    Start-Process -FilePath $musePython -WindowStyle Hidden -WorkingDirectory $root -ArgumentList "-I scripts\musetalk_host.py"
+  } catch { Write-TufuLog "MuseTalk helper could not start: $($_.Exception.Message)" "startup" }
+}
 if ($Https) { Write-TufuLog "TUFU AI Studio is up on HTTPS port $port" "startup"; return }
 if (Wait-StudioHealth -Port $port -TimeoutSec 240) { Write-TufuLog "TUFU AI Studio is up: http://localhost:$port" "startup" }
 else { Write-TufuLog "Studio did not answer /api/health within 4 minutes; see: docker compose logs --tail=100 studio" "startup"; exit 1 }

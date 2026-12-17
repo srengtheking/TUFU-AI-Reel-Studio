@@ -1,4 +1,11 @@
 {
+  "ls_auto": "Apply MuseTalk to new AI movie cuts across all projects (one shot, one speaker, no narration, up to 10 seconds). If processing fails, the cut stops.",
+  "ls_hint": "Use a clip you have permission to dub with one speaker facing the camera. The preview replaces the original audio and ends at the shorter input or 10 seconds.",
+  "ls_prepare": "Preparing the clip…",
+  "ls_wait": "Waiting for the GPU…",
+  "ls_invalid": "Check that the clip plays and the voice file contains audio.",
+  "ls_failed": "Preview failed. Check the GPU and try a shorter clip with one clearly visible face.",
+  "ls_offline": "The Windows MuseTalk helper is offline. Complete the model setup and start the helper.",
   "nav_director": "AI Movie Director",
   "dr_title": "AI Movie Director",
   "dr_intro": "Reads the story and screenplay, chooses the creative vision for the genre and directs every shot: camera, acting, dialogue delivery, light, sound and continuity. Shots are real generated video with motion checks and up to the set number of automatic repairs; with no video provider the movie waits — it is never turned into a slideshow. Creative approval never approves publishing.",

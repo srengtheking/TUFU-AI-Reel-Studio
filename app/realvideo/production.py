@@ -14,7 +14,7 @@ by the Cinematic Director. The worker job ``real_video`` walks the shot list:
 5. when no provider may take the request at all, the job is held (not failed, not replaced by stills) with an
    explanation and the options, until the owner decides; used-up free quotas pause it until they reset.
 
-Nothing here does lip sync: shots with dialogue are labelled "lip sync not applied".
+Movie cuts can opt into MuseTalk for short single-speaker scenes. Shot generation itself does not sync dialogue.
 """
 
 from __future__ import annotations
@@ -628,11 +628,19 @@ def cut_movie_scenes(ctx, pr: dict, shots: list[dict], quality: str, notes: list
         pic = out_dir(s, pr["id"]) / f"scene{seq:03d}-{quality}-{pic_key}.mp4"
         if not pic.is_file():
             _join(ctx, clips, size, pic)
-        info = scenerender.render_scene(ctx, p, f | {"picture": str(pic), "picture_key": pic_key}, scenes[seq], cast, quality, aspect)
+        scene = scenes[seq]
+        if (s.data_dir / "lipsync" / "automatic").is_file() and any(sh["lip_sync"] == "needed" for sh in own):
+            speakers = {str(line.get("character") or "").strip().casefold() for line in scene.get("dialogue") or [] if line.get("line")}
+            if len(own) == 1 and len(speakers) == 1 and "" not in speakers and not scene.get("narration"):
+                pic_key += "-musetalk"
+            else:
+                notes.append(f"Scene {seq}: automatic lip sync requires one shot, one speaker and no narration")
+        info = scenerender.render_scene(ctx, p, f | {"picture": str(pic), "picture_key": pic_key}, scene, cast, quality, aspect)
+        pic_key = info.pop("picture_key", pic_key)
         notes += info.pop("notes")
         info |= {"picture_key": pic_key, "shots": [sh["id"] for sh in own], "production_id": pr["id"],
                  "models": sorted({f"{sh['accepted'].get('model')}" for sh in own}),
-                 "lip_sync": "not applied" if any(sh["lip_sync"] == "needed" for sh in own) else "none needed"}
+                 "lip_sync": "MuseTalk" if pic_key.endswith("-musetalk") else "not applied" if any(sh["lip_sync"] == "needed" for sh in own) else "none needed"}
         info |= _scaling_label([sh["accepted"] for sh in own], size)
         frames[fi]["render"] = (f.get("render") or {}) | {rkey: info}
         storyboard.save(s, p["id"], sb["version"], frames=frames)

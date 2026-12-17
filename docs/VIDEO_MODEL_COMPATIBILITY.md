@@ -38,7 +38,15 @@ for these shots, so its answer does not prove an identity. Not tested: 16:9 and 
 | Wav2Lip | Non-commercial weights | small | Not allowed for this use |
 | SadTalker | Apache-2.0 code; check every weight | moves one photo, not a film shot | Not suitable |
 
-Lip sync is **not available**. Speaking shots say "not available" in the shot plan; the mouth moves but does not follow the words.
+### Local MuseTalk previews
+
+Open **Director** or **Movie Studio** and expand **MuseTalk**. Use a clip you have permission to dub. Choose a front-facing speaker and a clean voice recording. The input video stays local. The result replaces the original sound and ends at the shorter input or ten seconds. Download the result before leaving the page. Preview results remain in `data/lipsync/<id>/result.mp4`.
+
+The optional automatic checkbox applies across projects when cutting new AI video scenes. A scene needs one accepted shot, a single named speaker, no narration and up to ten seconds of audio and video. The Studio uses the timed voice track before captions. Unsupported scenes keep the original picture and get a note. A failed eligible cut stops with an error. Previously exported movies are unchanged. Always review timing, identity and mouth movement before use.
+
+The helper uses the [MuseTalk 1.5 checkpoint](https://huggingface.co/TMElyralab/MuseTalk), Whisper Tiny and the Stable Diffusion MSE VAE. This adapter uses an OpenCV frontal-face detector and a feathered mouth mask. It can miss profiles, occluded faces and small faces. It processes one frame at a time in FP16 and switches between the VAE and U-Net on the GPU. A preview is limited to 720 pixels on the longer side and 25 fps. Automatic cuts scale that picture back to the project size. See the [upstream licence notes](https://github.com/TMElyralab/MuseTalk#license) before commercial use.
+
+On a configured Windows host, run `data\musetalk\runtime\Scripts\python.exe -I scripts\musetalk_host.py` from the project root. The helper watches the local data folder and opens no port. The Studio startup script also launches it when the local `data/musetalk/TUFU_TESTED` marker exists. A stale or missing heartbeat disables generation. Only mark an installation tested after verifying a real GPU render.
 
 ## How the same character is kept today
 
