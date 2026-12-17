@@ -13,6 +13,56 @@ def frames(path):
     return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "hash", "-"])
 
 
+def test_line_preview(client, settings, media_dir, monkeypatch):
+    from app import voices
+
+    calls = []
+
+    def preview(s, spec, text, lang):
+        calls.append((spec.engine, spec.emotion, text, lang))
+        return media_dir / "music.wav"
+
+    monkeypatch.setattr(voices, "preview", preview)
+    url = "/api/assistant/anime/preview"
+    line = {"speaker": "A", "start": 1, "end": 2, "text": "សួស្តី", "emotion": "happy"}
+    body = {"line": line, "authorized": True}
+    assert client.post(url, json=body | {"authorized": False}).status_code == 403
+    assert client.post(url, json=body).status_code == 400
+    assert client.post(url, json=body | {"line": line | {"end": 0}}).status_code == 422
+    assert not calls
+    preset = VoicePresetRepo(settings).add({"name": "design", "engine": "voxcpm", "lang": "km", "design": "warm"})
+    res = client.post(url, json=body | {"line": line | {"preset": preset["id"]}})
+    assert res.status_code == 200 and res.content == (media_dir / "music.wav").read_bytes()
+    assert float(res.headers["X-Audio-Seconds"]) > 1
+    assert calls == [("voxcpm", "happy", line["text"], "km")]
+
+
+def test_early_timing_check(client, media_dir, run_jobs, monkeypatch):
+    from app.assistant import anime
+
+    monkeypatch.setattr(anime, "separate", lambda *args: pytest.fail("Separation started before validation"))
+    line = {"speaker": "A", "start": 3, "end": 3.1, "text": "សួស្តី", "recording": upload(client, media_dir / "music.wav")["id"]}
+    body = {"asset_id": upload(client, media_dir / "long.mp4")["id"], "authorized": True, "title": "test", "demucs": True,
+            "lines": [line, line | {"start": 0, "end": 3}]}
+    jid = client.post("/api/assistant/anime", json=body).json()["id"]
+    run_jobs()
+    assert "Shorten line 1" in client.get(f"/api/jobs/{jid}").json()["error"]
+
+
+def test_generated_timing_before_demucs(client, settings, media_dir, run_jobs, monkeypatch):
+    from app.assistant import anime
+
+    monkeypatch.setattr(anime, "separate", lambda *args: pytest.fail("Separation started before synthesis"))
+    monkeypatch.setattr(voxcpm, "status", lambda s: {"model_present": True})
+    monkeypatch.setattr(voxcpm, "synthesize", lambda *a, **k: tts.TTSResult(media_dir / "music.wav", 3))
+    preset = VoicePresetRepo(settings).add({"name": "design", "engine": "voxcpm", "lang": "km", "design": "warm"})
+    line = {"speaker": "A", "start": 1, "end": 1.1, "text": "សួស្តី", "preset": preset["id"]}
+    body = {"asset_id": upload(client, media_dir / "long.mp4")["id"], "authorized": True, "title": "test", "demucs": True, "lines": [line]}
+    jid = client.post("/api/assistant/anime", json=body).json()["id"]
+    run_jobs()
+    assert "Shorten line 1" in client.get(f"/api/jobs/{jid}").json()["error"]
+
+
 @pytest.mark.parametrize("container", ["mp4", "mkv"])
 def test_episode(client, settings, media_dir, run_jobs, container):
     src = media_dir / "long.mp4"

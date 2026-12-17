@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, Field, StrictBool
 
 from .api import job_out
-from .assistant.anime import Episode, Extract
+from .assistant.anime import Episode, Extract, LinePreview, line_voice
 from .assistant.episode_voices import SourceVoices
 from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, rights, trends
 from . import khmer_quality, languages
@@ -76,6 +76,30 @@ def anime_tracks(b: Extract) -> dict:
     if not b.authorized:
         raise HTTPException(400, "Confirm processing rights")
     return job_out(JobRepo(get_settings()).create("anime_tracks", b.model_dump(), title="Episode tracks"))
+
+
+@router.post("/api/assistant/anime/preview")
+def anime_preview(b: LinePreview) -> FileResponse:
+    from . import voices
+    from .assistant.translate import wrong_letters
+    from .media.ffmpeg import FFmpegError, media_info
+
+    if not b.authorized:
+        raise HTTPException(403, "Confirm permission for the performance")
+    line = b.line
+    if line.end <= line.start or wrong_letters(line.text, "km") or not re.search("[ក-អ]", line.text):
+        raise HTTPException(422, "Check Khmer dialogue and timing")
+    settings = get_settings()
+    try:
+        spec = line_voice(settings, line, b.online_voice)
+        path = voices.preview(settings, spec, line.text, "km")
+        duration = media_info(path).duration
+    except ProviderError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except FFmpegError as exc:
+        raise HTTPException(422, "Cannot read preview audio") from exc
+    return FileResponse(path, media_type="audio/wav" if path.suffix == ".wav" else "audio/mpeg",
+                        headers={"X-Audio-Seconds": str(duration), "Cache-Control": "no-store"})
 
 
 @router.post("/api/assistant/anime", status_code=201)

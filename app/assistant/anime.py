@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, Field, StrictBool, model_validator
 
 from .. import voices
+from ..config import Settings
 from ..context import JobContext
 from ..heavy import heavy
 from ..media import captions
@@ -15,6 +16,7 @@ from ..voiceclean import client
 from .translate import wrong_letters
 
 Asset = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+MAX_TEMPO = 1.15
 
 
 class Extract(BaseModel):
@@ -61,6 +63,33 @@ class Line(BaseModel):
     rate: int = Field(default=0, ge=-30, le=30)
 
 
+class LinePreview(BaseModel):
+    line: Line
+    authorized: StrictBool
+    online_voice: StrictBool = False
+
+
+def line_voice(settings: Settings, line: Line, online: bool) -> voices.VoiceSpec:
+    if line.recording:
+        raise ProviderError("Play the supplied recording directly")
+    if not line.preset and not (online and settings.edge_tts_enabled):
+        raise ProviderError("Enable online speech or choose a local voice")
+    spec = voices.resolve(settings, provider="edge", lang="km", preset_id=line.preset,
+                          emotion=line.emotion, voice=f"km-KH-{line.voice}Neural", rate=line.rate)
+    if line.preset and spec.engine != "voxcpm":
+        raise ProviderError("Choose a local VoxCPM2 preset")
+    if spec.ref_path and not spec.consent.strip():
+        raise ProviderError("Record voice authorization before cloning")
+    return spec
+
+
+def fit_speed(line: Line, seconds: float, number: int) -> float:
+    tempo = max(1.0, seconds / (line.end - line.start))
+    if tempo > MAX_TEMPO:
+        raise ProviderError(f"Shorten line {number} or extend its time. Required speed {tempo:.3f}x exceeds {MAX_TEMPO}x.")
+    return tempo
+
+
 class Episode(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     authorized: StrictBool
@@ -102,7 +131,7 @@ def separate(ctx: JobContext, src: Path, duration: float, audio_index: int) -> P
         wd = Path(folder)
         paths = {k: client.rel(s, wd / f"{k}.wav") for k in ("path", "vocals", "rest")}
         for start in range(0, int(duration + 0.999), 30):
-            ctx.progress(5 + 30 * start / duration, f"Demucs · {start}s")
+            ctx.progress(51 + 29 * start / duration, f"Demucs · {start}s")
             ctx.ffmpeg(["-ss", start, "-i", src, "-map", f"0:a:{audio_index}", "-t", 30, "-ar", 44100, "-ac", 2, wd / "path.wav"])
             client.call(s, "/separate", paths)
             name = f"bed-{start}.flac"
@@ -123,46 +152,48 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
     duration = info.duration
     if not info.width or not info.height or not info.has_audio:
         raise ProviderError("Select a video with an audio track")
-    lines = sorted(ep.lines, key=lambda x: x.start)
+    ordered = sorted(enumerate(ep.lines, 1), key=lambda pair: pair[1].start)
+    lines = [line for _, line in ordered]
     if lines[-1].start >= duration or any(line.end > duration + 0.01 for line in lines):
         raise ProviderError("Dialogue extends beyond the video")
+    # Reject unusable takes before spending time on background separation.
+    recordings: dict[str, tuple[Path, float]] = {}
+    for number, line in ordered:
+        ctx.check()
+        if line.recording:
+            if line.recording not in recordings:
+                path = ctx.asset_path(line.recording, "audio")[1]
+                recordings[line.recording] = path, media_info(path).duration
+            fit_speed(line, recordings[line.recording][1], number)
+    if any(x.preset for x in lines) and not voxcpm.status(ctx.settings).get("model_present"):
+        raise ProviderError("Start the local VoxCPM2 service with installed weights or supply recordings")
     ctx.progress(3, "Extracting original audio")
     original = f"0:a:{ep.audio_index}"
     ctx.ffmpeg(["-i", src, "-map", original, "-c:a", "aac", ctx.out / "original.m4a"])
     bed = ctx.asset_path(ep.bed, "audio")[1] if ep.bed else None
-    if ep.demucs:
-        bed = separate(ctx, src, duration, ep.audio_index)
     if bed and abs(media_info(bed).duration - duration) > 0.25:
         raise ProviderError("Background must match the episode length within 250 ms")
 
     groups = []
     overlaps = []
     last_end = 0.0
-    if any(x.preset for x in lines) and not voxcpm.status(ctx.settings).get("model_present"):
-        raise ProviderError("Start the local VoxCPM2 service with installed weights or supply recordings")
     for offset in range(0, len(lines), 20):
         inputs, filters = [], []
-        for i, line in enumerate(lines[offset:offset + 20]):
+        for i, (number, line) in enumerate(ordered[offset:offset + 20]):
             n = offset + i + 1
-            ctx.progress(36 + 44 * n / len(lines), f"Dialogue {n}/{len(lines)}")
+            ctx.progress(5 + (44 if ep.demucs else 75) * n / len(lines), f"Dialogue {n}/{len(lines)}")
             if line.start < last_end:
-                overlaps.append(n)
+                overlaps.append(number)
             last_end = max(last_end, line.end)
             if line.recording:
-                path = ctx.asset_path(line.recording, "audio")[1]
+                path, seconds = recordings[line.recording]
             else:
                 path = ctx.work / f"line-{n}.mp3"
-                spec = voices.resolve(ctx.settings, provider="edge", lang="km", preset_id=line.preset,
-                                      emotion=line.emotion, voice=f"km-KH-{line.voice}Neural", rate=line.rate)
-                if line.preset and spec.engine != "voxcpm":
-                    raise ProviderError("Choose a local VoxCPM2 preset")
-                if spec.ref_path and not spec.consent.strip():
-                    raise ProviderError("Record voice authorization before cloning")
+                spec = line_voice(ctx.settings, line, ep.online_voice)
                 path = voices.narrate(ctx.settings, spec, line.text, "km", path, ctx.check).path
+                seconds = media_info(path).duration
             window = line.end - line.start
-            tempo = max(1, media_info(path).duration / window)
-            if tempo > 1.15:
-                raise ProviderError(f"Shorten line {n} or extend its time. Required speed {tempo:.2f}x exceeds 1.15x.")
+            tempo = fit_speed(line, seconds, number)
             inputs.extend(["-i", path])
             filters.append(f"[{i}:a]aresample=48000,atempo={tempo:.6f},atrim=end={window},adelay={round(line.start * 1000)}:all=1[v{i}]")
         labels = "".join(f"[v{k}]" for k in range(len(filters)))
@@ -171,6 +202,10 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         ctx.ffmpeg([*inputs, "-filter_complex", ";".join(filters), "-map", "[a]", name])
         groups.extend(["-i", name])
 
+    if ep.demucs:
+        bed = separate(ctx, src, duration, ep.audio_index)
+        if abs(media_info(bed).duration - duration) > 0.25:
+            raise ProviderError("Separated background must match the episode length within 250 ms")
     ctx.progress(82, "Mixing dialogue")
     count = len(groups) // 2
     pad = f"aformat=channel_layouts=stereo,apad=whole_dur={duration},atrim=end={duration}"
