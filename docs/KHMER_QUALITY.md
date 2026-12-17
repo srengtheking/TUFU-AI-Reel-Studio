@@ -60,8 +60,9 @@ script waits for the owner.
 
 Live test with 11 known statements (true, false, unprovable, opinion, fiction; English and Khmer): 11 of 11 judged correctly.
 
-`WIKIMEDIA_CONTACT` is **not required**: Wikipedia answered without it. Anonymous requests are limited, though. After several checks in a row it answered
-"too many requests"; the fact check then waits up to a minute and goes on. From inside Docker this was not tested.
+`WIKIMEDIA_CONTACT` **is needed in Docker**. Tested on 2026-12-17 with the same code: from a container Wikipedia refused the studio without it (HTTP 403), from
+Windows it answered. Put an email address or website in `.env`; it is sent to Wikipedia with every request. Requests are also limited: after "too many requests"
+the fact check waits up to a minute and goes on.
 
 ## The owner's corrections
 

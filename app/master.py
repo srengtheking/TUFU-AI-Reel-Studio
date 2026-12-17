@@ -203,7 +203,7 @@ def readiness(settings: Settings) -> dict:
             "What still has faults waits for you. The check is not a native reader: read every script.", "#/planner")
     add("facts", "ok" if settings.wikimedia_contact else "warn",
         "Research and fact checks can use Wikipedia." if settings.wikimedia_contact else
-        "Fact checks use Wikipedia. It answers without WIKIMEDIA_CONTACT, but asks for one (email or website in .env). If it ever refuses, "
+        "Fact checks use Wikipedia. Set WIKIMEDIA_CONTACT (email or website) in .env: in Docker, Wikipedia refuses the studio without it. When it refuses, "
         "factual scripts wait for you.", "#/research")
     usage = shutil.disk_usage(settings.data_dir)
     free = usage.free / 1024**3

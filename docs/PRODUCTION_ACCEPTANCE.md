@@ -110,7 +110,7 @@ One real run in the isolated studio (one Khmer reel, no accounts, approval requi
 - Added because of this: the agent checks its Khmer script for impossible spelling, writes it once more, then waits for your correction. This finds
   broken spelling, not wrong meaning (it caught one of the six). Khmer from the local model, and videos whose fact check could not run, are never
   approved automatically.
-- Wikipedia refused the studio without `WIKIMEDIA_CONTACT` on that day. On 2026-12-17 it answered without it, with a limit on how often (docs/KHMER_QUALITY.md).
+- Wikipedia refused the studio without `WIKIMEDIA_CONTACT` on that day. On 2026-12-17 it answered without it on Windows, but still refused the studio in Docker (HTTP 403): the setting is needed there.
 
 ## Second round, 2026-12-17: film "The flute maker" (អ្នកផលិតខ្លុយ)
 
