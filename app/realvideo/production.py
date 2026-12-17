@@ -169,7 +169,8 @@ def movie_plan(settings: Settings, project_id: str, version: int, clip_seconds: 
 
 def create(settings: Settings, *, source: str, mode: str = "", title: str = "", prompt: str = "", seconds: float = 5.0,
            project_id: str = "", version: int = 0, aspect: str = "9:16", clip_seconds: float = 5.0, provider: str = "auto",
-           style: str = "realistic", max_shots: int = 120, subjects: list[str] | None = None, gen_quality: str = "") -> dict:
+           style: str = "realistic", max_shots: int = 120, subjects: list[str] | None = None, gen_quality: str = "",
+           keep_look: bool = False) -> dict:
     mode = mode or settings.default_movie_mode
     if mode not in MODES:
         raise ValueError(f"Unknown production mode {mode}")
@@ -196,7 +197,7 @@ def create(settings: Settings, *, source: str, mode: str = "", title: str = "", 
     pid = uuid.uuid4().hex
     st = {"aspect": aspect, "clip_seconds": clip_seconds, "provider": provider, "style": style, "seconds": seconds,
           "prompt": prompt, "plan": summary, "strict": strict(settings, mode),
-          "repair_attempts": settings.video_repair_attempts, "gen_quality": gen_quality}
+          "repair_attempts": settings.video_repair_attempts, "gen_quality": gen_quality, "keep_look": keep_look}
     with session(settings) as c:
         c.execute("INSERT INTO real_productions (id, title, source, project_id, storyboard_version, mode, status, settings, shots, "
                   "notes, created_at, updated_at) VALUES (?,?,?,?,?,?, 'planned', ?, ?, ?, ?, ?)",
@@ -206,7 +207,7 @@ def create(settings: Settings, *, source: str, mode: str = "", title: str = "", 
 
 
 def create_pending(settings: Settings, *, project_id: str, title: str, mode: str = "", aspect: str = "9:16", clip_seconds: float = 5.0,
-                   provider: str = "auto", style: str = "realistic", max_shots: int = 120, gen_quality: str = "") -> dict:
+                   provider: str = "auto", style: str = "realistic", max_shots: int = 120, gen_quality: str = "", keep_look: bool = False) -> dict:
     """A movie production whose storyboard does not exist yet (status ``preparing``, no shots). The movie workflow
     writes the screenplay, character sheets and storyboard, then :func:`plan_from_storyboard` fills in the shots."""
     mode = mode or settings.default_movie_mode
@@ -216,7 +217,7 @@ def create_pending(settings: Settings, *, project_id: str, title: str, mode: str
     pid = uuid.uuid4().hex
     st = {"aspect": aspect, "clip_seconds": clip_seconds, "provider": provider, "style": style, "seconds": 0, "prompt": "", "plan": {},
           "strict": strict(settings, mode), "repair_attempts": settings.video_repair_attempts, "max_shots": max_shots,
-          "gen_quality": gen_quality}
+          "gen_quality": gen_quality, "keep_look": keep_look}
     with session(settings) as c:
         c.execute("INSERT INTO real_productions (id, title, source, project_id, storyboard_version, mode, status, settings, shots, "
                   "notes, created_at, updated_at) VALUES (?,?, 'movie', ?, 0, ?, 'preparing', ?, '[]', '[]', ?, ?)",
@@ -292,13 +293,14 @@ def _earlier(ctx, shots: list[dict], i: int) -> Path | None:  # type: ignore[no-
 
 
 def _request(shot: dict, attempt: int, seed: int, aspect: str, image: Path | None,  # type: ignore[no-untyped-def]
-             need_subject: bool = False, quality: str = "", more: str = ""):
+             need_subject: bool = False, quality: str = "", more: str = "", reference: bool = False):
     from ..videogen.base import VideoRequest
 
     words = REPAIR_WORDS[min(attempt - 1, len(REPAIR_WORDS) - 1)]
     prompt = shot["prompt"] + (f". {SUBJECT_WORDS}" if need_subject else "") + (f". {words}" if words else "") + (f". {more}" if more else "")
     sha = hashlib.sha256(image.read_bytes()).hexdigest() if image else ""
-    return VideoRequest(mode="image" if image else "text", prompt=prompt[:1800], duration=int(min(5, max(2, round(shot["seconds"])))),
+    mode = "reference" if image and reference else "image" if image else "text"
+    return VideoRequest(mode=mode, prompt=prompt[:1800], duration=int(min(5, max(2, round(shot["seconds"])))),
                         aspect=aspect, style="custom", motion="high" if attempt > 1 else "medium", seed=seed,
                         image_path=image, image_sha=sha, negative_prompt=str(shot.get("negative") or ""), quality=quality)
 
@@ -306,6 +308,33 @@ def _request(shot: dict, attempt: int, seed: int, aspect: str, image: Path | Non
 def last_frame(ctx, clip: Path, out: Path) -> Path:  # type: ignore[no-untyped-def]
     if not out.is_file():
         ctx.ffmpeg(["-sseof", "-0.25", "-i", clip, "-frames:v", "1", "-q:v", "2", out])
+    return out
+
+
+def _character_picture(ctx, pr: dict, shot: dict, notes: list[str]) -> Path | None:  # type: ignore[no-untyped-def]
+    """The reference sheet of the one person in this shot, on a canvas of the film's shape. One person only: the model was tested with one."""
+    from ..moviestudio import characters, projects
+
+    who = [x.get("character") for x in shot.get("subjects") or [] if x.get("character")]
+    p = projects.get(ctx.settings, pr["project_id"]) if pr["source"] == "movie" else None
+    if not who or not p:
+        return None
+    if len(who) > 1:
+        notes.append(f"{shot['id']}: {len(who)} people in one shot, so it is made from text (a reference picture works for one person)")
+        return None
+    ch = next((c for c in characters.list_characters(ctx.settings, p["universe"]) if c["name"].lower() == str(who[0]).lower()), None)
+    name = ((ch or {}).get("reference") or {}).get("image")
+    src = characters.ref_dir(ctx.settings, p["universe"]) / Path(str(name)).name if name else None
+    if not src or not src.is_file():
+        notes.append(f"{shot['id']}: {who[0]} has no reference picture, so it is made from text")
+        return None
+    aspect = pr["settings"]["aspect"]
+    if aspect == "9:16":
+        return src
+    w, h = {"16:9": (832, 480), "1:1": (624, 624)}[aspect]  # the model crops the middle: without borders a wide film would lose the head
+    out = out_dir(ctx.settings, pr["id"]) / f"ref-{src.stem}-{w}x{h}.png"
+    if not out.is_file():
+        ctx.ffmpeg(["-i", src, "-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:white", "-frames:v", "1", out])
     return out
 
 
@@ -391,8 +420,11 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
     shot = shots[i]
     st = pr["settings"]
     budget = max(1, int(st.get("repair_attempts") or s.video_repair_attempts or 1))
-    image = _start_image(ctx, pr, shots, i, notes)
-    if image is not None and not _image_to_video_possible(s, st):
+    image = _character_picture(ctx, pr, shot, notes) if st.get("keep_look") else None
+    reference = image is not None
+    if not reference:
+        image = _start_image(ctx, pr, shots, i, notes)
+    if image is not None and not reference and not _image_to_video_possible(s, st):
         notes.append(f"{shot['id']}: no permitted provider does image-to-video here (the local Wan 2.1 1.3B is text-to-video "
                      "only), so it is generated from text; character continuity relies on the prompt")
         image = None
@@ -404,7 +436,7 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
         ctx.check()
         ctx.restart_deadline()
         seed = _seed(pr["id"], shot, n)
-        req = _request(shot, n, seed, st["aspect"], image, need_subject, st.get("gen_quality") or "", more)
+        req = _request(shot, n, seed, st["aspect"], image, need_subject, st.get("gen_quality") or "", more, reference)
         att: dict = {"n": len(shot["attempts"]) + 1, "round": rnd, "try": n, "seed": seed, "mode": req.mode, "at": time.time(),
                      "repair": REPAIR_WORDS[min(n - 1, len(REPAIR_WORDS) - 1)]}
         t0 = time.time()
@@ -418,9 +450,10 @@ def generate_shot(ctx, pr: dict, shots: list[dict], i: int, notes: list[str], pc
             except videogen.QuotaPaused:
                 raise
             except videogen.PolicyError as e:
-                if req.mode == "image":  # e.g. only the local text-to-video model is installed: try text before holding
-                    notes.append(f"{shot['id']}: image-to-video cannot run now ({str(e)[:160]}); generated from text instead")
-                    image = None
+                if req.mode != "text":  # e.g. only the local text-to-video model is installed: try text before holding
+                    what = "the character picture cannot be used" if reference else "image-to-video cannot run"
+                    notes.append(f"{shot['id']}: {what} now ({str(e)[:160]}); generated from text instead")
+                    image, reference = None, False
                     req = _request(shot, n, seed, st["aspect"], None, need_subject, st.get("gen_quality") or "", more)
                     att["mode"] = req.mode
                     continue

@@ -58,6 +58,13 @@ MODELS: tuple[VideoModel, ...] = (
         notes=("ComfyUI offloads weights and the text encoder to RAM, so it can run below the stated 8.19 GB; "
                "see VIDEO_GENERATION_BENCHMARK.md for what was measured on this PC.",)),
     VideoModel(
+        "wan21-vace-1.3b", "Wan 2.1 VACE 1.3B", ("reference",), "Apache-2.0", "Apache-2.0 (no separate commercial note)",
+        "not stated for 1.3B", 8.19, "480p; examples 81 frames, 16 fps", "not stated", "https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B",
+        route="comfyui:wan21-vace-1.3b",
+        verified_here="2026-12-17: RTX 2050 4 GB through ComfyUI, 480x832, 2 s clips in 501 to 541 s, 5 s clips in 1341 to 2027 s, 3.9 GB peak; "
+                      "clothes, hair and age closer to the reference picture, the face still differs between shots",
+        notes=("Takes a picture of one person as reference; the picture is not a frame of the clip.",)),
+    VideoModel(
         "wan22-ti2v-5b", "Wan 2.2 TI2V 5B", ("t2v", "i2v"), "Apache-2.0", "Apache-2.0 + content-use terms",
         "'at least 24GB VRAM (e.g. RTX 4090)'; 5 s 720p in under 9 min on one consumer GPU", 24.0,
         "720p (1280x704 / 704x1280) at 24 fps", "5B dense", "https://github.com/Wan-Video/Wan2.2",

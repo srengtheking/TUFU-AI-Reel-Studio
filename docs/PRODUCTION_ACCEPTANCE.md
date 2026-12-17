@@ -183,3 +183,8 @@ A 30-minute AI film would need about 360 shots: roughly 95 hours of GPU time. No
 Closing the lid puts Windows to sleep. After one such sleep (25 minutes) a container with a CPU limit stayed at 0 % for ever; not even
 `docker kill` ended it. Setting the limit again released it at once. `scripts\host-helper.ps1` now does that for the studio's own containers
 after every sleep. Generation still stops while the PC sleeps: keep the lid open, or set "When I close the lid: do nothing" for mains power.
+
+## Character reference pictures (2026-12-17)
+
+"Keep the character's look" (Wan 2.1 VACE 1.3B) was tried through the studio on two film shots of one character: 1341 to 2027 s per 5 s clip.
+Clothes, hair and age were closer to the picture; the face was not the same in both shots. Numbers and limits: [VIDEO_MODEL_COMPATIBILITY.md](VIDEO_MODEL_COMPATIBILITY.md).

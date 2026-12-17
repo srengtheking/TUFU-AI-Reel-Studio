@@ -3,6 +3,7 @@
     set COMFYUI_URL=http://127.0.0.1:8188
     python scripts/bench_local_video.py OUT_DIR [--template wan21-1.3b] [--seconds 2 3] [--steps 30] [--aspect 9:16]
         [--prompt "..."] [--seed 7] [--record]
+        [--image person.png]   (needed for wan21-vace-1.3b: picture of one person)
 
 For every run it measures wall time, peak VRAM (nvidia-smi, sampled each second), lowest free RAM, and runs the
 studio's motion check (generative motion vs camera move vs static) on the clip. ``--record`` appends the result to
@@ -53,12 +54,12 @@ class Sampler(threading.Thread):
             self.stop.wait(1.0)
 
 
-def run_one(prov, template: str, seconds: int, aspect: str, prompt: str, seed: int, out: Path, quality: str = "") -> dict:  # type: ignore[no-untyped-def]
+def run_one(prov, template: str, seconds: int, aspect: str, prompt: str, seed: int, out: Path, quality: str = "", image: Path | None = None) -> dict:  # type: ignore[no-untyped-def]
     from app.realvideo import motionqc
     from app.videogen.base import VideoRequest
 
-    req = VideoRequest(mode="text", prompt=prompt, model=template, duration=seconds, aspect=aspect, style="custom", seed=seed,
-                       quality=quality)
+    req = VideoRequest(mode="reference" if image else "text", prompt=prompt, model=template, duration=seconds, aspect=aspect, style="custom", seed=seed,
+                       quality=quality, image_path=image)
     sampler = Sampler()
     sampler.start()
     t0 = time.monotonic()
@@ -94,6 +95,7 @@ def main() -> int:
     ap.add_argument("--aspect", default="9:16")
     ap.add_argument("--prompt", default=PROMPT)
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--image", default="", help="reference picture of one person (wan21-vace-1.3b)")
     ap.add_argument("--record", action="store_true")
     a = ap.parse_args()
 
@@ -113,8 +115,11 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     t = comfy_templates.TEMPLATES[a.template]
     gpu = next((g["name"] for g in hardware.ai_gpu(s).get("gpus") or []), "")
+    if ("reference" in t.modes) != bool(a.image):
+        print(f"{t.label} " + ("needs --image" if "reference" in t.modes else "takes no --image"))
+        return 2
     for sec in a.seconds:
-        r = run_one(prov, a.template, sec, a.aspect, a.prompt, a.seed, out, a.quality)
+        r = run_one(prov, a.template, sec, a.aspect, a.prompt, a.seed, out, a.quality, Path(a.image) if a.image else None)
         q = quality.plan(t, a.quality, a.aspect, sec, default_steps=a.steps)
         r |= {"template": a.template, "clip_seconds": sec, "steps": q.steps, "cache": q.cache, "quality": q.quality, "gpu": gpu, "aspect": a.aspect,
               "frames_requested": comfy_templates.length_for(t, sec)}

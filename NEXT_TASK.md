@@ -6,7 +6,7 @@
    Docker Desktop runs again; keep `D:\Sreng-personal\tools\tufu-acceptance\studio` or remove it from Docker's file sharing list first.
 2. Watch and listen: `data/acceptance/2026-12-17/film/`. Is the Khmer natural, are the voices good, is the title right (អ្នកផលិតខ្លុយ)?
 3. Judge the Khmer benchmark: `data/bench/khmer-quality/results/owner_review.csv` (good / usable / wrong).
-4. Decide about the download of Wan 2.1 VACE 1.3B (4.3 GB, Apache-2.0). It is the only fitting way found to keep one face over several shots; not proven on this card.
+4. Watch `data/acceptance/2026-12-17/keep-look/`: "Keep the character's look" keeps clothes, hair and age closer, but not the face, and takes longer. Decide per film if it is worth it.
 5. Decide when the Master Agent may work again: starting the real studio starts it. Keep it in assisted mode, every post waits for you.
 6. The voice name "Vannda" is also the name of a known artist: rename it, unless it is your own voice.
 

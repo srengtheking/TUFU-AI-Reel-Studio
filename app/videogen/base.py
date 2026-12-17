@@ -61,7 +61,7 @@ class ModelInfo:
 
 @dataclass
 class VideoRequest:
-    mode: str  # text | image
+    mode: str  # text | image (first frame) | reference (a picture of the person, not a frame of the clip)
     prompt: str
     model: str = ""
     negative_prompt: str = ""

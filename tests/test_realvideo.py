@@ -599,3 +599,67 @@ def test_plan_keeps_the_action_while_speaking_and_adds_no_strangers():
     first = dict(shot, scene=0, id="s000-01", location="market")
     assert "place market → village path" in moviedirector._relation(shot, first)
     assert moviedirector._objective(scene, shot, scene["dialogue"]) == "Home: Dara walking. Said: I am home."
+
+
+# ------------------------------------------------------------------ "Keep the character's look"
+def _look_film(client, run_jobs, monkeypatch, settings, keep=True, picture=True):  # noqa: ANN001, ANN202
+    """A two-shot movie production: shot 1 shows one person, shot 2 shows two."""
+    from app.moviestudio import characters
+    from app.realvideo import production
+    from app.repository import session
+    from tests.test_storyboard import _storyboard
+
+    p, _ = _storyboard(client, run_jobs, monkeypatch)
+    pr = production.create(settings, source="movie", project_id=p["id"], version=1, keep_look=keep)
+    names = [c["name"] for c in characters.list_characters(settings, p["universe"])][:2]
+    shots = pr["shots"][:2]
+    shots[0]["subjects"] = [{"character": names[0], "action": "walking"}]
+    shots[1]["subjects"] = [{"character": n, "action": "walking"} for n in names]
+    production.save(settings, pr["id"], shots=shots)
+    with session(settings) as c:
+        c.execute("UPDATE movie_characters SET reference=? WHERE universe=? AND name=?",
+                  ('{"image": "look.png"}' if picture else "{}", p["universe"], names[0]))
+    if picture:
+        (characters.ref_dir(settings, p["universe"]) / "look.png").write_bytes(b"picture")
+    client.post(f"/api/realvideo/productions/{pr['id']}/start", json={})
+    run_jobs()
+    return client.get(f"/api/realvideo/productions/{pr['id']}").json()
+
+
+def test_keep_look_gives_the_model_the_picture_of_the_one_person(client, run_jobs, writer, fakes, fake_video, monkeypatch, settings):  # noqa: F811
+    fake_video["script"]["sequence"] = ["generative"]
+    out = _look_film(client, run_jobs, monkeypatch, settings)
+    first = fake_video["calls"][0]
+    assert first.mode == "reference" and first.image_path.name == "look.png" and first.image_sha
+    assert out["shots"][0]["attempts"][0]["mode"] == "reference" and out["settings"]["keep_look"]
+    # two people: the model was only tested with one, so the picture is not used and the production says so
+    assert fake_video["calls"][1].mode != "reference" and any("2 people in one shot" in n for n in out["notes"])
+
+
+def test_keep_look_says_when_a_picture_is_missing(client, run_jobs, writer, fakes, fake_video, monkeypatch, settings):  # noqa: F811
+    fake_video["script"]["sequence"] = ["generative"]
+    out = _look_film(client, run_jobs, monkeypatch, settings, picture=False)
+    assert all(c.mode != "reference" for c in fake_video["calls"]) and any("no reference picture" in n for n in out["notes"])
+
+
+def test_keep_look_off_never_uses_the_picture(client, run_jobs, writer, fakes, fake_video, monkeypatch, settings):  # noqa: F811
+    fake_video["script"]["sequence"] = ["generative"]
+    _look_film(client, run_jobs, monkeypatch, settings, keep=False)
+    assert fake_video["calls"] and all(c.mode != "reference" for c in fake_video["calls"])
+
+
+def test_keep_look_without_the_model_is_made_from_text_with_a_note(client, run_jobs, writer, fakes, fake_video, monkeypatch, settings):  # noqa: F811
+    from app import videogen
+
+    ok = videogen.generate
+
+    def generate(settings, req, *a, **k):  # noqa: ANN001, ANN002
+        if req.mode != "text":
+            raise videogen.PolicyError("model file not installed")
+        return ok(settings, req, *a, **k)
+
+    monkeypatch.setattr(videogen, "generate", generate)
+    fake_video["script"]["sequence"] = ["generative"]
+    out = _look_film(client, run_jobs, monkeypatch, settings)
+    assert out["shots"][0]["status"] == "accepted" and out["shots"][0]["attempts"][-1]["mode"] == "text"
+    assert any("character picture cannot be used now" in n for n in out["notes"])

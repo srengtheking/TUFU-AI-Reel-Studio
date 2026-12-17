@@ -180,7 +180,7 @@ class ComfyUIVideo(VideoProvider):
             with self._client(60) as c:
                 info = c.get("/object_info").json()
                 image = ""
-                if req.mode == "image":
+                if req.mode in ("image", "reference"):
                     if not req.image_path:
                         raise ProviderError("Image-to-video needs an image")
                     image = self._upload(c, Path(req.image_path))

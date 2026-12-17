@@ -170,7 +170,8 @@ def policy(settings: Settings, prov: VideoProvider, m: ModelInfo, req: VideoRequ
     if not ok:
         raise PolicyError(why)
     if req.mode not in m.modes:
-        raise PolicyError(f"{m.label} does not support {'image' if req.mode == 'image' else 'text'}-to-video. {m.image_note}".strip())
+        what = {"image": "image-to-video", "reference": "a character reference picture"}.get(req.mode, "text-to-video")
+        raise PolicyError(f"{m.label} does not support {what}. {m.image_note}".strip())
     est = prov.estimate_usd(dataclasses.replace(req, model=m.id))
     if m.cost_class == FREE:
         quota.check(settings, prov.name, prov.label, prov.quota())

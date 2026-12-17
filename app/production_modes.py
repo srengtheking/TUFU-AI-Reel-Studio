@@ -22,7 +22,8 @@ def modes(settings: Settings) -> list[dict]:
          "estimate": {"shot": capacity.shot_minutes(settings, 5.0)}},
         {"id": "short_film", "link": "#/movies", "method": video or STILLS, "generated_video": bool(video), "ready": True, "estimate": film},
         {"id": "series", "link": "#/movies", "method": video or STILLS, "generated_video": bool(video), "ready": True,
-         "identity": "reference sheets, fixed descriptions and story memory are shared by all episodes; the video model here reads text only, so faces can differ",
+         "identity": "reference sheets, fixed descriptions and story memory are shared by all episodes; faces can differ; "
+                     "\"Keep the character's look\" in the AI Movie Director keeps clothes, hair and age closer, not the face",
          "estimate": film},
         {"id": "manual", "link": "#/create/text", "method": "your_choice", "generated_video": False, "ready": True, "estimate": None},
     ]

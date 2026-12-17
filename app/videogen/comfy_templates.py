@@ -8,6 +8,10 @@ Transcribed from the official ComfyUI examples (downloaded and read 2026-12-06):
   diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors, text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors,
   vae/wan_2.1_vae.safetensors (Comfy-Org/Wan_2.1_ComfyUI_repackaged, Apache-2.0). 480p, 16 fps, text-to-video only.
   The only template meant for a 4 GB card (RTX 2050 class): ComfyUI offloads the text encoder and weights to RAM.
+* Wan 2.1 VACE 1.3B: nodes WanVaceToVideo and TrimVideoLatent (comfy_extras/nodes_wan.py), weights
+  diffusion_models/wan2.1_vace_1.3B_fp16.safetensors from the same repository, Apache-2.0. Text plus one reference picture of a person.
+  Tested on an RTX 2050 (2026-12-17): clothes, hair and age stay closer to the picture;
+  the face can still differ between shots.
 * LTX-Video 2B 0.9.5: https://comfyanonymous.github.io/ComfyUI_examples/ltxv/ (ltxv_text_to_video_0.9.5.json,
   ltxv_image_to_video_simple.0.9.5.json). Files: checkpoints/ltx-video-2b-v0.9.5.safetensors,
   text_encoders/t5xxl_fp16.safetensors.
@@ -57,6 +61,11 @@ TEMPLATES = {
         {"diffusion_models": "wan2.1_t2v_1.3B_fp16.safetensors", "text_encoders": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
          "vae": "wan_2.1_vae.safetensors"}, 4, "https://comfyanonymous.github.io/ComfyUI_examples/wan/",
         "Wan 2.1 weights: Apache-2.0 (Wan-AI model card)", fps=16, modes=("text",), min_vram_gb=4.0),
+    "wan21-vace-1.3b": Template(
+        "wan21-vace-1.3b", "Wan 2.1 VACE 1.3B (character reference, 4 GB GPUs)", {"9:16": (480, 832), "16:9": (832, 480), "1:1": (624, 624)},
+        {"diffusion_models": "wan2.1_vace_1.3B_fp16.safetensors", "text_encoders": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+         "vae": "wan_2.1_vae.safetensors"}, 4, "https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B",
+        "Wan 2.1 VACE weights: Apache-2.0 (Wan-AI model card)", fps=16, modes=("reference",), min_vram_gb=4.0),
 }
 
 
@@ -81,8 +90,8 @@ def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, secon
     steps = steps or t.steps
     save = {"class_type": "SaveWEBM", "inputs": {"filename_prefix": "tufu", "codec": "vp9", "fps": t.fps, "crf": 16, "images": ["8", 0]}}
     g: dict
-    if tid == "wan21-1.3b":
-        if image:
+    if tid in ("wan21-1.3b", "wan21-vace-1.3b"):
+        if image and tid == "wan21-1.3b":
             raise ValueError("Wan 2.1 T2V 1.3B is text-to-video only")
         g = {
             "37": {"class_type": "UNETLoader", "inputs": {"unet_name": t.files["diffusion_models"], "weight_dtype": "default"}},
@@ -98,6 +107,14 @@ def build(tid: str, *, prompt: str, negative: str, seed: int, aspect: str, secon
             "8": {"class_type": "VAEDecode", "inputs": {"samples": ["3", 0], "vae": ["39", 0]}},
             "47": save,
         }
+        if tid == "wan21-vace-1.3b":  # the reference picture takes one extra latent frame, which is cut off again
+            del g["40"]
+            g["57"] = {"class_type": "LoadImage", "inputs": {"image": image}}
+            g["49"] = {"class_type": "WanVaceToVideo", "inputs": {"positive": ["6", 0], "negative": ["7", 0], "vae": ["39", 0], "width": w, "height": h,
+                                                                  "length": length, "batch_size": 1, "strength": 1.0, "reference_image": ["57", 0]}}
+            g["3"]["inputs"] |= {"positive": ["49", 0], "negative": ["49", 1], "latent_image": ["49", 2]}
+            g["58"] = {"class_type": "TrimVideoLatent", "inputs": {"samples": ["3", 0], "trim_amount": ["49", 3]}}
+            g["8"]["inputs"]["samples"] = ["58", 0]
         return _with_cache(g, cache)
     if tid == "wan22-5b":
         g = {

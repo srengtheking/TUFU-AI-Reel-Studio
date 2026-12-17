@@ -21,6 +21,8 @@
   "dr_mode_manual": "Manual (you edit every shot)",
   "dr_aspect": "Aspect",
   "dr_start_directing": "Start directing",
+  "dr_keep_look": "Keep the character's look",
+  "dr_keep_look_note": "Gives the local video model the character's reference picture. Clothes, hair and age stay closer to it, but the face can still differ between shots. One person per shot. A 5 s shot takes about 22 to 34 minutes.",
   "dr_new_note": "Automatic starts generating at once (free video quota); assisted and manual wait for you.",
   "dr_started": "Directing started",
   "dr_planned": "Plan ready: review it, then press Start",

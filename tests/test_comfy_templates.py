@@ -61,10 +61,10 @@ def test_wan21_low_vram_template_follows_official_example():
 def test_templates_ordered_by_local_vram():
     from app.videogen import comfy_templates as ct
 
-    assert [t.id for t in ct.ordered(0)] == ["wan22-5b", "ltxv-2b", "wan21-1.3b"]  # no local GPU info: unchanged
-    assert [t.id for t in ct.ordered(4.0)] == ["wan21-1.3b", "wan22-5b", "ltxv-2b"]  # RTX 2050 class
-    assert [t.id for t in ct.ordered(12.0)] == ["ltxv-2b", "wan21-1.3b", "wan22-5b"]
-    assert [t.id for t in ct.ordered(24.0)] == ["wan22-5b", "ltxv-2b", "wan21-1.3b"]
+    assert [t.id for t in ct.ordered(0)] == ["wan22-5b", "ltxv-2b", "wan21-1.3b", "wan21-vace-1.3b"]  # no local GPU info: unchanged
+    assert [t.id for t in ct.ordered(4.0)] == ["wan21-1.3b", "wan21-vace-1.3b", "wan22-5b", "ltxv-2b"]  # RTX 2050 class
+    assert [t.id for t in ct.ordered(12.0)] == ["ltxv-2b", "wan21-1.3b", "wan21-vace-1.3b", "wan22-5b"]
+    assert [t.id for t in ct.ordered(24.0)] == ["wan22-5b", "ltxv-2b", "wan21-1.3b", "wan21-vace-1.3b"]
 
 
 def test_server_check_reports_missing_models_and_fills_new_inputs():
@@ -235,3 +235,30 @@ def test_old_requests_keep_their_cache_key():
 
     assert "quality" not in VideoRequest(mode="text", prompt="x").cache_dict()
     assert VideoRequest(mode="text", prompt="x", quality="fast").cache_dict()["quality"] == "fast"
+
+
+def test_vace_graph_uses_the_character_picture_and_cuts_its_frame_off():
+    from app.videogen import comfy_templates as ct
+
+    g = ct.build("wan21-vace-1.3b", prompt="p", negative="", seed=7, aspect="9:16", seconds=5, image="ven.png", cache=0.1)
+    v = g["49"]["inputs"]
+    assert g["49"]["class_type"] == "WanVaceToVideo" and v["reference_image"] == ["57", 0] and g["57"]["inputs"]["image"] == "ven.png"
+    assert (v["width"], v["height"], v["length"]) == (480, 832, 81) and "40" not in g
+    assert g["3"]["inputs"]["latent_image"] == ["49", 2] and g["3"]["inputs"]["model"] == ["90", 0]
+    assert g["8"]["inputs"]["samples"] == ["58", 0] and g["58"]["inputs"]["trim_amount"] == ["49", 3]
+    for node in g.values():
+        for x in node["inputs"].values():
+            if isinstance(x, list) and len(x) == 2 and isinstance(x[0], str):
+                assert x[0] in g
+    assert ct.TEMPLATES["wan21-vace-1.3b"].modes == ("reference",)  # never chosen for a plain text or first-frame request
+
+
+def test_only_the_reference_model_takes_a_character_picture(settings):
+    import dataclasses
+
+    from app import videogen
+    from app.videogen.base import VideoRequest
+
+    s = dataclasses.replace(settings, comfyui_url="http://127.0.0.1:1", comfyui_video_cost="free", video_generation_enabled=True)
+    ids = {mode: [m.id for _, m in videogen.choose(s, VideoRequest(mode=mode, prompt="p"), "comfyui")] for mode in ("text", "reference")}
+    assert ids["reference"] == ["wan21-vace-1.3b"] and "wan21-vace-1.3b" not in ids["text"]

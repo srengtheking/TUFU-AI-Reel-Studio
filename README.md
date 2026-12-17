@@ -329,7 +329,7 @@ line by line; each line is then rewritten as a Cambodian would say it and judged
 sane length) and failing lines stay in English with a note. A failed version can be continued from its saved chapters.
 **Cast and voices**: a character library per story universe (look, fixed seed, reference sheet, Edge TTS voice with
 its own pitch/speed). Reference sheets use the local AI image service when it runs; otherwise they are labelled
-placeholder cards, never called AI images. A vision model compares each sheet with the description and shows what is wrong. The same description does not guarantee the same face in every shot; lip sync and image-to-video need models that are not installed ([what would fit this computer](docs/VIDEO_MODEL_COMPATIBILITY.md)). **Storyboard and scenes**: one frame per scene (AI image when the local
+placeholder cards, never called AI images. A vision model compares each sheet with the description and shows what is wrong. The same description does not guarantee the same face in every shot. "Keep the character's look" in the AI Movie Director gives the local model the reference picture: clothes, hair and age stay closer, the face can still differ. Lip sync and image-to-video need models that are not installed ([what would fit this computer](docs/VIDEO_MODEL_COMPATIBILITY.md)). **Storyboard and scenes**: one frame per scene (AI image when the local
 service runs), scenes rendered as animated stills with each character's voice and Khmer/English captions, cached per
 scene, joined into a rough cut — not AI video. **Finish the movie** adds a title card, credits, music (built-in CC0
 or your own licensed track, ducked under the voices), locally synthesised ambience, loudness normalisation and Khmer +

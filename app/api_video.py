@@ -77,7 +77,7 @@ def video_profiles(aspect: str = Query("9:16", pattern=r"^(9:16|16:9|1:1|4:5)$")
     s = get_settings()
     prov = videogen.provider(s, "comfyui")
     problems = prov.template_problems() if prov.configured()[0] else None  # type: ignore[attr-defined]
-    usable = [t.id for t in comfy_templates.ordered(local_vram_gb(s)) if problems is not None and not problems.get(t.id)]
+    usable = [t.id for t in comfy_templates.ordered(local_vram_gb(s)) if problems is not None and not problems.get(t.id) and "text" in t.modes]
     tid = usable[0] if usable else "wan21-1.3b"
     return {"model": tid, "ready": bool(usable),
             "profiles": quality.describe(s, tid, aspect, seconds, steps=steps, cache=cache, scale=scale)}

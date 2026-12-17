@@ -138,3 +138,9 @@ def test_telegram_director_commands_confirm_before_changing(client, run_jobs, wr
     for cmd in ("/scenes", "/shots 1", "/reviewscene 1", "/movieprogress"):
         assert _handle(settings, bot, msg(cmd)) == "command:" + cmd[1:].split()[0]
     assert "Scene 1" in "\n".join(bot.texts()[-4:]) and "AI Movie Director" in bot.texts()[-1]
+
+
+def test_keep_look_choice_reaches_the_production(client, run_jobs, writer, fakes, monkeypatch, settings):  # noqa: F811
+    p = _setup(client, run_jobs, monkeypatch, settings)
+    assert _direct(client, p, genre="adventure")["settings"]["keep_look"] is False
+    assert _direct(client, p, genre="adventure", keep_look=True)["settings"]["keep_look"] is True

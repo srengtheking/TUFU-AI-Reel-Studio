@@ -79,7 +79,7 @@ function NewDirection({ opts, onDone }) {
   const { t, w } = useI18n();
   const toast = useToast();
   const [projects, setProjects] = useState([]);
-  const [o, setO] = useState({ project_id: "", version: 0, genre: "", mode: "auto", aspect: "9:16", clip_seconds: 5, gen_quality: "high" });
+  const [o, setO] = useState({ project_id: "", version: 0, genre: "", mode: "auto", aspect: "9:16", clip_seconds: 5, gen_quality: "high", keep_look: false });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api("/api/movie-projects").then(setProjects).catch(() => setProjects([]));
@@ -131,6 +131,11 @@ function NewDirection({ opts, onDone }) {
         seconds={o.clip_seconds}
         custom={false}
       />
+      <label className="row" style={{ gap: 6 }}>
+        <input type="checkbox" checked={o.keep_look} aria-describedby="dr-keep-look" onChange={(e) => set("keep_look")(e.target.checked)} />
+        {t("dr_keep_look")}
+      </label>
+      <p className="muted small" id="dr-keep-look">{t("dr_keep_look_note")}</p>
       <p className="muted small">{t("dr_new_note")}</p>
     </section>
   );
