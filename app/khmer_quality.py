@@ -9,6 +9,7 @@ A pass means "no fault found", not "good Khmer": only a person can say that (lan
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import replace
@@ -84,10 +85,10 @@ def judge(settings: Settings, text: str, topic: str = "", kind: str = "narration
         f"You are a strict native Khmer editor. Check this Khmer {kind}" + (f" about: {topic[:300]}" if topic else "") + ".\n"
         "Report only real problems a Khmer reader would notice: words that do not exist, wrong spelling, wrong grammar, unnatural phrases, "
         "other languages inside the Khmer, unfinished sentences, sentences without sense, and wrong meaning"
-        + (" compared with the English source" if source else "") + ". Do not report style preferences, correct names, or numbers. "
+        + (" compared with the source" if source else "") + ". Do not report style preferences, correct names, or numbers. "
         "'quote' is copied character for character from the text. 'better' is the corrected fragment in Khmer that can replace the quote. "
         "'why' is one short English sentence. severity 'error' = wrong or makes no sense; 'minor' = understandable but awkward. "
-        "An empty list is a good answer.\n\n" + (common.untrusted("ENGLISH SOURCE", source, 4000) + "\n" if source else "")
+        "An empty list is a good answer.\n\n" + (common.untrusted("SOURCE", source, 4000) + "\n" if source else "")
         + common.untrusted("KHMER TEXT", text, 6000))
     d = llm.generate_json(replace(ollama.km_settings(settings), text_judge=True), prompt, _SCHEMA, system=common.GUARD, temperature=0.1)
     out = []
@@ -143,14 +144,33 @@ def improve(settings: Settings, text: str, topic: str = "", names: tuple[str, ..
     return second | {"text": fixed, "original": text, "corrected": n, "before": first["issues"]}
 
 
-def polish_lines(settings: Settings, lines: list[dict], story: str = "") -> tuple[list[str], list[dict]]:
+def dialogue_guide(settings: Settings, source: str) -> str:
+    """Only disclose matched spellings. Notes and TTS pronunciations stay local."""
+    from . import lexicon
+    from .assistant import common
+
+    entries = lexicon.entries(settings, "km")
+    names = {e["term"] for e in entries if e["kind"] == "name"}
+    hits = lexicon.find_variants(source, entries)
+    pairs = {(h["found"], h["term"]) for h in hits if re.search("[ក-អ]", h["term"])}
+    ranked = sorted(pairs, key=lambda p: (p[1] not in names, -len(p[0]), p))
+    guide = ("Use natural spoken Cambodian dialogue. Match emotion, age, relationship and politeness when known. "
+             "Keep character names, pronouns, titles, powers and technique names consistent across scenes. "
+             "Avoid literal idioms. Do not invent relationships or add stage directions. "
+             "Use suggested spellings only when the meaning fits.\n")
+    if ranked:
+        guide += common.untrusted("SOURCE AND KHMER SPELLINGS", json.dumps(ranked[:24], ensure_ascii=False), 2400) + "\n"
+    return guide
+
+
+def polish_lines(settings: Settings, lines: list[dict], story: str = "", *, translate: bool = False) -> tuple[list[str], list[dict]]:
     """Film lines were translated word for word; say them as a Cambodian would, then let the second model judge them.
     ``lines``: {"en", "km", "who", "where"}. Returns the best Khmer per line and the problems that remain ({"line": index, ...}).
     A rewritten line is used only when the rules find no error in it."""
     from .assistant import common
     from .providers import llm, ollama
 
-    best, left = [x["km"] for x in lines], []
+    best, left = ["" if translate else x["km"] for x in lines], []
     if not lines or not can_judge(settings):
         return best, left
     s = ollama.km_settings(settings)
@@ -158,18 +178,35 @@ def polish_lines(settings: Settings, lines: list[dict], story: str = "") -> tupl
         "type": "object", "required": ["id", "khmer"], "properties": {"id": {"type": "integer"}, "khmer": {"type": "string"}}}}}}
     for a in range(0, len(lines), 12):
         part = range(a, min(a + 12, len(lines)))
-        table = "\n".join(f"{i}. [{lines[i]['who']}; {lines[i].get('where', '')}] EN: {lines[i]['en']} | DRAFT: {lines[i]['km']}" for i in part)
-        prompt = ("You are a Cambodian screenwriter. The drafts below were translated word for word from English and sound foreign. "
-                  "Write each line again in natural Khmer, as a Cambodian audience expects it in a film. Keep the meaning, the speaker's age and relation "
-                  "(correct pronouns such as តា, ចៅ, លោកតា, ខ្ញុំ) and the length or shorter. Replace English images that make no sense in Khmer by plain words. "
-                  "Dialogue is everyday spoken Khmer, narration is simple literary Khmer. No English words, no notes.\n\n"
-                  + common.untrusted("STORY", story, 1500) + "\n" + common.untrusted("LINES", table, 9000))
+        if translate:
+            table = json.dumps([dict(lines[i], id=i) for i in part], ensure_ascii=False)
+            prompt = ("Translate each source subtitle into Khmer. Detect its language. Return exactly one Khmer line per id. "
+                      "Fit each duration in seconds. Use previous dialogue only as context.\n"
+                      + dialogue_guide(settings, "\n".join(lines[i]["source"] + "\n" + lines[i]["who"] for i in part))
+                      + common.untrusted("PREVIOUS DIALOGUE", story, 1800) + "\n" + common.untrusted("LINES", table, len(table)))
+        else:
+            table = "\n".join(
+                f"{i}. [{lines[i]['who']}; {lines[i].get('where', '')}] EN: {lines[i]['en']} | DRAFT: {lines[i]['km']}" for i in part)
+            prompt = ("You are a Cambodian screenwriter. The drafts below were translated word for word from English and sound foreign. "
+                      "Write each line again in natural Khmer, as a Cambodian audience expects it in a film. Keep the meaning, the speaker's age and relation "
+                      "(correct pronouns such as តា, ចៅ, លោកតា, ខ្ញុំ) and the length or shorter. Replace English images that make no sense in Khmer by plain words. "
+                      "Dialogue is everyday spoken Khmer, narration is simple literary Khmer. No English words, no notes.\n\n"
+                      + common.untrusted("STORY", story, 1500) + "\n" + common.untrusted("LINES", table, 9000))
         d = llm.generate_json(s, prompt, schema, system=common.GUARD, temperature=0.4)
-        for x in d.get("lines") or []:
+        results = d.get("lines") or []
+        if translate and (not isinstance(results, list) or len(results) != len(part)
+                          or any(not isinstance(x, dict) or type(x.get("id")) is not int for x in results)
+                          or {x["id"] for x in results} != set(part)):
+            continue
+        for x in results:
             i, km = x.get("id"), str(x.get("khmer") or "").strip()
-            if i in part and km and len(km) <= max(40, 1.6 * len(best[i])) and not any(q["severity"] == "error" for q in rules(km)["issues"]):
+            if (i in part and km and len(km) <= (500 if translate else max(40, 1.6 * len(best[i])))
+                    and not any(q["severity"] == "error" for q in rules(km)["issues"])):
                 best[i] = km
-        for issue in judge(settings, "\n".join(best[i] for i in part), story[:300], "film dialogue and narration", "\n".join(lines[i]["en"] for i in part)):
+        if translate and not all(best[i] for i in part):
+            continue
+        for issue in judge(settings, "\n".join(best[i] for i in part), "" if translate else story[:300], "film dialogue and narration",
+                           "\n".join(lines[i]["source" if translate else "en"] for i in part)):
             i = next((i for i in part if issue["quote"] in best[i]), None)
             if i is None:
                 continue

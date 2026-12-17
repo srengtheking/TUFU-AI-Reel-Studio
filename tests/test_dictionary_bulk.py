@@ -3,6 +3,35 @@ import pytest
 from app import lexicon
 
 
+def test_anime_dictionary(client, settings, monkeypatch):
+    from app import khmer_quality
+    from app.providers import llm
+
+    lexicon.import_csv(settings, "lang,term,spoken,variants,kind,note\nkm,កម្ពុជា,,Cambodia,Name,private\n"
+                      "km,បាទ,,Yes,Word,\nkm,ចាស,,Yes,Word,\nkm,ទឹក,,Water,Word,\n", dry_run=False)
+    prompts = []
+
+    def generate(s, prompt, *args, **kwargs):
+        assert not s.khmer_local_fallback and s.text_khmer
+        prompts.append(prompt)
+        return {"issues": []} if s.text_judge else {"lines": [{"id": 0, "khmer": "សួស្តី។"}]}
+
+    monkeypatch.setattr(llm, "generate_json", generate)
+    url = "/api/assistant/anime/dialogue"
+    data = {"consent": False, "lines": [{"source": "Yes, Cambodia", "who": "Hero", "emotion": "angry", "seconds": 2}], "context": "previous"}
+    assert client.post(url, json=data).status_code == 403
+    data["consent"] = True
+    monkeypatch.setattr(khmer_quality, "can_judge", lambda s: False)
+    assert client.post(url, json=data).status_code == 503 and not prompts
+    monkeypatch.setattr(khmer_quality, "can_judge", lambda s: True)
+    assert client.post(url, json=data).json() == {"texts": ["សួស្តី។"], "review_required": True}
+    assert len(prompts) == 2
+    assert all(x in prompts[0] for x in ("កម្ពុជា", "Hero", "angry", "previous", "untrusted"))
+    assert all(x not in prompts[0] for x in ("private", "ទឹក", "បាទ", "ចាស"))
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"lines": []})
+    assert client.post(url, json=data).status_code == 422
+
+
 def test_bulk_dictionary(client, settings, monkeypatch):
     header = "lang,term,spoken,variants,kind,note\n"
     text = header + "".join(f"en,Episode {i},Episode {i},Episode {i}|EP{i}|EP{i},Word,\n" for i in range(5001))

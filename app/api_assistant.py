@@ -3,18 +3,20 @@ chat). Read-only by default; endpoints that create something make a NEW job/file
 
 from __future__ import annotations
 
+import re
 import time
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query
 from fastapi.responses import FileResponse
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, StrictBool
 
 from .api import job_out
 from .assistant.anime import Episode, Extract
 from .assistant.episode_voices import SourceVoices
 from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, rights, trends
-from . import languages
+from . import khmer_quality, languages
 from .config import get_settings
 from .db import session
 from .providers import ProviderError
@@ -22,6 +24,37 @@ from .repository import JobRepo
 
 router = APIRouter()
 JOB = r"^[0-9a-f]{32}$"
+
+
+class DialogueCue(BaseModel):
+    source: str = Field(min_length=1, max_length=1000, pattern=r"\S")
+    who: str = Field(default="", max_length=80)
+    emotion: str = Field(default="", max_length=80)
+    seconds: float = Field(gt=0, le=7200)
+
+
+class DialogueRequest(BaseModel):
+    consent: StrictBool
+    lines: list[DialogueCue] = Field(min_length=1, max_length=12)
+    context: str = Field(default="", max_length=1800)
+
+
+@router.post("/api/assistant/anime/dialogue")
+def anime_dialogue(b: DialogueRequest) -> dict:
+    from .assistant.translate import wrong_letters
+
+    if not b.consent:
+        raise HTTPException(403, "Confirm sharing dialogue with Gemini")
+    settings = replace(get_settings(), khmer_local_fallback=False)
+    if not khmer_quality.can_judge(settings):
+        raise HTTPException(503, "Configure Gemini for Khmer dialogue")
+    try:
+        texts, issues = khmer_quality.polish_lines(settings, [x.model_dump() for x in b.lines], b.context, translate=True)
+    except ProviderError as exc:
+        raise HTTPException(503, "Gemini dialogue generation or review failed") from exc
+    if issues or any(not re.search("[ក-អ]", t) or wrong_letters(t, "km") or len(t) > 500 for t in texts):
+        raise HTTPException(422, "Incomplete or flagged Khmer dialogue. Check the source lines and retry.")
+    return {"texts": texts, "review_required": True}
 
 
 @router.post("/api/assistant/anime/voices", status_code=201)

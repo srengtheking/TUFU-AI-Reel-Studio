@@ -40,6 +40,29 @@ export default function Anime() {
     if (i !== j) return x;
     return { ...("speaker" in patch || "preset" in patch ? unlink(x) : x), ...patch };
   }) });
+  const pending = d.lines.map((line, i) => i).filter(i => d.lines[i].source?.trim() && !d.lines[i].text?.trim()).slice(0, 12);
+  async function translateDialogue() {
+    if (!pending.length || !(await ask(t("an_share")))) return;
+    wait(true);
+    fail(null);
+    try {
+      const lines = pending.map(i => {
+        const x = d.lines[i];
+        return { source: x.source, who: x.speaker || "", emotion: x.emotion || "", seconds: x.end - x.start };
+      });
+      const context = d.lines.slice(0, pending[0]).filter(x => x.text?.trim()).slice(-4)
+        .map(x => (x.speaker || "") + ": " + x.text).join("\n").slice(-1800);
+      const { texts } = await api("/api/assistant/anime/dialogue", { method: "POST", json: { consent: true, lines, context } });
+      confirm(false);
+      update(current => current.lines !== d.lines ? current : {
+        ...current, job: null, lines: current.lines.map((x, i) => pending.includes(i) ? { ...x, text: texts[pending.indexOf(i)] } : x),
+      });
+    } catch (e) {
+      fail(e);
+    } finally {
+      wait(false);
+    }
+  }
   async function importTrack(file) {
     if (!(await ask(t("an_replace")))) return;
     wait(true);
@@ -96,6 +119,7 @@ export default function Anime() {
       {d.asset_id && <EpisodeVoices key={d.asset_id + "-" + (d.audio_index || 0)}
         draft={d} authorized={authorized} update={set} busy={busy} wait={wait}
         addPreset={p => setPresets(old => [...old, p])} />}
+      <Button disabled={!pending.length} onClick={translateDialogue}>{t("an_translate")} ({pending.length})</Button>
       {d.lines.map((line, i) => <Card key={i} title={`#${i + 1} · ${line.speaker}`}>
         <div className="grid-2">
           {["start", "end", "source", "text", "speaker"].map(k => <Field key={k} label={t(k === "text" ? "an_km" : "an_" + k)}>
@@ -113,8 +137,8 @@ export default function Anime() {
               {presets.filter(p => p.engine === "voxcpm").map(p => <option key={p.id} value={p.id}>VoxCPM2 · {p.name}</option>)}
             </select>
           </Field>
-          {line.preset ? <Field label={t("an_emotion")}><input value={line.emotion || ""} onChange={e => edit(i, { emotion: e.target.value })} /></Field>
-            : !line.recording && <Field label={t("an_rate")}><input type="number" min="-30" max="30" value={line.rate} onChange={e => edit(i, { rate: +e.target.value })} /></Field>}
+          <Field label={t("an_emotion")}><input maxLength={80} value={line.emotion || ""} onChange={e => edit(i, { emotion: e.target.value })} /></Field>
+          {!line.preset && !line.recording && <Field label={t("an_rate")}><input type="number" min="-30" max="30" value={line.rate} onChange={e => edit(i, { rate: +e.target.value })} /></Field>}
         </div>
         <div className="row gap wrap">
           <Button variant="secondary" onClick={() => pick(i)}>{t("an_record")}</Button>
