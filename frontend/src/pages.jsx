@@ -27,6 +27,7 @@ const MovieStudio = page(() => import("./pages/MovieStudio.jsx"));
 const RealVideo = page(() => import("./pages/RealVideo.jsx"));
 const Director = page(() => import("./pages/Director.jsx"));
 const Translator = page(() => import("./pages/Translator.jsx"));
+const Anime = page(() => import("./pages/Anime.jsx"));
 const Language = page(() => import("./pages/Language.jsx"));
 const ScriptWriter = page(() => import("./pages/ScriptWriter.jsx"));
 const Research = page(() => import("./pages/Research.jsx"));
@@ -86,6 +87,7 @@ export const PAGES = {
   realvideo: () => <RealVideo />,
   director: () => <Director />,
   translator: () => <Translator />,
+  anime: () => <Anime />,
   language: ({ sub }) => <Language tab={sub} key={sub || "review"} />,
   script: () => <ScriptWriter />,
   research: () => <Research />,

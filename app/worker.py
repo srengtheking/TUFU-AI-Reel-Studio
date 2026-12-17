@@ -152,6 +152,18 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .assistant.translate import run as run_translate
 
         return run_translate(ctx)
+    if kind == "anime_voices":
+        from .assistant.episode_voices import run as episode_voices
+
+        return episode_voices(ctx)
+    if kind == "anime_tracks":
+        from .assistant.anime import extract
+
+        return extract(ctx)
+    if kind == "anime_dub":
+        from .assistant.anime import render
+
+        return render(ctx)
     if kind == "translate_draft":
         from .assistant.translate import run_draft
 

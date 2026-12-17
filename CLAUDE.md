@@ -124,3 +124,11 @@ Read [docs/KHMER_QUALITY.md](docs/KHMER_QUALITY.md) and [docs/VIDEO_MODEL_COMPAT
 - Every stock or AI picture must fit the sentence (`visualqc.fits`); another real place, a screenshot, weapons or something impossible is refused. Reels with AI pictures are always held for a person. Never send the owner's uploads to a cloud model.
 - The same text description does not give the same person. Do not claim identity or lip sync without a model that does it.
 - Brand settings live in channel profiles (`app/channels.py`), never in code.
+
+## AI Anime Khmer Dubbing
+
+Read docs/ANIME_KHMER_DUBBING.md and docs/KHMER_VOICE_CLONING_QUALITY.md before changing episode jobs.
+Preserve the video bitstream. Processing permission never implies permission to clone voices or publish.
+Use explicit consent-bearing presets only for reference voices. Never infer consent from detected speakers.
+Keep review copies blocked from publishing until content-specific rights and Telegram approval exist.
+Check decoded frames and both audio tracks with tests/test_anime.py. Tones and simulated voices cannot establish Khmer quality.

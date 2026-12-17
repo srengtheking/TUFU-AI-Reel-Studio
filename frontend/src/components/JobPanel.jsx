@@ -69,7 +69,7 @@ export function JobActions({ job, onChange, onOpenEditor }) {
           {t("download_zip")}
         </a>
       )}
-      {job.status === "done" && (job.files || []).some((f) => f.endsWith(".mp4")) && (
+      {job.status === "done" && job.kind !== "anime_dub" && (job.files || []).some((f) => f.endsWith(".mp4")) && (
         <a className="button ghost" href={`#/publisher/new/${job.id}`}>
           {t("prepare_publish")}
         </a>

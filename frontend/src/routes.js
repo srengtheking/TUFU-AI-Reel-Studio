@@ -70,6 +70,7 @@ export const SECTIONS = {
     icon: "languages",
     pages: [
       ["translator", "n_translator"],
+      ["anime", "n_anime"],
       ["language", "nav_language"],
     ],
   },

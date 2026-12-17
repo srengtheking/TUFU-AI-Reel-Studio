@@ -949,6 +949,9 @@ def media(jid: str, name: str) -> FileResponse:
     p = _output_path(job, name)
     types = {
         ".mp4": "video/mp4",
+        ".m4a": "audio/mp4",
+        ".mkv": "video/x-matroska",
+        ".ass": "text/x-ssa",
         ".srt": "application/x-subrip",
         ".vtt": "text/vtt",
         ".json": "application/json",

@@ -11,6 +11,8 @@ from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, Field
 
 from .api import job_out
+from .assistant.anime import Episode, Extract
+from .assistant.episode_voices import SourceVoices
 from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, rights, trends
 from . import languages
 from .config import get_settings
@@ -20,6 +22,43 @@ from .repository import JobRepo
 
 router = APIRouter()
 JOB = r"^[0-9a-f]{32}$"
+
+
+@router.post("/api/assistant/anime/voices", status_code=201)
+def episode_voices(b: SourceVoices) -> dict:
+    from .repository import AssetRepo
+
+    s = get_settings()
+    asset = AssetRepo(s).get(b.asset_id)
+    if not asset or asset["kind"] != "video" or not asset["has_audio"]:
+        raise HTTPException(400, "Choose a video with audio")
+    if b.character and not s.voice_auto_clone_enabled:
+        raise HTTPException(409, "Automatic voice cloning is disabled")
+    title = f"Character reference · {b.character}" if b.character else "Episode speakers"
+    return job_out(JobRepo(s).create("anime_voices", b.model_dump(), title=title))
+
+
+@router.post("/api/assistant/anime/tracks", status_code=201)
+def anime_tracks(b: Extract) -> dict:
+    if not b.authorized:
+        raise HTTPException(400, "Confirm processing rights")
+    return job_out(JobRepo(get_settings()).create("anime_tracks", b.model_dump(), title="Episode tracks"))
+
+
+@router.post("/api/assistant/anime", status_code=201)
+def anime_dub(b: Episode) -> dict:
+    from .repository import AssetRepo
+
+    settings = get_settings()
+    assets = AssetRepo(settings)
+    for key, kind in [(b.asset_id, "video"), (b.bed, "audio"), *((line.recording, "audio") for line in b.lines)]:
+        if key and (assets.get(key) or {}).get("kind") != kind:
+            raise HTTPException(400, f"Missing {kind} asset")
+    if any(not (line.recording or line.preset) for line in b.lines) and not settings.edge_tts_enabled:
+        raise HTTPException(400, "Edge TTS disabled. Supply recordings for all lines.")
+    return job_out(JobRepo(settings).create("anime_dub", b.model_dump(), title="Khmer dub · " + b.title))
+
+
 FILE = r"^[\w.-]{1,120}\.mp4$"
 def _lang(v: str) -> str:
     """Central language rules (app.languages): Thai and unknown codes are refused with a clear message."""
