@@ -9,11 +9,13 @@ from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import AfterValidator, BaseModel, Field, StrictBool
 
-from .api import job_out
+from .api import _asset_file, job_out
+from .assistant import line_review
 from .assistant.anime import Episode, Extract, LinePreview, line_voice
+from .assistant.anime_auto import AutoDialogue
 from .assistant.episode_voices import SourceVoices
 from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, rights, trends
 from . import khmer_quality, languages
@@ -31,6 +33,9 @@ class DialogueCue(BaseModel):
     who: str = Field(default="", max_length=80)
     emotion: str = Field(default="", max_length=80)
     seconds: float = Field(gt=0, le=7200)
+    character_notes: str = Field(default="", max_length=240)
+    draft: str = Field(default="", max_length=500)
+    measured_seconds: float | None = Field(default=None, gt=0, le=7200)
 
 
 class DialogueRequest(BaseModel):
@@ -49,12 +54,28 @@ def anime_dialogue(b: DialogueRequest) -> dict:
     if not khmer_quality.can_judge(settings):
         raise HTTPException(503, "Configure Gemini for Khmer dialogue")
     try:
-        texts, issues = khmer_quality.polish_lines(settings, [x.model_dump() for x in b.lines], b.context, translate=True)
+        texts, issues = khmer_quality.polish_lines(settings, [x.model_dump(exclude_none=True) for x in b.lines], b.context, translate=True)
     except ProviderError as exc:
         raise HTTPException(503, "Gemini dialogue generation or review failed") from exc
     if issues or any(not re.search("[ក-អ]", t) or wrong_letters(t, "km") or len(t) > 500 for t in texts):
         raise HTTPException(422, "Incomplete or flagged Khmer dialogue. Check the source lines and retry.")
+    for line, text in zip(b.lines, texts, strict=True):
+        if line.draft and len("".join(text.split())) >= len("".join(line.draft.split())):
+            raise HTTPException(422, "Gemini did not produce a shorter version. The original is unchanged.")
     return {"texts": texts, "review_required": True}
+
+
+@router.post("/api/assistant/anime/auto", status_code=201)
+def anime_auto(b: AutoDialogue) -> dict:
+    from .repository import AssetRepo
+
+    if not b.authorized:
+        raise HTTPException(403, "Confirm permission to process the episode")
+    settings = get_settings()
+    asset = AssetRepo(settings).get(b.asset_id)
+    if not asset or asset["kind"] != "video" or not asset["has_audio"]:
+        raise HTTPException(400, "Choose a video with audio")
+    return job_out(JobRepo(settings).create("anime_auto", b.model_dump(), title="Detect episode dialogue"))
 
 
 @router.post("/api/assistant/anime/voices", status_code=201)
@@ -78,6 +99,23 @@ def anime_tracks(b: Extract) -> dict:
     return job_out(JobRepo(get_settings()).create("anime_tracks", b.model_dump(), title="Episode tracks"))
 
 
+@router.post("/api/assistant/anime/original")
+def anime_original(b: line_review.OriginalCue) -> Response:
+    from .media.ffmpeg import FFmpegError
+    from .repository import AssetRepo
+
+    if not b.authorized:
+        raise HTTPException(403, "Confirm permission for this source")
+    settings = get_settings()
+    if (AssetRepo(settings).get(b.asset_id) or {}).get("kind") != "video":
+        raise HTTPException(400, "Choose a video")
+    try:
+        audio, headers = line_review.review(settings, _asset_file(b.asset_id, "original"), b)
+    except (ProviderError, FFmpegError) as exc:
+        raise HTTPException(422, "Check the audio track and select up to 30 seconds") from exc
+    return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store", **headers})
+
+
 @router.post("/api/assistant/anime/preview")
 def anime_preview(b: LinePreview) -> FileResponse:
     from . import voices
@@ -98,8 +136,19 @@ def anime_preview(b: LinePreview) -> FileResponse:
         raise HTTPException(400, str(exc)) from exc
     except FFmpegError as exc:
         raise HTTPException(422, "Cannot read preview audio") from exc
-    return FileResponse(path, media_type="audio/wav" if path.suffix == ".wav" else "audio/mpeg",
-                        headers={"X-Audio-Seconds": str(duration), "Cache-Control": "no-store"})
+    headers = {"X-Audio-Seconds": str(duration), "Cache-Control": "no-store"}
+    if b.compare_asset and spec.ref_path and 1 <= duration <= 30 and 1 <= line.end - line.start <= 30:
+        from .repository import AssetRepo
+
+        if (AssetRepo(settings).get(b.compare_asset) or {}).get("kind") == "video":
+            cue = line_review.OriginalCue(asset_id=b.compare_asset, audio_index=b.audio_index, authorized=b.authorized,
+                                          start=line.start, end=line.end)
+            try:
+                _, extra = line_review.review(settings, _asset_file(b.compare_asset, "original"), cue, path)
+                headers.update(extra)
+            except (ProviderError, FFmpegError):
+                pass  # The preview is still usable without a score.
+    return FileResponse(path, media_type="audio/wav" if path.suffix == ".wav" else "audio/mpeg", headers=headers)
 
 
 @router.post("/api/assistant/anime", status_code=201)
@@ -533,6 +582,20 @@ def translate_render(b: TranslateRenderIn) -> dict:
 
 # ------------------------------------------------------------------ YouTube Trend Finder (official API only)
 REGION = r"^[A-Z]{2}$"
+
+
+@router.get("/api/anime/channels")
+def anime_channels() -> dict:
+    return trends.ANIME_CHANNELS
+
+
+@router.get("/api/anime/search")
+def anime_search(channel: str = Query(max_length=32), q: str = Query(default="", max_length=100),
+                 page: str = Query(default="", max_length=512)) -> dict:
+    try:
+        return trends.anime_search(get_settings(), channel, q, page)
+    except ProviderError as exc:
+        raise _err(exc) from exc
 
 
 @router.get("/api/trends/status")

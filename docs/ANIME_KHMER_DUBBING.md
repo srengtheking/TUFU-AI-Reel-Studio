@@ -2,6 +2,18 @@
 
 This is a review workflow inside TUFU AI Reel Studio. It operates on library assets and produces new files. It never starts a model download or posts a video. Use recordings to work locally without an API key.
 
+## Start from a link
+
+Choose **Paste video link**, paste the public video URL, confirm reuse permission and select **Import video**. Studio downloads a local copy into the media library or reuses an existing import. Preview it and select **Use this** to change the episode video. Closing the dialog leaves the editor unchanged. A queued download continues in the background.
+
+Direct video links, publicly shared Google Drive files and supported public platform links use the same [import rules](../URL_IMPORT.md) as Automatic Reels. Private, sign-in-only and protected videos require an authorized local copy. Voice cloning still requires separate permission.
+
+## Fill the dialogue automatically
+
+Select a video or import a link, confirm processing permission and click **Auto-detect & draft Khmer**. Confirm the text disclosure for Gemini. **Detect locally only** skips Gemini. Studio prefers a matching embedded text subtitle track, then falls back to local Whisper. Use the transcription checkbox to ignore subtitles. Choose the audio track under the track inspection controls for a multilingual file. The editor supports up to 300 cues and two hours per job.
+
+The worker fills start, end, original, speaker, default voice and available emotion estimates. It processes Khmer drafts in batches of up to 12. If Gemini is unavailable, the source lines remain editable. Use the blank-line translation button to retry. S1 and S2 denote estimated speaker groups, not character identities. A question mark marks a line without a reliable assignment. Listening, rendering, online speech and authorized cloning remain separate actions.
+
 ## Check dialogue before rendering
 
 Open **Anime → Dialogue checks**. The first ten issue links jump to their dialogue rows. Check the character, Khmer text, voice and time range. Overlaps are warnings because two characters may intentionally speak together. A review copy supports up to 300 lines.
@@ -9,6 +21,25 @@ Open **Anime → Dialogue checks**. The first ten issue links jump to their dial
 Confirm performance rights, select a local preset or explicitly enable online speech, then use **Preview voice**. Online speech sends the line to Edge. Recordings play directly. The duration shown compares the take with its time slot. A generated preview can differ from a fresh performance. Shorten the line or extend its end if the required speed exceeds 1.15×. The renderer measures each final take and stops before background separation if it cannot fit.
 
 Listen for pronunciation, natural phrasing, emotion and similarity to the authorized reference. Timing checks cannot verify these qualities.
+
+## Review one performance
+
+1. Select a video and the correct audio track. Set the character and cue times. Confirm processing permission, then use **Listen to original** to hear up to 30 seconds of that track.
+2. For a clear solo line of 1–30 seconds, choose **Estimate emotion**. A supported suggestion can be applied to the line. Listen first, especially where music or multiple voices are present. The optional IEMOCAP model learned from acted English. Its output is an estimate and can be unavailable. An emotion hint guides Gemini and VoxCPM2. It does not change a supplied recording.
+3. Choose an authorized cloned preset, confirm rights again after editing, then use **Compare clone** under the original player. Play the original and Khmer preview in turn. When the local ECAPA model is available, Studio also shows the cosine between their speaker embeddings. This is a relative measure, never an identity check or a percentage. The comparison uses the selected track including any music. These actions do not create a new voice preset.
+4. Add pronouns, relationships and register under **Character notes**. Notes are saved in this browser's episode draft, keyed by character name. They clear when switching to another video. Only notes for the requested speakers accompany the Gemini dialogue request.
+5. Use **Suggest shorter Khmer** for a generated line. Preview first to include measured timing. Review the proposal against the source, then choose **Use shorter line** or **Keep current line**. Preview the accepted wording again because character count cannot establish speech duration. Gemini receives the confirmed text and context without video or audio.
+
+## Check an episode automatically
+
+After assigning speakers and reviewing the translation and authorized voices, turn on **Khmer dubbing quality** near the bottom of the Anime page. This applies to the next render. Check the background selection as usual. Dialogue-only output omits music. Choose a supplied music and effects track or installed Demucs for background audio.
+
+* For non-overlapping 1–30 second preset lines, Studio can suggest the source emotion for this render when the emotion field is blank. A manually entered direction wins. A cloned voice needs its own consent-bearing preset. The original track can contain music and other speakers.
+* Generated takes get one additional attempt for a synthesis or decoding failure, near silence, a required speed over 1.15× or an ECAPA cosine below 0.25. This threshold is a retry heuristic. It has not been validated for cross-language identity. Among usable takes, the renderer prefers higher measured similarity. Recordings are never regenerated. Edge can receive another request only when online speech was enabled.
+* The separate Gemini option allows up to three shortening requests per job for overlong generated lines. Gemini receives the disclosed text and timing data. Only shorter candidates that pass the text checks and preserve digit groups are eligible. The selected wording goes into the review subtitles and speech. The original editor draft stays intact.
+* When local Whisper is ready, it listens to selected takes up to 30 seconds with vocabulary prompts and dictionary corrections disabled. Studio compares the transcript with expected spoken text after removing spaces and punctuation. A sequence match below 0.70 is flagged for listening. Recognition errors can cause false alarms. No model download is requested.
+
+Open **quality.json** or expand lines under the completed job. The report uses editor line numbers and lists retry results, selected wording, spoken forms and available measurements. Missing checks do not count as approval. If silence, unreadable audio, synthesis failure or an overlong line remains, the job returns a report only with `rendered: false`. Correct those lines before rendering again. Successful videos remain review-only.
 
 ## Start on Windows
 

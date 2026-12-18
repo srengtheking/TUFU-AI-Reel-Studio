@@ -1,6 +1,6 @@
 import { FiArrowLeft, FiCalendar, FiFilm, FiSearch } from "react-icons/fi";
 import { useCallback, useEffect, useState } from "react";
-import { api, fmtDate, isActive } from "../api.js";
+import { api, fmtDate, isActive, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { openStoryboard } from "../lib/draft.js";
 import { JobActions, JobPanel } from "../components/JobPanel.jsx";
@@ -63,9 +63,9 @@ export function openInEditor(job) {
   if ((job.kind === "story" || job.kind === "auto") && p.storyboard) {
     openStoryboard(p.storyboard, { options: p.options, title: p.title || job.title });
   } else if (job.kind === "long") {
-    localStorage.setItem(
+    saveLocal(
       "tufu.draft.long",
-      JSON.stringify({
+      {
         video_asset_id: p.video_asset_id,
         clips: p.clips,
         transcript: p.transcript,
@@ -74,7 +74,7 @@ export function openInEditor(job) {
         options: p.options,
         lang: p.lang,
         title: p.title || job.title,
-      }),
+      },
     );
     location.hash = "#/create/long";
   }

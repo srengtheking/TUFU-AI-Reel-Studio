@@ -27,6 +27,7 @@ CATEGORIES: dict[str, tuple[tuple[str, ...], float, bool]] = {
 }
 HEAVY_KINDS = {
     "anime_dub",
+    "anime_auto",
     "anime_voices",
     "story",
     "long",

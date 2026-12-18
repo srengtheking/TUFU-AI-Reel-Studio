@@ -18,7 +18,7 @@ const options = {
   outdir: "dist/assets",
   chunkNames: "c-[name]-[hash]",
   assetNames: "f-[name]-[hash]",
-  loader: { ".js": "jsx", ".woff2": "file" },
+  loader: { ".js": "jsx", ".woff2": "file", ".webp": "file" },
   jsx: "automatic",
   target: ["es2020"],
   define: { "process.env.NODE_ENV": watch ? '"development"' : '"production"' },

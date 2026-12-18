@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, loadLocal, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import ReelsAuto from "./ReelsAuto.jsx";
+import VideoLink from "../components/VideoLink.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import {
   RenderSettings,
@@ -59,6 +60,16 @@ export default function CreateLong({ initial }) {
   const player = useRef(null);
   const { job: analysis } = useJob(analysisJob);
   const video = videoId ? assets[videoId] : null;
+  function chooseVideo(id) {
+    setPicker(false);
+    reload();
+    if (id === videoId) return;
+    setVideoId(id);
+    setAnalysisJob(null);
+    setJobId(null);
+    setClips([]);
+    setTranscript([]);
+  }
 
   useEffect(() => {
     api("/api/capabilities")
@@ -179,6 +190,7 @@ export default function CreateLong({ initial }) {
             {video ? <FiRefreshCw aria-hidden="true" /> : <FiPlus aria-hidden="true" />}
             {t("choose_media")} ({t("video")})
           </button>
+          <VideoLink onUse={chooseVideo} />
           {video && (
             <span className="muted">
               {video.original_name} · {fmtTime(video.duration)} · {video.width}×
@@ -264,14 +276,7 @@ export default function CreateLong({ initial }) {
             multiple={false}
             initial={videoId ? [videoId] : []}
             onClose={() => setPicker(false)}
-            onDone={(ids) => {
-              setVideoId(ids[0]);
-              setPicker(false);
-              setAnalysisJob(null);
-              setClips([]);
-              setTranscript([]);
-              reload();
-            }}
+            onDone={ids => chooseVideo(ids[0])}
           />
         )}
       </section>

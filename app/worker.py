@@ -22,7 +22,8 @@ from .context import JobContext, TimedOut, WorkerShutdown
 from . import heavy, storage
 from .videogen import QuotaPaused
 from .realvideo.production import NeedsOwner
-from .db import migrate
+from . import entitlements
+from .db import migrate, session
 from .media.ffmpeg import Cancelled
 from .providers import ProviderError
 from .repository import JobRepo
@@ -152,6 +153,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .assistant.translate import run as run_translate
 
         return run_translate(ctx)
+    if kind == "anime_auto":
+        from .assistant.anime_auto import run as auto_dialogue
+
+        return auto_dialogue(ctx)
     if kind == "anime_voices":
         from .assistant.episode_voices import run as episode_voices
 
@@ -290,10 +295,18 @@ class Worker:
         log.info(
             "job %s (%s) started attempt %s", job["id"], job["kind"], job["attempts"]
         )
+        uid = job.get("studio_user_id")
+        token = entitlements.actor.set(uid)
         try:
             if job["kind"] in storage.HEAVY_KINDS:
                 storage.guard(self.s, job["kind"])  # low disk: pause and resume later instead of failing midway
             with heavy.patient(ctx.waiting):
+                if uid is not None:
+                    with session(self.s) as c:
+                        reason = entitlements.denial(c, uid)
+                    if reason:
+                        self.repo.fail(job["id"], reason)
+                        return
                 outputs, result = handle(ctx)
             self.repo.finish(job["id"], outputs, result)
             shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
@@ -326,6 +339,7 @@ class Worker:
             log.exception("job %s failed", job["id"])
             self.repo.fail(job["id"], f"{e}\n\n{traceback.format_exc(limit=3)}")
         finally:
+            entitlements.actor.reset(token)
             beat_stop.set()
             self.current = None
 

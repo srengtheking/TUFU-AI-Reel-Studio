@@ -13,6 +13,139 @@ def frames(path):
     return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "hash", "-"])
 
 
+@pytest.mark.parametrize("rewrite", [False, True])
+def test_quality_retry_and_captions(client, settings, media_dir, run_jobs, monkeypatch, rewrite):
+    from app.assistant import dub_quality as qc
+
+    video = upload(client, media_dir / "long.mp4")["id"]
+    preset = VoicePresetRepo(settings).add({"name": "test", "engine": "voxcpm", "lang": "km", "design": "warm"})
+    line = {"speaker": "A", "start": 1, "end": 2, "text": "សួស្តី កម្ពុជា។", "preset": preset["id"]}
+    body = {"asset_id": video, "authorized": True, "title": "test", "quality": True, "allow_shortening": rewrite,
+            "lines": [line, line | {"start": 4, "end": 8, "emotion": "angry"}]}
+    monkeypatch.setattr(voxcpm, "status", lambda s: {"model_present": True})
+    monkeypatch.setattr(qc.client, "status", lambda s: {"emotion_model": {"present": True}})
+    monkeypatch.setattr(qc, "_source", lambda *a: {"X-Delivery": "happy"})
+    monkeypatch.setattr(qc.khmer_quality, "can_judge", lambda s: True)
+    calls = []
+    requests = []
+
+    def polish(s, lines, translate):
+        assert translate and not s.khmer_local_fallback
+        requests.append(lines)
+        return ["សួស្តី។"], []
+
+    def synth(s, text, lang, path, **kw):
+        calls.append((text, kw["seed"], kw["emotion"]))
+        if len(calls) == 3:
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=0.8", str(path)], check=True)
+            return tts.TTSResult(path, .8)
+        return tts.TTSResult(media_dir / "music.wav", 3)
+
+    def listen(s, path, lang, **kw):
+        assert not kw["use_dictionary"] and not s.whisper_allow_download and path.exists()
+        return {"segments": [{"text": "different"}], "model": "mock"}
+
+    monkeypatch.setattr(qc.transcribe, "status", lambda s: {"ready": True})
+    monkeypatch.setattr(qc.transcribe, "transcribe", listen)
+    monkeypatch.setattr(qc.khmer_quality, "polish_lines", polish)
+    monkeypatch.setattr(voxcpm, "synthesize", synth)
+    jid = client.post("/api/assistant/anime", json=body).json()["id"]
+    run_jobs()
+    job = client.get("/api/jobs/" + jid).json()
+    assert job["status"] == "done", job["error"]
+    report = client.get(job["downloads"]["quality.json"]).json()
+    assert job["result"]["rendered"] and report["requires_review"] and report["retried"] == 1
+    assert len(calls) == 3 and len(requests) == int(rewrite)
+    assert calls[0][1] != calls[2][1] and [x[2] for x in calls] == ["happy", "angry", "happy"]
+    first = report["lines"][0]
+    assert first["selected"] == 2 and "pronunciation" in first["flags"]
+    assert first["attempts"][0]["problem"] == "long"
+    expected = "សួស្តី។" if rewrite else line["text"]
+    assert first["text"] == calls[2][0] == expected
+    assert client.get(job["downloads"]["khmer.srt"]).text.splitlines()[2] == expected
+    assert frames(media_dir / "long.mp4") == frames(settings.jobs_dir / jid / "out" / "review.mp4")
+
+
+def test_quality_report_only(client, media_dir, run_jobs, monkeypatch):
+    from app.assistant import dub_quality as qc
+
+    monkeypatch.setattr(qc.transcribe, "status", lambda s: {"ready": False})
+    line = {"speaker": "A", "start": 4, "end": 4.2, "text": "សួស្តី", "recording": upload(client, media_dir / "music.wav")["id"]}
+    body = {"asset_id": upload(client, media_dir / "long.mp4")["id"], "authorized": True, "title": "test", "quality": True,
+            "lines": [line, line | {"start": 1, "end": 1.1}]}
+    jid = client.post("/api/assistant/anime", json=body).json()["id"]
+    run_jobs()
+    job = client.get("/api/jobs/" + jid).json()
+    assert job["status"] == "done" and not job["result"]["rendered"] and job["files"] == ["quality.json"]
+    report = job["result"]["quality"]
+    assert report["blocked"] == 2 and report["retried"] == 0
+    assert [x["number"] for x in report["lines"]] == [1, 2]
+    assert all(x["flags"] == ["long"] for x in report["lines"])
+
+
+def test_quality_keeps_better_clone_and_rejects_silence(client, media_dir, settings, run_jobs, monkeypatch, tmp_path):
+    from app.assistant import dub_quality as qc
+
+    silent = tmp_path / "silent.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=d=2", str(silent)], check=True)
+    ref = upload(client, media_dir / "music.wav")["id"]
+    preset = VoicePresetRepo(settings).add({"name": "test", "engine": "voxcpm", "lang": "km", "ref_asset_id": ref, "consent": "fixture authorization"})
+    line = {"speaker": "A", "start": 1, "end": 4, "text": "សួស្តី", "preset": preset["id"], "emotion": "happy"}
+    body = {"asset_id": upload(client, media_dir / "long.mp4")["id"], "authorized": True, "title": "test", "quality": True,
+            "lines": [line, line | {"start": 5, "end": 8, "preset": None, "recording": upload(client, silent)["id"]}]}
+    monkeypatch.setattr(qc.transcribe, "status", lambda s: {"ready": False})
+    monkeypatch.setattr(voxcpm, "status", lambda s: {"model_present": True})
+    monkeypatch.setattr(voxcpm, "synthesize", lambda *a, **k: tts.TTSResult(media_dir / "music.wav", 3))
+    monkeypatch.setattr(qc.client, "status", lambda s: {"speaker_model": {"present": True}})
+    scores = iter(["0.18", "0.12"])
+    monkeypatch.setattr(qc, "_source", lambda *a: {"X-Speaker-Cosine": next(scores)})
+    jid = client.post("/api/assistant/anime", json=body).json()["id"]
+    run_jobs()
+    result = client.get("/api/jobs/" + jid).json()["result"]
+    assert not result["rendered"] and result["quality"]["retried"] == 1
+    clone, recording = result["quality"]["lines"]
+    assert clone["selected"] == 1 and "similarity" in clone["flags"]
+    assert len(recording["attempts"]) == 1 and "silent" in recording["flags"]
+
+
+def test_original_and_delivery(client, settings, media_dir, monkeypatch):
+    from contextlib import nullcontext
+
+    from app import voices
+    from app.assistant import line_review
+
+    video = upload(client, media_dir / "long.mp4")["id"]
+    cue = {"asset_id": video, "start": 1, "end": 3, "authorized": True, "analyze": True}
+    url = "/api/assistant/anime/original"
+    assert client.post(url, json=cue | {"authorized": False}).status_code == 403
+    assert client.post(url, json=cue | {"end": 32}).status_code == 422
+    assert client.post(url, json=cue | {"audio_index": 7}).status_code == 422
+    monkeypatch.setattr(line_review, "heavy", lambda *a, **k: nullcontext())
+    monkeypatch.setattr(line_review.client, "status", lambda s: {})
+    plain = client.post(url, json=cue)
+    assert plain.content.startswith(b"RIFF") and "X-Delivery" not in plain.headers
+    monkeypatch.setattr(line_review.client, "status", lambda s: {"speaker_model": {"present": True}, "emotion_model": {"present": True}})
+    calls = []
+
+    def local(s, route, body):
+        calls.append(route)
+        if route == "/similarity":
+            assert (s.data_dir / body["b"]).is_file()
+            return {"cosine": .71}
+        assert (s.data_dir / body["path"]).is_file()
+        return {"segments": [{"start": 0, "end": 2, "scores": {"happy": .89, "sad": .11}}]}
+
+    monkeypatch.setattr(line_review.client, "call", local)
+    assert client.post(url, json=cue).headers["X-Delivery"] == "happy"
+    ref = upload(client, media_dir / "music.wav")["id"]
+    preset = VoicePresetRepo(settings).add({"name": "test", "engine": "voxcpm", "lang": "km", "ref_asset_id": ref, "consent": "fixture authorization"})
+    monkeypatch.setattr(voices, "preview", lambda *args: media_dir / "music.wav")
+    line = {"speaker": "A", "start": 1, "end": 3, "text": "សួស្តី", "preset": preset["id"]}
+    res = client.post("/api/assistant/anime/preview", json={"line": line, "authorized": True, "compare_asset": video})
+    assert res.headers["X-Speaker-Cosine"] == "0.710"
+    assert calls == ["/emotion", "/similarity"]
+
+
 def test_line_preview(client, settings, media_dir, monkeypatch):
     from app import voices
 

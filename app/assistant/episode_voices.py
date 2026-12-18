@@ -12,7 +12,7 @@ from ..heavy import heavy
 from ..media.ffmpeg import media_info
 from ..providers import ProviderError
 from ..schemas import CONSENT_MIN
-from ..voiceclean import client, measure, pipeline
+from ..voiceclean import client, expressive, measure, pipeline
 from .anime import Asset
 
 
@@ -92,8 +92,29 @@ def groups(ctx: JobContext, wav: Path, spans: list[dict], audio: np.ndarray) -> 
     return {"method": "pitch", "labels": labels}
 
 
-def run(ctx: JobContext) -> tuple[list[str], dict]:
-    req = SourceVoices.model_validate(ctx.params)
+def _emotions(ctx: JobContext, wav: Path, spans: list[dict]) -> dict[int, str]:
+    s = ctx.settings
+    if not (s.voice_cleaner_enabled and s.voice_auto_emotion_detection and (client.status(s).get("emotion_model") or {}).get("present")):
+        return {}
+    labels = {}
+    try:
+        with heavy(s, "Estimate dialogue emotions", check=ctx.check, uses="voiceclean"):
+            for offset in range(0, len(spans), 24):
+                ctx.check()
+                batch = spans[offset:offset + 24]
+                result = client.call(s, "/emotion", {"path": client.rel(s, wav), "segments": batch, "model": s.voice_emotion_model})
+                by_start = {item["start"]: item["index"] for item in batch}
+                for item in result["segments"]:
+                    label, _ = expressive.label_of(item["scores"])
+                    if label in expressive.EMOTION_CONTROL and item["start"] in by_start:
+                        labels[by_start[item["start"]]] = label
+    except (ProviderError, KeyError, TypeError, ValueError):
+        pass  # Keep any completed estimates. Never invent a missing label.
+    return labels
+
+
+def run(ctx: JobContext, request: SourceVoices | None = None, *, emotions: bool = False) -> tuple[list[str], dict]:
+    req = request or SourceVoices.model_validate(ctx.params)
     s = ctx.settings
     asset, src = ctx.asset_path(req.asset_id, "video")
     if max(t.end for t in req.turns) > media_info(src).duration + 0.05:
@@ -135,7 +156,14 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         pipeline.write_wav(audio, measure.SR, wav)
         ctx.progress(40, "Checking dialogue samples")
         if not req.character:
-            return [], groups(ctx, wav, spans, audio)
+            if not emotions:
+                return [], groups(ctx, wav, spans, audio)
+            try:
+                result = groups(ctx, wav, spans, audio)
+            except ProviderError:
+                result = {"method": "unavailable", "labels": {}}
+            ctx.progress(65, "Estimating delivery")
+            return [], {**result, "emotions": _emotions(ctx, wav, spans)}
         if req.isolate:
             if not s.voice_cleaner_enabled or not (client.status(s).get("demucs") or {}).get("present"):
                 raise ProviderError("Install and start local Demucs or select already isolated dialogue")

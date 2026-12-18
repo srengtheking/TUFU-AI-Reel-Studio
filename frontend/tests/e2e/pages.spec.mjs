@@ -15,8 +15,8 @@ const SIZES = [
 ];
 
 for (const [width, height, lang, theme] of SIZES) {
-  test(`${ALL_PAGES.length} pages at ${width}x${height}, ${lang}, ${theme}`, async ({ browser, baseURL }) => {
-    const page = await browser.newPage({ baseURL, viewport: { width, height } });
+  test(`${ALL_PAGES.length} pages at ${width}x${height}, ${lang}, ${theme}`, async ({ browser, storageState, baseURL }) => {
+    const page = await browser.newPage({ storageState, baseURL, viewport: { width, height } });
     await page.addInitScript(([l, t]) => {
       localStorage.setItem("tufu.uiLang", JSON.stringify(l));
       localStorage.setItem("tufu.theme", JSON.stringify(t));

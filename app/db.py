@@ -872,6 +872,77 @@ MIGRATIONS: list[str] = [
     ALTER TABLE plan_items ADD COLUMN quality TEXT NOT NULL DEFAULT '{}';
     ALTER TABLE plan_items ADD COLUMN ai_script TEXT NOT NULL DEFAULT ''
     """,
+    # v29: Studio login, one-time owner bootstrap and hashed sessions
+    """
+    CREATE TABLE studio_users (
+        id INTEGER PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE NOT NULL,
+        email TEXT UNIQUE COLLATE NOCASE NOT NULL, full_name TEXT NOT NULL,
+        lang TEXT NOT NULL, role TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+        password_hash TEXT NOT NULL, google_sub TEXT UNIQUE, reset_hash TEXT UNIQUE, reset_until REAL,
+        created REAL NOT NULL
+    );
+    CREATE TABLE studio_sessions (
+        digest TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES studio_users(id) ON DELETE CASCADE,
+        expires REAL NOT NULL
+    );
+    CREATE INDEX studio_session_user ON studio_sessions(user_id);
+    CREATE TABLE studio_logins (user_id INTEGER, happened REAL NOT NULL, success INTEGER NOT NULL, client TEXT NOT NULL);
+    CREATE TABLE studio_setup (digest TEXT PRIMARY KEY, expires REAL NOT NULL)
+    """,
+    # v30: one license can activate exactly one account. Existing accounts are unchanged.
+    """
+    CREATE TABLE studio_licenses (
+        id INTEGER PRIMARY KEY, digest TEXT UNIQUE NOT NULL, suffix TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('creator','viewer')),
+        issuer INTEGER NOT NULL REFERENCES studio_users(id), issued REAL NOT NULL,
+        user_id INTEGER UNIQUE REFERENCES studio_users(id), redeemed REAL, revoked REAL
+    )
+    """,
+    # v31: renewable entitlements. Remove v30's UNIQUE(user_id) while retaining every key and its id.
+    """
+    ALTER TABLE studio_users ADD COLUMN trial_started REAL;
+    ALTER TABLE studio_users ADD COLUMN trial_expires REAL;
+    ALTER TABLE studio_users ADD COLUMN trial_used INTEGER NOT NULL DEFAULT 0 CHECK(trial_used IN (0,1));
+    ALTER TABLE studio_users ADD COLUMN legacy_access INTEGER NOT NULL DEFAULT 0 CHECK(legacy_access IN (0,1));
+    UPDATE studio_users SET legacy_access=1 WHERE role!='super_admin' AND NOT EXISTS(
+        SELECT 1 FROM studio_licenses WHERE user_id=studio_users.id);
+    ALTER TABLE studio_licenses RENAME TO studio_keys_v30;
+    CREATE TABLE studio_licenses (
+        id INTEGER PRIMARY KEY, digest TEXT UNIQUE NOT NULL, suffix TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('creator','viewer')),
+        issuer INTEGER NOT NULL REFERENCES studio_users(id), issued REAL NOT NULL,
+        user_id INTEGER REFERENCES studio_users(id), redeemed REAL, revoked REAL,
+        duration TEXT NOT NULL CHECK(duration IN ('DAILY','WEEKLY','MONTHLY','YEARLY','LIFETIME')),
+        units INTEGER NOT NULL DEFAULT 1 CHECK(units=1), effective REAL, expires REAL,
+        note TEXT NOT NULL DEFAULT '', revoked_by INTEGER REFERENCES studio_users(id),
+        CHECK((user_id IS NULL AND redeemed IS NULL AND effective IS NULL AND expires IS NULL) OR
+              (user_id IS NOT NULL AND redeemed IS NOT NULL AND effective IS NOT NULL AND
+               ((duration='LIFETIME' AND expires IS NULL) OR (duration!='LIFETIME' AND expires IS NOT NULL AND expires>effective))))
+    );
+    INSERT INTO studio_licenses(id,digest,suffix,role,issuer,issued,user_id,redeemed,revoked,duration,effective)
+        SELECT id,digest,suffix,role,issuer,issued,user_id,redeemed,revoked,'LIFETIME',redeemed FROM studio_keys_v30;
+    DROP TABLE studio_keys_v30;
+    CREATE INDEX studio_key_by_user ON studio_licenses(user_id,effective);
+    CREATE INDEX studio_trial_end ON studio_users(trial_expires);
+    CREATE TABLE subscription_events (
+        id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES studio_users(id),
+        key_id INTEGER REFERENCES studio_licenses(id), actor INTEGER REFERENCES studio_users(id),
+        event TEXT NOT NULL, happened REAL NOT NULL, effective REAL, expires REAL,
+        unique_event TEXT UNIQUE NOT NULL, seen INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX subscription_feed ON subscription_events(user_id,id);
+    CREATE TABLE subscription_requests (
+        user_id INTEGER PRIMARY KEY REFERENCES studio_users(id), requested REAL NOT NULL
+    );
+    INSERT INTO subscription_events(user_id,key_id,actor,event,happened,effective,unique_event,seen)
+        SELECT user_id,id,user_id,'ACTIVATED',redeemed,effective,'legacy:'||id,1 FROM studio_licenses WHERE user_id IS NOT NULL;
+    INSERT INTO subscription_events(user_id,key_id,event,happened,unique_event,seen)
+        SELECT user_id,id,'REVOKED_EVENT',revoked,'revoked:'||id,1 FROM studio_licenses WHERE revoked IS NOT NULL;
+    ALTER TABLE jobs ADD COLUMN studio_user_id INTEGER REFERENCES studio_users(id);
+    ALTER TABLE publish_jobs ADD COLUMN studio_user_id INTEGER REFERENCES studio_users(id);
+    CREATE INDEX jobs_studio_user ON jobs(studio_user_id);
+    CREATE INDEX publish_studio_user ON publish_jobs(studio_user_id)
+    """,
 ]
 
 
@@ -913,6 +984,19 @@ def migrate(settings: Settings) -> int:
         # after taking the write lock so only one process applies each change.
         with immediate(conn):
             version = conn.execute("PRAGMA user_version").fetchone()[0]
+            if 0 < version < 31 and len(MIGRATIONS) >= 31:
+                # The reserved lock keeps all writers out. A separate reader can
+                # safely copy WAL pages without backing up the open transaction.
+                backup = settings.db_path.with_name(f"before-subscriptions-v31-{time.time_ns()}.sqlite")
+                backup.touch(mode=0o600, exist_ok=False)
+                dest = sqlite3.connect(backup)
+                try:
+                    with session(settings) as src:
+                        src.backup(dest)
+                    if dest.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                        raise sqlite3.DatabaseError("Subscription backup failed verification")
+                finally:
+                    dest.close()
             for i, sql in enumerate(MIGRATIONS[version:], start=version + 1):
                 for stmt in [s.strip() for s in sql.split(";") if s.strip()]:
                     conn.execute(stmt)

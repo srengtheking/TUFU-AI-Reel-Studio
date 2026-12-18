@@ -15,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .. import vault
+from .. import entitlements, vault
 from ..config import Settings
 from ..db import immediate, session
 from ..providers import ProviderError
@@ -139,6 +139,17 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
     Master Agent for accounts you did not allow for autonomous posting and for TikTok's per-post consent).
     ``actor`` "policy" marks an automatic approval: refused while TELEGRAM_REQUIRE_APPROVAL=true (a person must approve).
     Every post is bound to an approval record (``app.approvals``); waiting posts open/join an approval request."""
+    uid = entitlements.actor.get()
+    with session(settings) as c:
+        if uid is None:
+            source_job = c.execute("SELECT studio_user_id FROM jobs WHERE id=?", (video_job_id,)).fetchone()
+            uid = source_job[0] if source_job else None
+        if uid is not None:
+            state = entitlements.account(c, uid)
+            if not state["production"]:
+                raise PublishError(state["status"])
+            if state["role"] != "super_admin":
+                require_approval = True
     acc = accounts.get(settings, account_id)
     if not acc:
         raise PublishError("Unknown social account")
@@ -197,12 +208,15 @@ def create(settings: Settings, *, video_job_id: str, account_id: str, title: str
     with session(settings) as c, immediate(c):
         if c.execute("SELECT 1 FROM publish_jobs WHERE idempotency_key=?", (key,)).fetchone():
             return _decode(c.execute("SELECT * FROM publish_jobs WHERE idempotency_key=?", (key,)).fetchone()), False
+        reason = entitlements.denial(c, uid)
+        if reason:
+            raise PublishError(reason)
         c.execute("INSERT INTO publish_jobs (id, video_job_id, video_file, platform, account_id, status, title, description, "
-                  "hashtags, privacy, options, scheduled_at, approved_at, idempotency_key, created_at, updated_at, message) "
-                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  "hashtags, privacy, options, scheduled_at, approved_at, idempotency_key, created_at, updated_at, message, studio_user_id) "
+                  "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (pid, video_job_id, video_file, acc["platform"], account_id, "queued" if approved else "awaiting_approval",
                    job["title"], job["description"], job["hashtags"], privacy, json.dumps(opts), scheduled_at,
-                   now if approved else None, key, now, now, "" if approved else (hold or "Waiting for your approval")))
+                   now if approved else None, key, now, now, "" if approved else (hold or "Waiting for your approval"), uid))
     from .. import approvals
 
     post = get(settings, pid)
@@ -270,6 +284,8 @@ def _due(j: dict, now: float) -> bool:
     if j["status"] == "retry" and (j["next_attempt_at"] or 0) > now:
         return False
     sched = j["scheduled_at"]
+    if sched and sched > now and j.get("studio_user_id") is not None:
+        return False  # Recheck member access locally when the post is due.
     if sched and sched > now and not (j["platform"] in NATIVE_SCHEDULE and j["options"].get("native_schedule", True)):
         return False
     return True
@@ -314,7 +330,16 @@ def process(settings: Settings, j: dict) -> dict:
             raise CancelledPublish()
 
     polling = j["status"] == "processing"
+
+    def check_membership() -> None:
+        if j.get("studio_user_id") is not None and not polling:
+            with session(settings) as c:
+                reason = entitlements.denial(c, j["studio_user_id"])
+            if reason:
+                raise PublishError(reason)
+
     try:
+        check_membership()
         acc = accounts.get(settings, j["account_id"])
         if not acc:
             raise PublishError("The social account was disconnected")
@@ -346,6 +371,7 @@ def process(settings: Settings, j: dict) -> dict:
             if probs:
                 raise PublishError("Cannot publish: " + "; ".join(probs))
             check()
+            check_membership()
             out = p.publish(ctx)
         done = out.status != "processing"
         if out.status == "processing" and polling and time.time() - (j["state"].get("uploaded_at") or j["updated_at"]) > PROCESSING_TIMEOUT:

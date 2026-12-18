@@ -133,11 +133,13 @@ def transcribe(
     lang: str | None,
     progress: Callable[[float], None] | None = None,
     check: Callable[[], None] | None = None,
+    *,
+    use_dictionary: bool = True,
 ) -> dict:
     from ..heavy import heavy
 
     with heavy(settings, "Whisper transcription", check=check, uses="whisper"):
-        return _transcribe(settings, audio, lang, progress, check)
+        return _transcribe(settings, audio, lang, progress, check, use_dictionary=use_dictionary)
 
 
 def _transcribe(
@@ -146,6 +148,8 @@ def _transcribe(
     lang: str | None,
     progress: Callable[[float], None] | None = None,
     check: Callable[[], None] | None = None,
+    *,
+    use_dictionary: bool = True,
 ) -> dict:
     st = status(settings)
     if not st.get("ready"):
@@ -156,7 +160,7 @@ def _transcribe(
     samples = _read_wav16k(audio)
     from .. import lexicon
 
-    hint = {"initial_prompt": p} if (p := lexicon.whisper_prompt(settings, lang)) else {}  # your vocabulary
+    hint = {"initial_prompt": p} if use_dictionary and (p := lexicon.whisper_prompt(settings, lang)) else {}
     km_ref = _km_model_ref(settings)
     if lang == "km" and km_ref:
         segments, info, detected = None, None, "km"  # user chose Khmer: skip the general model
@@ -180,7 +184,7 @@ def _transcribe(
         used_model = settings.whisper_model_km
     out = []
     fixes = 0
-    vocab = lexicon.entries(settings, detected) if detected in lexicon.LANGS else []
+    vocab = lexicon.entries(settings, detected) if use_dictionary and detected in lexicon.LANGS else []
     total = max(1.0, len(samples) / 16000)
     for seg in segments:
         if check:

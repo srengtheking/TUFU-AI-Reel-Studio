@@ -578,6 +578,38 @@
 .poster small {
   font-size: 0.8em;
 }
+.watch-search {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(200px, 2fr) auto;
+  gap: 10px;
+}
+.watch-search > * {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .watch-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.watch-top {
+  scroll-margin-top: 90px;
+}
+.watch-player, .watch-cover, .watch-cover img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--field);
+  padding: 0;
+}
+.watch-player {
+  max-height: 68vh;
+  margin-bottom: 12px;
+}
+.watch-cover img {
+  object-fit: cover;
+}
 .tl-video {
   width: 100%;
   max-height: 360px;
@@ -1598,3 +1630,12 @@
   display: grid;
   gap: 12px;
 }
+.login-page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 1rem;
+}
+.login-page form.card { width: min(100%, 24rem); padding: 1.75rem; gap: 1rem; }
+.top-actions .top-btn:has(.logout-label) { width: auto; padding-inline: .5rem; gap: .4rem; }
+@media (max-width: 900px) { .logout-label { display: none; } }

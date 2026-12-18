@@ -2,6 +2,7 @@ import { LuArrowRight, LuCaptions, LuClipboardPaste, LuFileUp, LuFilm, LuLanguag
 import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, isActive, loadLocal, saveLocal } from "../api.js";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
+import VideoLink from "../components/VideoLink.jsx";
 import { Button, Card, EmptyState, PageHead, Segmented, Steps } from "../components/kit.jsx";
 import { AssetPicker, ErrorBox, Field, Progress, Select, Toggle, useAssets, useToast } from "../components/ui.jsx";
 import { useI18n } from "../i18n.jsx";
@@ -144,6 +145,10 @@ export default function Translator() {
           ) : (
             <div className="row gap wrap">
               <Button variant="secondary" icon={LuUpload} onClick={() => setPicker(true)}>{t(video ? "tl_other_video" : "tl_choose_video")}</Button>
+              <VideoLink disabled={busy} onUse={id => {
+                reload();
+                if (d.asset !== id) choose({ asset: id });
+              }} />
               {video && <span className="muted small ellipsis">{video.original_name} · {fmtTime(video.duration)}</span>}
             </div>
           )}

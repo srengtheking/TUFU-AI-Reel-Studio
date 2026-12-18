@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
+import { Account, canOpen } from "./Login.jsx";
 import { LuPanelLeftClose, LuPanelLeftOpen, LuX } from "react-icons/lu";
 import { GROUPS, SECTIONS } from "../routes.js";
 import { useI18n } from "../i18n.jsx";
@@ -73,6 +74,8 @@ export default function Sidebar({
 }) {
   const { t } = useI18n();
   const { data: totals } = useOverview();
+  const {user} = useContext(Account);
+  const groups = GROUPS.map(g => ({...g, items:g.items.filter(id=>canOpen(user.role,id))})).filter(g=>g.items.length);
   useEffect(() => {
     document.querySelector("#studio-nav a.active")?.scrollIntoView({ block: "nearest" });
   }, [current]);
@@ -96,7 +99,7 @@ export default function Sidebar({
         </button>
       </div>
       <nav id="studio-nav" aria-label={t("menu")}>
-        {GROUPS.map((g) => (
+        {groups.map((g) => (
           <section key={g.id} aria-labelledby={g.id}>
             <h2 id={g.id}>{t(g.id)}</h2>
             {g.items.map((id) => {

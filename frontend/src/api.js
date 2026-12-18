@@ -33,6 +33,7 @@ export async function api(path, { method = "GET", json, form, signal } = {}) {
   let res;
   try {
     res = await fetch(path, opts);
+    if (res.status === 401) window.dispatchEvent(new Event("tufu:unauthorized"));
   } catch (e) {
     if (e.name === "AbortError") throw e;
     throw new ApiError(
@@ -42,6 +43,8 @@ export async function api(path, { method = "GET", json, form, signal } = {}) {
   }
   const type = res.headers.get("content-type") || "";
   const data = type.includes("application/json") ? await res.json() : res;
+  if (res.status === 403 && /^(LICENSE_|TRIAL_|ACCOUNT_)/.test(data?.code || ""))
+    window.dispatchEvent(new Event("tufu:subscription"));
   if (!res.ok)
     throw new ApiError(
       detailMessage(data && data.detail) || `${res.status} ${res.statusText}`,
@@ -121,9 +124,13 @@ export function fmtDate(ts) {
   return new Date(ts * 1000).toLocaleString();
 }
 
+// Keep the original owner's existing drafts and separate other users' browser state.
+let storageUser = 1;
+export const setStorageUser = id => { storageUser = id; };
+const storageKey = key => storageUser === 1 || key === "tufu.uiLang" ? key : "user." + storageUser + "." + key;
 export function loadLocal(key, fallback) {
   try {
-    const v = localStorage.getItem(key);
+    const v = localStorage.getItem(storageKey(key));
     return v ? JSON.parse(v) : fallback;
   } catch {
     return fallback;
@@ -132,7 +139,7 @@ export function loadLocal(key, fallback) {
 /** Save in this browser; false when its storage is full or blocked. */
 export function storeLocal(key, value) {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(storageKey(key), JSON.stringify(value));
     return true;
   } catch {
     return false;

@@ -50,11 +50,11 @@ test("a decision made in Telegram appears on the open approval", async ({ page }
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0, { timeout: 25_000 });
 });
 
-test("translator: choosing the video keeps a translated subtitle file", async ({ page, request }) => {
+test("translator: choosing the video keeps a translated subtitle file", async ({ page, request, baseURL }) => {
   const clip = join(mkdtempSync(join(tmpdir(), "tufu-media-")), "holiday.mp4");
   execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-t", "2", "-pix_fmt", "yuv420p", clip]);
   const { readFileSync } = await import("node:fs");
-  const up = await request.post("/api/assets", { multipart: { file: { name: "holiday.mp4", mimeType: "video/mp4", buffer: readFileSync(clip) } } });
+  const up = await request.post("/api/assets", { headers:{Origin:new URL(baseURL).origin}, multipart: { file: { name: "holiday.mp4", mimeType: "video/mp4", buffer: readFileSync(clip) } } });
   expect(up.ok()).toBe(true);
   await store(page, "tufu.draft.translator", {
     from: "upload", target: "km", cues: [{ start: 0, end: 2, text: "Hello" }], segments: [{ start: 0, end: 2, source: "Hello", text: "សួស្តី" }], source: "en",

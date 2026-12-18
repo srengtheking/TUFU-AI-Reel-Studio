@@ -132,3 +132,9 @@ Preserve the video bitstream. Processing permission never implies permission to 
 Use explicit consent-bearing presets only for reference voices. Never infer consent from detected speakers.
 Keep review copies blocked from publishing until content-specific rights and Telegram approval exist.
 Check decoded frames and both audio tracks with tests/test_anime.py. Tones and simulated voices cannot establish Khmer quality.
+
+## Studio authentication
+
+Read docs/AUTH.md for setup, migration, Google linking and recovery. Keep account and session enforcement in app/auth.py. Never disable authentication in the deployed app to run tests. Use isolated databases and disposable credentials. Do not log passwords, setup or recovery codes, session cookies or provider tokens. Publishing by creators and administrators must always wait for approval.
+
+The sign-in and setup views use docs/design/login-reference.png. The login.css exception allows cinematic lighting, gradients and shadows on those views and the subscription and expired access panels. Keep trial and license checks in app/entitlements.py. Preserve migration 31 lifetime grants and check user attribution before queued work and scheduled publishing. Registration starts a single seven-day trial without a key. Test with disposable databases and a controlled UTC clock. The remaining Studio pages retain the flat design rules.

@@ -67,6 +67,8 @@ class LinePreview(BaseModel):
     line: Line
     authorized: StrictBool
     online_voice: StrictBool = False
+    compare_asset: Asset | None = None
+    audio_index: int = Field(default=0, ge=0, le=63)
 
 
 def line_voice(settings: Settings, line: Line, online: bool) -> voices.VoiceSpec:
@@ -97,6 +99,9 @@ class Episode(BaseModel):
     bed: Asset | None = None
     demucs: StrictBool = False
     online_voice: StrictBool = False
+    quality: StrictBool = False
+    allow_shortening: StrictBool = False
+    character_notes: dict[str, Annotated[str, Field(max_length=240)]] = Field(default_factory=dict, max_length=300)
     volume: float = Field(default=0.65, ge=0, le=1)
     container: Literal["mp4", "mkv"] = "mp4"
     audio_index: int = Field(default=0, ge=0, le=63)
@@ -164,7 +169,8 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
             if line.recording not in recordings:
                 path = ctx.asset_path(line.recording, "audio")[1]
                 recordings[line.recording] = path, media_info(path).duration
-            fit_speed(line, recordings[line.recording][1], number)
+            if not ep.quality:
+                fit_speed(line, recordings[line.recording][1], number)
     if any(x.preset for x in lines) and not voxcpm.status(ctx.settings).get("model_present"):
         raise ProviderError("Start the local VoxCPM2 service with installed weights or supply recordings")
     ctx.progress(3, "Extracting original audio")
@@ -174,6 +180,17 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
     if bed and abs(media_info(bed).duration - duration) > 0.25:
         raise ProviderError("Background must match the episode length within 250 ms")
 
+    checked: dict[int, tuple[Path, float]] = {}
+    report: dict = {}
+    extras = []
+    if ep.quality:
+        from .dub_quality import prepare
+
+        with ctx.stage(4, 41 if ep.demucs else 68):
+            checked, report = prepare(ctx, ep, src, recordings)
+        extras.append("quality.json")
+        if report["blocked"]:
+            return extras, {"quality": report, "requires_review": True, "rendered": False}
     groups = []
     overlaps = []
     last_end = 0.0
@@ -181,11 +198,14 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         inputs, filters = [], []
         for i, (number, line) in enumerate(ordered[offset:offset + 20]):
             n = offset + i + 1
-            ctx.progress(5 + (44 if ep.demucs else 75) * n / len(lines), f"Dialogue {n}/{len(lines)}")
+            start_pct = (41 if ep.demucs else 68) if ep.quality else 5
+            ctx.progress(start_pct + ((49 if ep.demucs else 80) - start_pct) * n / len(lines), f"Dialogue {n}/{len(lines)}")
             if line.start < last_end:
                 overlaps.append(number)
             last_end = max(last_end, line.end)
-            if line.recording:
+            if ep.quality:
+                path, seconds = checked[number]
+            elif line.recording:
                 path, seconds = recordings[line.recording]
             else:
                 path = ctx.work / f"line-{n}.mp3"
@@ -236,7 +256,8 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
                 "-metadata:s:a:0", "language=khm", "-disposition:a:0", "default", "-disposition:a:1", "0", *extra, video])
     if abs(media_info(audio).duration - duration) > 0.1 or len([x for x in probe(video)["streams"] if x["codec_type"] == "audio"]) != 2:
         raise ProviderError("Check audio duration and track count")
-    return [video.name, audio.name, "original.m4a", *subtitles], {
+    return [video.name, audio.name, "original.m4a", *subtitles, *extras], {
+        **({"quality": report, "rendered": True} if ep.quality else {}),
         "requires_review": True, "overlapping_lines": overlaps, "background": "demucs" if ep.demucs else "supplied" if bed else "none",
         "speakers": sorted({x.speaker for x in lines}), "duration": duration,
     }

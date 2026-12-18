@@ -6,10 +6,36 @@
 # - refuses to start on a PC that was migrated away (data\MIGRATED_AWAY.txt) unless -Force
 # Jobs, scene renders, approvals and the publishing queue resume by themselves; an agent you paused or stopped
 # stays paused/stopped.
-param([switch]$Gpu, [switch]$Cpu, [switch]$Force, [switch]$Build, [switch]$BuildIfNeeded, [switch]$Https, [int]$DockerWaitSec = 600)
+param([switch]$Gpu, [switch]$Cpu, [switch]$Force, [switch]$Build, [switch]$BuildIfNeeded, [switch]$Https, [int]$DockerWaitSec = 600, [switch]$InitLanLogin)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\lib\tufu-common.ps1"
 $root = Get-TufuRoot
+# The local LAN certificate opts this installation into the HTTPS override.
+$lanTls = Join-Path $root "tls\lan"
+if ($InitLanLogin) {
+  $loginFile = Join-Path $lanTls "password.xml"
+  $verifier = Join-Path $lanTls "studio.auth"
+  if ((Test-Path $loginFile) -or (Test-Path $verifier)) { throw "Existing Studio login preserved" }
+  $random = New-Object byte[] 24
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  try { $rng.GetBytes($random) } finally { $rng.Dispose() }
+  $password = [Convert]::ToBase64String($random)
+  $secure = ConvertTo-SecureString $password -AsPlainText -Force
+  [PSCredential]::new("studio", $secure) | Export-Clixml -Path $loginFile -NoClobber
+  $header = "Basic " + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("studio:$password"))
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { $digest = $sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($header)) } finally { $sha.Dispose() }
+  [IO.File]::WriteAllText($verifier, [BitConverter]::ToString($digest).Replace("-", ""))
+  return
+}
+if (Test-Path -LiteralPath $lanTls -PathType Container) {
+  if (!(Test-Path "$lanTls\cert.pem") -or !(Test-Path "$lanTls\key.pem")) {
+    throw "Incomplete LAN certificate in $lanTls"
+  }
+  $Https = $true
+  $env:STUDIO_TLS_DIR = $lanTls
+  $env:STUDIO_BIND = "0.0.0.0"
+}
 if ((Test-Path (Join-Path $root "data\MIGRATED_AWAY.txt")) -and -not $Force) {
   Write-TufuLog "Not starting: this PC was migrated away (data\MIGRATED_AWAY.txt). Use -Force only to roll back." "startup"; exit 2
 }

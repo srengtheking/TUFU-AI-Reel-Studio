@@ -284,6 +284,59 @@ def search(settings: Settings, query: str, region: str, days: int = 7, lang: str
     return out | {"cached": False}
 
 
+ANIME_CHANNELS = {
+    "UCGbshtvS9t-8CW11W7TooQg": "Muse Asia",
+    "UC0wNSTMWIL3qaorLx0jie6A": "Ani-One Asia",
+    "UCejtUitnpnf8Be-v5NuDSLw": "GUNDAM CHANNEL INTL",
+    "UCzGf0DdUJVrsbcWL3e_tK1Q": "Anime! on TMS",
+}
+
+
+def anime_search(settings: Settings, channel: str, query: str, page: str = "") -> dict:
+    """Official public, embeddable uploads only. Playback restrictions remain with the player."""
+    if channel not in ANIME_CHANNELS:
+        raise TrendError("Choose a listed channel")
+    region = settings.trends_region
+    query = " ".join(query.split())
+    key = common.key_of("anime-watch-v2", [region, channel, query, page])
+    if hit := _cached(settings, key, False):
+        return hit
+    params = {"pageToken": page} if page else {}
+    if query:
+        results = _get(settings, "search", {**params, "part": "snippet", "channelId": channel, "type": "video", "videoEmbeddable": "true",
+                                            "videoSyndicated": "true", "regionCode": region, "safeSearch": "moderate",
+                                            "order": "relevance", "maxResults": 25, "q": query})
+        field = "id"
+    else:
+        # Browsing the uploads playlist avoids a costly search request for every page.
+        channels = _get(settings, "channels", {"part": "contentDetails", "id": channel})
+        uploads = next((x.get("contentDetails", {}).get("relatedPlaylists", {}).get("uploads")
+                        for x in channels.get("items", []) if x.get("id") == channel), None)
+        if not uploads:
+            raise TrendError("This channel has no available uploads playlist")
+        results = _get(settings, "playlistItems", {**params, "part": "contentDetails", "playlistId": uploads, "maxResults": 50})
+        field = "contentDetails"
+    ids = [x[field]["videoId"] for x in results.get("items", []) if re.fullmatch(r"[a-zA-Z0-9_-]{11}", (x.get(field) or {}).get("videoId", ""))]
+    videos = []
+    if ids:
+        details = _get(settings, "videos", {"part": "snippet,contentDetails,status", "id": ",".join(ids)})
+        for item in details.get("items", []):
+            st, sn = item.get("status", {}), item.get("snippet", {})
+            restrictions = item.get("contentDetails", {}).get("regionRestriction") or {}
+            if region in restrictions.get("blocked", []) or ("allowed" in restrictions and region not in restrictions["allowed"]):
+                continue
+            if (item.get("id") not in ids or sn.get("channelId") != channel or st.get("privacyStatus") != "public"
+                    or not st.get("embeddable") or sn.get("liveBroadcastContent", "none") != "none"):
+                continue
+            v = video(item)
+            if (v["duration_s"] or 0) < 300 or re.search(r"members? only|ani-one ultra|會員限定", v["title"], re.I):
+                continue
+            videos.append({k: v[k] for k in ("id", "title", "channel", "duration_s", "thumbnail")})
+    out = {"videos": videos, "next": results.get("nextPageToken", "")}
+    common.cache_put(settings, "trends", key, out)
+    return out
+
+
 def ideas(settings: Settings, titles: list[str], keywords: list[str], lang: str = "km", use_llm: bool = True, n: int = 5) -> dict:
     """Original reel ideas inspired by trending keywords. Rule-based without AI; AI output is labelled."""
     kws = [k for k in keywords if k][:10]

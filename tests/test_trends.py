@@ -30,6 +30,62 @@ class Resp:
         return self._d
 
 
+def test_anime_uploads(client, settings, monkeypatch):
+    channel = next(iter(trends.ANIME_CHANNELS))
+    calls = []
+
+    def get(s, endpoint, params):
+        calls.append(endpoint)
+        if endpoint == "channels":
+            return {"items": [{"id": channel, "contentDetails": {"relatedPlaylists": {"uploads": "test-playlist"}}}]}
+        if endpoint == "playlistItems":
+            assert params["playlistId"] == "test-playlist" and params["pageToken"] == "next"
+            return {"items": [{"contentDetails": {"videoId": str(i) * 11}} for i in range(3)]}
+        items = [_item(str(i) * 11, "Video", dur="PT23M") for i in range(3)]
+        for item in items:
+            item["snippet"]["channelId"] = channel
+            item["status"] = {"privacyStatus": "public", "embeddable": True}
+        items[0]["contentDetails"]["regionRestriction"] = {"blocked": [settings.trends_region]}
+        items[1]["contentDetails"]["regionRestriction"] = {"allowed": []}
+        items[2]["contentDetails"]["regionRestriction"] = {"allowed": [settings.trends_region]}
+        return {"items": items}
+
+    monkeypatch.setattr(trends, "_get", get)
+    result = client.get("/api/anime/search", params={"channel": channel, "page": "next"}).json()
+    assert [v["id"] for v in result["videos"]] == ["2" * 11]
+    assert calls == ["channels", "playlistItems", "videos"]
+
+
+def test_anime_catalog(client, monkeypatch):
+    channel = next(iter(client.get("/api/anime/channels").json()))
+    calls = []
+
+    def get(settings, endpoint, params):
+        calls.append(endpoint)
+        ids = [str(i) * 11 for i in range(6)]
+        if endpoint == "search":
+            assert params["channelId"] == channel and params["videoEmbeddable"] == "true"
+            return {"items": [{"id": {"videoId": i}} for i in ids], "nextPageToken": "more"}
+        items = [_item(i, "Episode", dur="PT23M") for i in ids]
+        for item in items:
+            item["status"] = {"privacyStatus": "public", "embeddable": True}
+            item["snippet"]["channelId"] = channel
+        items[1]["status"]["embeddable"] = False
+        items[2]["status"]["privacyStatus"] = "private"
+        items[3]["snippet"]["channelId"] = "other"
+        items[4]["snippet"]["title"] = "Members only"
+        items[5]["contentDetails"]["duration"] = "PT20S"
+        return {"items": items}
+
+    monkeypatch.setattr(trends, "_get", get)
+    assert client.get("/api/anime/search?channel=other").status_code == 400
+    url = "/api/anime/search?channel=" + channel + "&q=episode"
+    data = client.get(url).json()
+    assert data["next"] == "more" and [v["id"] for v in data["videos"]] == ["0" * 11]
+    assert client.get(url).json()["videos"] == data["videos"]
+    assert calls == ["search", "videos"]
+
+
 @pytest.fixture()
 def yt(settings, monkeypatch):
     """API key auth + a recording fake of httpx.get."""

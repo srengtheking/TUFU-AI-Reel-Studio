@@ -393,8 +393,8 @@ def test_other_websites_cannot_change_anything(client, media_dir):
     assert client.post("/api/approvals/0123456789abcdef/cancel", headers={"Origin": "null"}).status_code == 403
     assert client.post("/api/master/stop", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     assert client.get("/api/assets").json() == []
-    # the studio's own pages, on any address it is served from, and tools without an Origin still work
+    # Authenticated requests from the Studio's own HTTPS origins still work.
     for host in ("localhost:8090", "192.168.1.5:8090", "studio.home"):
-        r = client.post("/api/models/pause", json={"name": "x:1b"}, headers={"Host": host, "Origin": f"http://{host}"})
+        r = client.post("/api/models/pause", json={"name": "x:1b"}, headers={"Host": host, "Origin": f"https://{host}"})
         assert r.status_code == 400 and "not downloading" in r.json()["detail"]
     assert client.post("/api/models/pause", json={"name": "x:1b"}).status_code == 400

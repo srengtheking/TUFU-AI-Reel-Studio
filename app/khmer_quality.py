@@ -181,7 +181,10 @@ def polish_lines(settings: Settings, lines: list[dict], story: str = "", *, tran
         if translate:
             table = json.dumps([dict(lines[i], id=i) for i in part], ensure_ascii=False)
             prompt = ("Translate each source subtitle into Khmer. Detect its language. Return exactly one Khmer line per id. "
-                      "Fit each duration in seconds. Use previous dialogue only as context.\n"
+                      "Fit each duration in seconds. Use previous dialogue only as context. Use character_notes for relationship, "
+                      "pronouns and register. Respect the emotion without adding dialogue. When a draft is supplied, rewrite it "
+                      "more briefly in conversational Khmer. Aim for the length ratio seconds / measured_seconds when available. "
+                      "Preserve intent, names, numbers, negations and plot facts. Never cut a word to save time.\n"
                       + dialogue_guide(settings, "\n".join(lines[i]["source"] + "\n" + lines[i]["who"] for i in part))
                       + common.untrusted("PREVIOUS DIALOGUE", story, 1800) + "\n" + common.untrusted("LINES", table, len(table)))
         else:

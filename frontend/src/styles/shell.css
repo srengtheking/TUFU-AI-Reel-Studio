@@ -813,10 +813,15 @@ main {
     padding: 0 8px;
   }
 }
-@media (max-width: 420px) {
-  .profile {
-    display: none;
+@media (max-width: 460px) {
+  .topbar {padding-inline: 5px; gap: 3px}
+  .topbar .top-actions {gap: 0; margin-left: auto}
+  .topbar .top-btn, .topbar .top-actions .top-btn:has(.logout-label) {
+    min-width: 0;
+    width: min(9.4vw, 36px);
+    padding-inline: 2px;
   }
+  .topbar .crumbs {display: none}
 }
 @media (prefers-reduced-motion: reduce) {
   *,

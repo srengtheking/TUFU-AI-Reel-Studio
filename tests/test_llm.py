@@ -134,13 +134,10 @@ def test_topics_and_metadata_report_gemini(settings, gemini_api):
     assert m["source"] == "Gemini (gemini-3.8-flash)" and m["hashtags"] == "#Angkor"
 
 
-def test_api_settings_and_test_endpoint(settings, gemini_api, monkeypatch):
-    from fastapi.testclient import TestClient
-
-    from app.main import app
+def test_api_settings_and_test_endpoint(settings, gemini_api, monkeypatch, client):
     from app.providers import gemini
 
-    c = TestClient(app)
+    c = client
     assert c.put("/api/settings/keys", json={"name": "TEXT_PROVIDER", "value": "cloud"}).status_code == 400
     assert c.put("/api/settings/keys", json={"name": "GEMINI_MODEL", "value": "../x"}).status_code == 400
     assert c.put("/api/settings/keys", json={"name": "GEMINI_MODEL", "value": "gemini-3.5-flash-lite"}).status_code == 200

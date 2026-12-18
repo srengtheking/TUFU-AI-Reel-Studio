@@ -1,7 +1,7 @@
 # TUFU AI Reel Studio
 
 Local-first studio for creating short vertical videos (Reels / Shorts / TikTok) in **English and Khmer (ភាសាខ្មែរ)**.
-Runs on Windows 11 with Docker Desktop (Linux containers), CPU-only by default. Manual creation requires no accounts, paid APIs or cloud hosting. Optional connected providers have their own requirements.
+Runs on Windows 11 with Docker Desktop (Linux containers), CPU-only by default. Manual creation uses a local Studio account. Paid APIs and cloud hosting are optional.
 
 | Mode | What it does |
 |---|---|
@@ -36,6 +36,10 @@ curl.exe http://localhost:8090/api/health
 ```
 
 Open <http://localhost:8090>. First build needs internet (base images, pip/npm packages).
+
+On first use, run `docker compose exec studio python -m app.auth` on the host and enter the one-time code in Studio. Existing HTTPS installations can use their previous Studio password to verify ownership. Complete the administrator form once. See [Authentication and recovery](docs/AUTH.md) for LAN HTTPS, permissions, optional Google login and SQLite migration.
+
+Creators can register without a key for a seven-day trial. Registration exposes the shared project library to new members. Keep Studio on a trusted network. The Super Admin issues renewable Viewer and Creator keys under **Account and security ? License keys**. See [trials, configuration and rollback](docs/AUTH.md#trials-and-licenses).
 
 Optional AI script generation (≈2 GB download, run once):
 
@@ -205,6 +209,8 @@ Use `--correct ID` with the same file list for up to two corrections. A content 
 Task history and reports live in the Git-ignored `.ai-bridge/` and `.codex-runs/` folders. Each CLI uses its existing sign-in and approval settings. Keep credentials and private media out of task prompts and review diffs. A CLI can claim it ran tests even in a text-only review, so treat the independently executed commands as the test evidence.
 
 ## API (summary)
+
+Studio protects project, media and settings endpoints with session cookies. See [authentication](docs/AUTH.md) for login and origin requirements. Anonymous health probes only report readiness.
 
 | Method & path | Purpose |
 |---|---|

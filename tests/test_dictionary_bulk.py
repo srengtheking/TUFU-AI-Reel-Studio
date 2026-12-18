@@ -28,6 +28,12 @@ def test_anime_dictionary(client, settings, monkeypatch):
     assert len(prompts) == 2
     assert all(x in prompts[0] for x in ("កម្ពុជា", "Hero", "angry", "previous", "untrusted"))
     assert all(x not in prompts[0] for x in ("private", "ទឹក", "បាទ", "ចាស"))
+    data["lines"][0].update(character_notes="younger sister", draft="សួស្តី កម្ពុជា។", measured_seconds=3.6)
+    assert client.post(url, json=data).status_code == 200
+    assert "younger sister" in prompts[-2] and "3.6" in prompts[-2] and "សួស្តី កម្ពុជា។" in prompts[-2]
+    data["lines"][0]["draft"] = "សួស្តី។"
+    assert client.post(url, json=data).status_code == 422
+    data["lines"][0].pop("draft")
     monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"lines": []})
     assert client.post(url, json=data).status_code == 422
 

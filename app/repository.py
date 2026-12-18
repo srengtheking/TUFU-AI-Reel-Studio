@@ -8,6 +8,7 @@ import time
 import uuid
 from typing import Any
 
+from . import entitlements
 from .config import Settings
 from .db import immediate, session
 
@@ -43,10 +44,15 @@ class JobRepo:
     ) -> dict:
         now = time.time()
         jid = uuid.uuid4().hex
-        with session(self.s) as c:
+        with session(self.s) as c, immediate(c):
+            uid = entitlements.actor.get()
+            reason = entitlements.denial(c, uid)
+            if reason:
+                from fastapi import HTTPException
+                raise HTTPException(403, reason)
             c.execute(
-                "INSERT INTO jobs (id, kind, title, status, progress, message, params, max_attempts, created_at, updated_at, scheduled_for, notes)"
-                " VALUES (?, ?, ?, 'queued', 0, 'Waiting in queue', ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO jobs (id, kind, title, status, progress, message, params, max_attempts, created_at, updated_at, scheduled_for, notes, studio_user_id)"
+                " VALUES (?, ?, ?, 'queued', 0, 'Waiting in queue', ?, ?, ?, ?, ?, ?, ?)",
                 (
                     jid,
                     kind,
@@ -57,6 +63,7 @@ class JobRepo:
                     now,
                     scheduled_for[:40],
                     notes[:2000],
+                    uid,
                 ),
             )
         return self.get(jid)  # type: ignore[return-value]

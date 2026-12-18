@@ -1,5 +1,6 @@
 import { FiCheck } from "react-icons/fi";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { Account } from "../shell/Login.jsx";
 import { api, fmtDate, isActive } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { ErrorBox, Progress, StatusChip, useToast } from "./ui.jsx";
@@ -39,6 +40,8 @@ export function useJob(id, interval = 1500) {
 }
 
 export function JobActions({ job, onChange, onOpenEditor }) {
+  const {user} = useContext(Account);
+  const owner = user.role === "super_admin";
   const { t } = useI18n();
   const toast = useToast();
   const act = async (path, method = "POST") => {
@@ -49,18 +52,19 @@ export function JobActions({ job, onChange, onOpenEditor }) {
       toast(e.message, "error");
     }
   };
+  if (user.role === "viewer") return null;
   return (
     <div className="row wrap gap">
-      {job.status === "queued" && !job.paused && (
+      {owner && job.status === "queued" && !job.paused && (
         <button className="ghost" onClick={() => act("/pause")}>{t("pause")}</button>
       )}
-      {job.paused && <button onClick={() => act("/resume")}>{t("resume")}</button>}
-      {isActive(job) && (
+      {owner && job.paused && <button onClick={() => act("/resume")}>{t("resume")}</button>}
+      {user.role !== "creator" && isActive(job) && (
         <button className="danger" onClick={() => act("/cancel")}>
           {t("cancel")}
         </button>
       )}
-      {(job.status === "failed" || job.status === "cancelled") &&
+      {owner && (job.status === "failed" || job.status === "cancelled") &&
         job.kind !== "legacy" && (
           <button onClick={() => act("/retry")}>{t("retry")}</button>
         )}
@@ -74,7 +78,7 @@ export function JobActions({ job, onChange, onOpenEditor }) {
           {t("prepare_publish")}
         </a>
       )}
-      {job.status === "done" &&
+      {user.role !== "creator" && job.status === "done" &&
         (job.kind === "story" || job.kind === "long" || job.kind === "auto") && (
           <button
             className="ghost"
@@ -101,7 +105,7 @@ export function JobActions({ job, onChange, onOpenEditor }) {
           {t("open_editor")}
         </button>
       )}
-      {!isActive(job) && (
+      {owner && !isActive(job) && (
         <button
           className="ghost danger-text"
           onClick={async () => {

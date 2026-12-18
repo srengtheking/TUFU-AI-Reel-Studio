@@ -1,5 +1,6 @@
 import { FiBarChart2, FiCheck, FiExternalLink, FiLink, FiRefreshCw, FiSend, FiSettings, FiShare2, FiUsers } from "react-icons/fi";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { Account } from "../shell/Login.jsx";
 import { api, fmtDate } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { Empty, ErrorBox, Field, Select, Spinner, Toggle, useToast } from "../components/ui.jsx";
@@ -227,6 +228,7 @@ function TikTokOptions({ account, value, onChange, duration }) {
 }
 
 export function PublishForm({ videoJobId }) {
+  const {user} = useContext(Account);
   const { t } = useI18n();
   const toast = useToast();
   const accs = usePoll("/api/publish/accounts");
@@ -338,9 +340,9 @@ export function PublishForm({ videoJobId }) {
           })}
           <footer className="row end gap">
             <button className="ghost" onClick={() => submit(false)} disabled={busy || !Object.keys(targets).length}>{t("save_for_approval")}</button>
-            <button onClick={() => submit(true)} disabled={busy || !Object.keys(targets).length}>
+            {user.role === "super_admin" && <button onClick={() => submit(true)} disabled={busy || !Object.keys(targets).length}>
               {busy ? <Spinner /> : <FiSend aria-hidden="true" />} {form.scheduled_at ? t("schedule_now") : t("publish_now")}
-            </button>
+            </button>}
           </footer>
           {results && (
             <ul className="notes">
@@ -349,7 +351,7 @@ export function PublishForm({ videoJobId }) {
                   {(accs.data || []).find((a) => a.id === r.account_id)?.name}: {r.ok ? `${t(`ps_${r.job.status}`)}${r.duplicate ? ` (${t("already_queued")})` : ""}` : r.error}
                 </li>
               ))}
-              <li><a href="#/publisher">{t("nav_publisher")}</a></li>
+              {user.role !== "creator" && <li><a href="#/publisher">{t("nav_publisher")}</a></li>}
             </ul>
           )}
         </section>
@@ -376,6 +378,7 @@ export function PublishForm({ videoJobId }) {
 
 // ---------------------------------------------------------------- Auto publisher dashboard
 export function AutoPublisher() {
+  const {user} = useContext(Account);
   const { t } = useI18n();
   const toast = useToast();
   const [status, setStatus] = useState("");
@@ -434,10 +437,12 @@ export function AutoPublisher() {
                     </td>
                     <td className="row gap wrap">
                       {j.remote_url && <a className="button ghost small" href={j.remote_url} target="_blank" rel="noreferrer noopener"><FiExternalLink aria-hidden="true" /></a>}
+                      {user.role === "super_admin" && <>
                       {j.status === "awaiting_approval" && <button className="small" onClick={async () => (await ask(t("confirm_publish"))) && act(j.id, "approve")}><FiCheck aria-hidden="true" /> {t("approve")}</button>}
                       {["awaiting_approval", "queued", "retry", "uploading"].includes(j.status) && <button className="ghost small" onClick={() => act(j.id, "cancel")}>{t("cancel")}</button>}
                       {["failed", "cancelled"].includes(j.status) && <button className="ghost small" onClick={() => act(j.id, "retry")}>{t("retry")}</button>}
                       {j.status !== "uploading" && <button className="ghost small danger-text" onClick={async () => (await ask(t("confirm_delete_record"), { danger: true })) && act(j.id, "", "DELETE")}>{t("delete")}</button>}
+                      </>}
                     </td>
                   </tr>
                 ))}
