@@ -343,6 +343,7 @@ def analyze(ctx: JobContext, req: AnalyzeRequest) -> tuple[list[str], dict]:
                 selected,
                 wav,
                 detected_lang,
+                **({"subtitle_timing": True} if req.subtitle_timing else {}),
                 progress=ctx.span(48, 85, "Transcribing audio"),
                 check=ctx.check,
             )

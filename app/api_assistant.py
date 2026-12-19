@@ -525,6 +525,7 @@ def translate_draft(b: TranslateDraftIn) -> dict:
         j = JobRepo(s).get(b.analyze_job_id)
         if not j or j["kind"] != "analyze" or j["status"] != "done":
             raise HTTPException(400, "The transcription is not finished")
+        params["keep_timing"] = True
         params["cues"] = (j["result"] or {}).get("transcript") or []
         params["source_lang"] = b.source_lang or (j["result"] or {}).get("language") or ""
         title = j["title"].removeprefix("Analyze: ")

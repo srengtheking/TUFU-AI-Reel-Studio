@@ -14,7 +14,7 @@ import { VideoPicker, useAssistantStatus, useSelectedVideo } from "./Assistant.j
 const KEY = "tufu.draft.translator";
 const START = {
   from: "upload", asset: null, video: null, target: "km", spoken: "auto", analyze: null, draft: null, segments: [], edited: false, cues: [], model: "", source: "",
-  transcriptionModel: "", preset: "", separate: false, bedLevel: 0.65,
+  transcriptionModel: "small", preset: "", separate: false, bedLevel: 0.65,
   audio: "dub", burn: true, gender: "female", rate: 0, volume: 0.15, job: null,
 };
 
@@ -94,7 +94,7 @@ export default function Translator() {
       return startDraft(video);
     }
     return run(async () => {
-      const json = { video_asset_id: d.asset, transcription_model: d.transcriptionModel, target_seconds: 30, transcribe: true, use_llm: false, lang: d.spoken };
+      const json = { video_asset_id: d.asset, subtitle_timing: true, transcription_model: d.transcriptionModel, target_seconds: 30, transcribe: true, use_llm: false, lang: d.spoken };
       const j = await api("/api/analyze", { method: "POST", json });
       asked.current = null;
       set({ analyze: j.id, draft: null, segments: [], edited: false, job: null });
@@ -180,8 +180,8 @@ export default function Translator() {
             )}
             {d.from === "upload" && !d.cues.length && <Field label={"Whisper · " + t("m_model")}>
               <Select value={d.transcriptionModel} onChange={v => set({ transcriptionModel: v, ...(v === "khmer" ? {spoken:"km"} : {}) })}
-                options={[{value:"", label:t("tl_detect")}, ...models.map(value => ({value, label:"Whisper · " + value})),
-                  ...(missingModel ? [{value:d.transcriptionModel, label:t("unavailable")}] : [])]} />
+                options={[{value:"", label:t("tl_detect")}, ...Array.from(new Set(["tiny","base","small","medium","large-v3", ...models, d.transcriptionModel].filter(Boolean)))
+                  .map(value => ({value, label:"Whisper · " + value + (models.includes(value) ? "" : " · " + t("unavailable"))}))]} />
             </Field>}
             <Field label={t("as_target")}>
               <Select value={d.target} onChange={(v) => reset({ target: v, cues: d.cues })} options={langs} />

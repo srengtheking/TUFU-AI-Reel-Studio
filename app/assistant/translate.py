@@ -122,7 +122,7 @@ def run_draft(ctx: JobContext) -> tuple[list[str], dict]:
         cues, source = v["cues"], v["lang"]
     else:
         cues, source = p.get("cues") or [], p.get("source_lang") or ""
-    segs = merge_cues(cues)
+    segs = cues if p.get("keep_timing") else merge_cues(cues)
     if not segs:
         raise ProviderError("There is no transcript to translate. Transcribe the video or paste its subtitles first.")
     source = source if source in common.LANGS else common.script_lang(" ".join(s["text"] for s in segs))

@@ -154,6 +154,26 @@ def _read_wav16k(path: Path):  # type: ignore[no-untyped-def]
     return np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def subtitle_segments(segments):
+    from types import SimpleNamespace
+
+    for segment in segments:
+        if not getattr(segment, "words", None):
+            yield segment
+            continue
+        group = []
+        for word in segment.words:
+            if group and (word.end - group[0].start > 6 or len(("".join(w.word for w in group) + word.word).strip()) > 80):
+                yield SimpleNamespace(start=group[0].start, end=group[-1].end, text="".join(w.word for w in group))
+                group = []
+            group.append(word)
+            if word.word.rstrip().endswith(tuple(".!?,;:។!?")) and word.end > group[0].start:
+                yield SimpleNamespace(start=group[0].start, end=word.end, text="".join(w.word for w in group))
+                group = []
+        if group:
+            yield SimpleNamespace(start=group[0].start, end=group[-1].end, text="".join(w.word for w in group))
+
+
 def transcribe(
     settings: Settings,
     audio: Path,
@@ -162,11 +182,12 @@ def transcribe(
     check: Callable[[], None] | None = None,
     *,
     use_dictionary: bool = True,
+    subtitle_timing: bool = False,
 ) -> dict:
     from ..heavy import heavy
 
     with heavy(settings, "Whisper transcription", check=check, uses="whisper"):
-        return _transcribe(settings, audio, lang, progress, check, use_dictionary=use_dictionary)
+        return _transcribe(settings, audio, lang, progress, check, use_dictionary=use_dictionary, subtitle_timing=subtitle_timing)
 
 
 def _transcribe(
@@ -177,6 +198,7 @@ def _transcribe(
     check: Callable[[], None] | None = None,
     *,
     use_dictionary: bool = True,
+    subtitle_timing: bool = False,
 ) -> dict:
     st = status(settings)
     if not st.get("ready"):
@@ -193,7 +215,7 @@ def _transcribe(
         segments, info, detected = None, None, "km"  # user chose Khmer: skip the general model
     else:
         model = _load(settings, settings.whisper_model)
-        segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=False, **hint)  # type: ignore[attr-defined]
+        segments, info = model.transcribe(samples, language=lang or None, vad_filter=True, word_timestamps=subtitle_timing, **hint)  # type: ignore[attr-defined]
         detected = getattr(info, "language", lang)
     from .. import languages
 
@@ -213,7 +235,7 @@ def _transcribe(
     fixes = 0
     vocab = lexicon.entries(settings, detected) if use_dictionary and detected in lexicon.LANGS else []
     total = max(1.0, len(samples) / 16000)
-    for seg in segments:
+    for seg in subtitle_segments(segments) if subtitle_timing else segments:
         if check:
             check()
         text = seg.text.strip()
