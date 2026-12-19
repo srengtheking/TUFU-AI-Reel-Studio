@@ -22,3 +22,17 @@ def test_context_and_retry(settings, monkeypatch):
     assert khmer_subtitles(settings, rows, None)[0] == ["សួស្តី", "បាទ"]
     with pytest.raises(ProviderError, match="twice"):
         khmer_subtitles(settings, rows, None)
+
+
+def test_picture_filter():
+    import subprocess
+
+    from app.assistant.translate import picture_filter
+
+    for mode in ("box", "blur"):
+        region = dict(mode=mode, x=10, y=50, w=80, h=50)
+        graph = picture_filter((320, 180), region, "ass=captions.ass")
+        assert ("drawbox=x=32:y=90:w=256:h=90" if mode == "box" else "crop=256:90:32:90") in graph
+        assert graph.index("drawbox" if mode == "box" else "overlay") < graph.index("ass=")
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:duration=0.1",
+                        "-vf", picture_filter((320, 180), region), "-f", "null", "-"], check=True)

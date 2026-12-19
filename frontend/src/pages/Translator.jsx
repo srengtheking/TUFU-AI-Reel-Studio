@@ -107,7 +107,7 @@ export default function Translator() {
     set({ analyze: null, draft: null, segments: [], edited: false, cues: [], job: null, ...patch });
   };
   // another video: a translation of its speech is void, a translated subtitle file still belongs to it
-  const choose = (patch) => (d.cues.length ? set({ job: null, ...patch }) : reset(patch));
+  const choose = (patch) => (d.cues.length ? set({ job: null, region: null, ...patch }) : reset({ region: null, ...patch }));
   const readSubtitles = (f) =>
     f &&
     run(async () => {
@@ -123,7 +123,7 @@ export default function Translator() {
       const j = await api("/api/assistant/translate/render", {
         method: "POST",
         json: {
-          ...where, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : d.segments.filter((s) => s.text.trim()),
+          ...where, region: backgroundOnly ? null : d.region, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : d.segments.filter((s) => s.text.trim()),
           audio: backgroundOnly ? "background" : d.audio, burn: !backgroundOnly && d.burn,
           preset_id: backgroundOnly || d.audio === "subtitles" ? "" : d.preset,
           separate_vocals: !backgroundOnly && d.audio === "dub" && d.separate,
@@ -170,7 +170,7 @@ export default function Translator() {
               {video && <span className="muted small ellipsis">{video.original_name} · {fmtTime(video.duration)}</span>}
             </div>
           )}
-          {src && <video ref={player} key={src} className="tl-video" controls playsInline preload="metadata" src={src} aria-label={t("video")} />}
+          {src && <RegionPreview key={src} player={player} src={src} region={d.region} change={region => set({region})} t={t} />}
           <div className="grid-2">
             {d.from === "upload" && !d.cues.length && (
               <Field label={t("tl_spoken")}>
@@ -262,6 +262,7 @@ export default function Translator() {
           <>
             <p className="muted small">{t("tl_check")}</p>
             {(draft?.result?.notes || []).map((n) => <p key={n} className="warn small">{n}</p>)}
+            {!!made?.result?.too_long?.length && <p role="status" className="warn">{t("tl_long")} {made.result.too_long.join(", ")}</p>}
             <TranslationReview d={d} names={names} src={src} set={set} seek={seek} />
           </>
         )}
@@ -367,4 +368,52 @@ function TranslationReview({ d, names, src, set, seek }) {
       })}
     </div>
   </div>;
+}
+
+
+function RegionPreview({ player, src, region, change, t }) {
+  const [ratio, setRatio] = useState(16 / 9);
+  const [drawing, setDrawing] = useState(false);
+  const origin = useRef(null);
+  const point = event => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const percent = value => Math.min(100, Math.max(0, Math.round(value * 1000) / 10));
+    return [percent((event.clientX - rect.left) / rect.width), percent((event.clientY - rect.top) / rect.height)];
+  };
+  function drag(event) {
+    if (!origin.current) return;
+    const [a, b] = origin.current;
+    const [x, y] = point(event);
+    if (Math.abs(a - x) >= 1 && Math.abs(b - y) >= 1)
+      change({mode: region.mode, x: Math.min(a,x), y: Math.min(b,y), w: Math.abs(a-x), h: Math.abs(b-y)});
+  }
+  return <>
+    <div style={{position:"relative", width:"100%", maxWidth:360*ratio, aspectRatio:ratio, margin:"auto"}}>
+      <video ref={player} className="tl-video" controls={!drawing} playsInline preload="metadata" src={src} aria-label={t("video")}
+        style={{display:"block", height:"100%"}} onLoadedMetadata={({currentTarget:v}) => setRatio(v.videoWidth/v.videoHeight)} />
+      {region && <div style={{position:"absolute", inset:0, touchAction:"none", cursor:"crosshair", pointerEvents:drawing ? "auto" : "none"}}
+        onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); origin.current = point(e); }}
+        onPointerMove={drag} onPointerUp={e => { drag(e); origin.current = null; setDrawing(false); }}
+        onLostPointerCapture={() => { origin.current = null; }}>
+        <div style={{position:"absolute", left:region.x+"%", top:region.y+"%", width:region.w+"%", height:region.h+"%",
+          border:"2px solid var(--accent)", pointerEvents:"none"}} />
+      </div>}
+    </div>
+    <Toggle label={t("tl_remove")} checked={!!region} onChange={on => {
+      change(on ? {mode:"box", x:5, y:70, w:90, h:20} : null);
+      setDrawing(on);
+    }} />
+    {region && <>
+      <Segmented label={t("tl_remove")} value={region.mode} onChange={mode => change({...region,mode})}
+        options={["box","blur"].map(value => ({value, label:t(value === "box" ? "tl_box" : "tl_blur")}))} />
+      <Button variant="secondary" onClick={() => setDrawing(!drawing)}>{t(drawing ? "tl_draw_now" : "tl_draw")}</Button>
+      <div className="row gap wrap">{["x","y","w","h"].map(key => {
+        const max = 100 - region[({x:"w", y:"h", w:"x", h:"y"})[key]];
+        return <label key={key}>{key} {Math.round(region[key])}%
+          <input type="range" min={key === "w" || key === "h" ? 1 : 0} max={max} step=".1" value={region[key]}
+            onChange={e => change({...region,[key]: Number(e.target.value)})} />
+        </label>;
+      })}</div>
+    </>}
+  </>;
 }

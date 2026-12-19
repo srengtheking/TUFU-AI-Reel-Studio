@@ -3,8 +3,8 @@
 Shorts first, translation second: the input is a reel that already exists. For reels cut from a long video the
 clip is re-rendered from the source asset with the translated captions (so the original-language captions are not
 burned underneath); other videos keep their picture and get a translated subtitle file + dub track.
-Dubbing uses Edge TTS (online, unofficial) per sentence, placed at the original sentence times and sped up
-(max 1.5x) only when needed. The original output is never modified; results are labelled as AI translation.
+Dubbing uses Edge TTS (online, unofficial) per sentence, placed at the original sentence times and time-fitted
+(0.85–1.25x). The original output is never modified; results are labelled as AI translation.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from ..providers import ProviderError
 from . import common
 from .metadata import common_llm
 
-MAX_TEMPO = 1.5
+MAX_TEMPO = 1.25
 SENT_END = re.compile(r"[.!?។៕。！？]\s*$")
 
 
@@ -93,7 +93,7 @@ def khmer_subtitles(settings: Settings, segs: list[dict], check) -> tuple[list[s
             if check:
                 check()
             result = khmer_quality.improve(settings, line, source=seg["text"])
-            out.append(" ".join(result["text"].split()) or line)
+            out.append(line if wrong_letters(line, "km") else " ".join(result["text"].split()) or line)
     return out, model
 
 
@@ -209,7 +209,7 @@ def _group_dubs(ctx: JobContext, parts: list[tuple[float, Path, float]], dur: fl
         chunk = parts[g:g + 40]
         for k, (start, path, tempo) in enumerate(chunk):
             inputs += ["-i", path.name]
-            fc.append(f"[{k}:a]{f'atempo={tempo:.3f},' if tempo > 1.001 else ''}aresample=48000,adelay={int(start * 1000)}:all=1[d{k}]")
+            fc.append(f"[{k}:a]{f'atempo={tempo:.3f},' if tempo != 1.0 else ''}aresample=48000,adelay={int(start * 1000)}:all=1[d{k}]")
         fc.append("".join(f"[d{k}]" for k in range(len(chunk))) + f"amix=inputs={len(chunk)}:duration=longest:normalize=0,atrim=0:{dur:.3f}[a]")
         wav = ctx.work / f"dub-group-{g}.wav"
         ctx.ffmpeg([*inputs, "-filter_complex", ";".join(fc), "-map", "[a]", "-ar", "48000", wav])
@@ -217,15 +217,42 @@ def _group_dubs(ctx: JobContext, parts: list[tuple[float, Path, float]], dur: fl
     return out
 
 
+def picture_filter(size: tuple[int, int], region: dict | None, subtitles: str = "") -> str:
+    from math import ceil
+
+    width, height = size
+    graph = f"scale={width}:{height},format=yuv420p"
+    if region:
+        x = int(width * region["x"] / 200) * 2
+        y = int(height * region["y"] / 200) * 2
+        w = min(width, ceil(width * (region["x"] + region["w"]) / 200) * 2) - x
+        h = min(height, ceil(height * (region["y"] + region["h"]) / 200) * 2) - y
+        if region["mode"] == "box":
+            graph += f",drawbox=x={x}:y={y}:w={w}:h={h}:color=black:t=fill"
+        else:
+            graph += f",split[base][patch];[patch]crop={w}:{h}:{x}:{y},gblur=sigma=24[soft];[base][soft]overlay={x}:{y}"
+    return graph + ("," + subtitles if subtitles else "") + ",format=yuv420p"
+
+
 def _burn(ctx: JobContext, src: Path, out: Path, cues: list, size: tuple[int, int], fs: int, dur: float) -> None:
     from ..media import captions as cap
     from ..media.ffmpeg import audio_encode_args, mp4_args, video_encode_args
     from ..media.render import ass_filter
 
-    (ctx.work / "captions.ass").write_text(
-        cap.to_ass(cues, size, font=ctx.settings.caption_font, font_size=fs, style="boxed", position="bottom"), encoding="utf-8")
-    ctx.ffmpeg(["-i", src, "-vf", f"scale={size[0]}:{size[1]},{ass_filter(ctx.settings)},format=yuv420p", "-map", "0:v:0", "-map", "0:a:0?",
-                *video_encode_args(crf=20), *audio_encode_args(), *mp4_args(), out], expected=dur, lo=36, hi=68, message="Burning the translated subtitles")
+    from ..media.ffmpeg import media_info
+
+    region = ctx.params.get("region")
+    if cues:
+        font = "Noto Sans Khmer" if ctx.params["target_lang"] == "km" else ctx.settings.caption_font
+        (ctx.work / "captions.ass").write_text(
+            cap.to_ass(cues, size, font=font, font_size=fs, style="boxed", position="bottom"), encoding="utf-8")
+    graph = picture_filter(size, region, ass_filter(ctx.settings) if cues else "")
+    message = "Covering original text" if region else "Preparing picture"
+    if cues:
+        message += " and burning translated subtitles"
+    audio = ["-c:a", "copy"] if ctx.params.get("region") and media_info(src).acodec == "aac" else audio_encode_args()
+    ctx.ffmpeg(["-i", src, "-vf", graph, "-map", "0:v:0", "-map", "0:a:0?", *video_encode_args(crf=20), *audio, *mp4_args(), out],
+               expected=dur, lo=36, hi=68, message=message)
 
 
 def clone_voice(settings: Settings, preset_id: str, target: str) -> voices.VoiceSpec:
@@ -329,6 +356,9 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
 
     if asset_id and clip:
         ctx.progress(36, "Re-rendering the clip with translated captions")
+        burned = opts.captions.enabled
+        if p.get("region"):
+            opts.captions.enabled = False
         off = clip["start"]
         transcript = [TranscriptSegment(start=s["start"] + off, end=s["end"] + off, text=s["text"][:2000]) for s in tsegs]
         sub = ctx.work / "render"
@@ -344,12 +374,16 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
                                                    transcript=transcript, lang="en", options=opts))
         finally:
             ctx.out = real_out
-        shutil.move(str(sub / "reel-1.mp4"), picture)
-        burned = opts.captions.enabled
-    elif p.get("burn"):
-        burned = True
-        _burn(ctx, src_path, picture, subtitle_cues(info.duration), even, round(min(even) * 0.055), info.duration)
-        if src_job["kind"] != "upload":
+        if p.get("region"):
+            clean = sub / "reel-1.mp4"
+            length = media_info(clean).duration
+            _burn(ctx, clean, picture, subtitle_cues(length) if burned else [], size, round(min(size) * 0.055), length)
+        else:
+            shutil.move(str(sub / "reel-1.mp4"), picture)
+    elif p.get("burn") or p.get("region"):
+        burned = bool(p.get("burn"))
+        _burn(ctx, src_path, picture, subtitle_cues(info.duration) if burned else [], even, round(min(even) * 0.055), info.duration)
+        if not p.get("region") and src_job["kind"] != "upload":
             notes.append("The translated subtitles are drawn over the existing picture; subtitles already burned into it stay visible.")
     else:
         burned = False
@@ -368,6 +402,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     (ctx.out / f"{tag}.srt").write_text(cap.to_srt(cues), encoding="utf-8")
     (ctx.out / f"{tag}.vtt").write_text(cap.to_vtt(cues), encoding="utf-8")
     outputs = [f"{tag}.mp4", f"{tag}.srt", f"{tag}.vtt"]
+    too_long: list[int] = []
     voice = ""
     if mode in ("dub", "replace"):
         gender = 1 if p.get("voice_gender") == "male" else 0
@@ -390,11 +425,11 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
                 path = r.path
             else:
                 r = tts.synthesize(ctx.settings, lexicon.spoken_for(ctx.settings, s["text"], target)[0], target, voice, rate, path)
-            nxt = tsegs[i + 1]["start"] if i + 1 < len(tsegs) else dur
-            slot = max(0.4, nxt - s["start"] - 0.05)
-            tempo = min(MAX_TEMPO, max(1.0, r.duration / slot))
-            if r.duration / tempo > slot + 0.3:
-                notes.append(f"Sentence {i + 1} is longer than its time slot even at {MAX_TEMPO}x; it overlaps the next one.")
+            slot = max(0.001, min(dur, s["end"]) - s["start"])
+            tempo = round(min(MAX_TEMPO, max(0.85, r.duration / slot)), 3)
+            if r.duration > slot * MAX_TEMPO:
+                too_long.append(i + 1)
+                notes.append(f"Sentence {i + 1} is too long even at {MAX_TEMPO}x. Shorten the translation.")
             parts.append((s["start"], path, tempo))
         parts = _group_dubs(ctx, parts, dur)
         orig_vol = 0.0 if mode == "replace" or not info.has_audio else max(0.0, min(1.0, float(p.get("original_volume", 0.15))))
@@ -402,7 +437,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         fc = []
         for k, (start, path, tempo) in enumerate(parts, start=1):
             inputs += ["-i", str(path)]
-            atempo = f"atempo={tempo:.3f}," if tempo > 1.001 else ""
+            atempo = f"atempo={tempo:.3f}," if tempo != 1.0 else ""
             fc.append(f"[{k}:a]{atempo}aresample=48000,adelay={int(start * 1000)}:all=1[d{k}]")
         mix = "".join(f"[d{k}]" for k in range(1, len(parts) + 1))
         n = len(parts)
@@ -441,7 +476,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     return outputs, {
         "translation_of": {"job_id": src_job["id"], "file": file, "asset_id": p.get("asset_id") or None}, "source_lang": source_lang, "target_lang": target,
         "separate_vocals": bool(p.get("separate_vocals")), "requires_review": bool(clone or p.get("separate_vocals")),
-        "language": target, "audio": mode, "voice": voice, "model": model, "captions_burned": burned, "notes": notes,
+        "language": target, "audio": mode, "voice": voice, "model": model, "too_long": too_long, "captions_burned": burned, "notes": notes,
         "edited": bool(edited), "label": "AI-translated " + ("voice and subtitles" if mode != "subtitles" else "subtitles") + " (machine translation, review before publishing)",
         "clips": [{"file": f"{tag}.mp4", "srt": f"{tag}.srt", "title": title, "transcript": " ".join(texts)[:1500],
                    "verify": v}],

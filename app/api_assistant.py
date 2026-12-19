@@ -545,10 +545,25 @@ class SegmentIn(CueIn):
     source: str = Field(default="", max_length=2000)
 
 
+class TextRegion(BaseModel):
+    mode: str = Field(pattern="^(box|blur)$")
+    x: float = Field(ge=0, lt=100)
+    y: float = Field(ge=0, lt=100)
+    w: float = Field(gt=0, le=100)
+    h: float = Field(gt=0, le=100)
+
+    @model_validator(mode="after")
+    def bounds(self) -> TextRegion:
+        if self.x + self.w > 100.000001 or self.y + self.h > 100.000001:
+            raise ValueError("Select a rectangle inside the video.")
+        return self
+
+
 class TranslateRenderIn(BaseModel):
     """Render a reviewed translation over a finished reel or an uploaded video."""
 
     target_lang: LangCode
+    region: TextRegion | None = None
     segments: list[SegmentIn] = Field(max_length=5000)
     job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
     file: str = Field(default="", pattern=r"^([\w.-]{1,120}\.mp4)?$")

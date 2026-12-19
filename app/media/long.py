@@ -544,7 +544,7 @@ def render_long(ctx: JobContext, req: LongRenderRequest) -> tuple[list[str], dic
                 cap.to_ass(
                     burn,
                     (W, H),
-                    font=ctx.settings.caption_font,
+                    font="Noto Sans Khmer" if ctx.params.get("target_lang") == "km" else ctx.settings.caption_font,
                     font_size=fs,
                     style=co.style,
                     position=co.position,
