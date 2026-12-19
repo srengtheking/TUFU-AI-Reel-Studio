@@ -4,11 +4,14 @@ import { Button, Card, PageHead } from "../components/kit.jsx";
 import { AssetPicker, ErrorBox, Field, Progress, Toggle, useAssets } from "../components/ui.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import EpisodeVoices from "../components/EpisodeVoices.jsx";
+import LocalVideo from "../components/LocalVideo.jsx";
 import VideoLink from "../components/VideoLink.jsx";
 import { useI18n } from "../i18n.jsx";
 import { ask } from "../lib/confirm.jsx";
 import { checkLines, takeKey } from "../lib/episode.js";
 
+const maxLines = 1000;
+const pageSize = 25;
 const key = "tufu.draft.anime";
 const blank = (start) => ({ start, end: start + 3, speaker: "", source: "", text: "", voice: "Sreymom", rate: 0 });
 const initial = { title: "", lines: [blank(0)], volume: 0.65, container: "mp4", characterNotes: {} };
@@ -52,7 +55,24 @@ export default function Anime() {
   const rows = checkLines(d.lines, video.id === d.asset_id ? video.duration : null, online, measured);
   const invalid = rows.filter(r => r.errors.length);
   const warnings = rows.filter(r => r.overlap || r.speed > 1.15);
-  const limit = d.lines.length > 300;
+  const limit = d.lines.length > maxLines;
+  const [page, setPage] = useState(0);
+  const pageCount = Math.ceil(d.lines.length / pageSize);
+  const activePage = Math.max(0, Math.min(page, pageCount - 1));
+  const offset = activePage * pageSize;
+  function jumpTo(i) {
+    setPage(Math.floor(i / pageSize));
+    requestAnimationFrame(() => document.getElementById("cue-" + i)?.focus());
+  }
+  const navigation = pageCount > 1 && <div className="row gap wrap">
+    <select aria-label={t("an_check_help")} value={activePage} onChange={e => jumpTo(Number(e.target.value) * pageSize)}>
+      {Array.from({length: pageCount}, (_, n) => <option key={n} value={n}>
+        #{n * pageSize + 1} - {Math.min((n + 1) * pageSize, d.lines.length)} / {d.lines.length}
+      </option>)}
+    </select>
+    <Button variant="secondary" disabled={!activePage} onClick={() => jumpTo(offset - pageSize)}>&larr;</Button>
+    <Button variant="secondary" disabled={activePage + 1 >= pageCount} onClick={() => jumpTo(offset + pageSize)}>&rarr;</Button>
+  </div>;
   function remember(line, seconds) {
     if (Number.isFinite(seconds) && seconds > 0) measure(old => new Map(old).set(takeKey(line), seconds));
   }
@@ -107,6 +127,7 @@ export default function Anime() {
       return { ...current, awaitDraft: false, job: null, voiceJob: null, title: current.title?.trim() || detected.title,
         lines: detected.lines.map(x => ({ ...blank(x.start), ...x })) };
     });
+    setPage(0);
     confirm(false);
     consent(false);
     setPreview(null);
@@ -228,7 +249,8 @@ export default function Anime() {
       <Card title={t("an_title")}>
         <Field label={t("an_title")}><input value={d.title} onChange={e => set({ title: e.target.value })} /></Field>
         <div className="row gap wrap">
-          <Button onClick={() => pick("asset_id")}>{t("tl_choose_video")}</Button>
+          <LocalVideo onUse={chooseVideo} />
+          <Button variant="secondary" onClick={() => pick("asset_id")}>{t("nav_media")}</Button>
           <VideoLink onUse={chooseVideo} />
           {draft.asset && draft.target === "km" && draft.from === "upload" && draft.segments?.length > 0 &&
             <Button onClick={async () => (await ask(t("an_replace"))) && set({ ...initial, asset_id: draft.asset, bed: null, demucs: false, inspection: null, audio_index: 0,
@@ -276,14 +298,17 @@ export default function Anime() {
         {limit && <ErrorBox error={t("an_limit")} />}
         <div className="row gap wrap">
           {[...invalid, ...warnings.filter(r => !r.errors.length)].slice(0, 10).map(r =>
-            <Button key={r.i} variant="secondary" small onClick={() => document.getElementById("cue-" + r.i)?.focus()}>
+            <Button key={r.i} variant="secondary" small onClick={() => jumpTo(r.i)}>
               #{r.i + 1} · {r.errors.length ? r.errors.map(k => t(k)).join(", ") : t(r.speed > 1.15 ? "an_long" : "an_overlap")}
             </Button>)}
         </div>
         <p aria-live="polite">{t("an_fix")} {invalid.length} / {d.lines.length} · {t("an_warn")} {warnings.length}</p>
         <ErrorBox error={error?.message} />
       </Card>
-      {d.lines.map((line, i) => <Card key={i} title={`#${i + 1} · ${line.speaker}`}>
+      {navigation}
+      {d.lines.slice(offset, offset + pageSize).map((line, index) => {
+        const i = offset + index;
+        return <Card key={i} title={`#${i + 1} · ${line.speaker}`}>
         {line.speaker?.startsWith("?") && <p>{t("ad_unknown")}</p>}
         <div id={"cue-" + i} tabIndex={-1}>
           {rows[i].errors.length > 0 && <p>{t("an_fix")} · {rows[i].errors.map(k => t(k)).join(", ")}</p>}
@@ -347,8 +372,13 @@ export default function Anime() {
             <Button variant="secondary" onClick={() => suggest(null)}>{t("an_keep")}</Button>
           </div>
         </div>}
-      </Card>)}
-      <Button disabled={d.lines.length >= 300} onClick={() => set({ lines: [...d.lines, blank(d.lines.at(-1)?.end || 0)] })}>{t("an_add")}</Button>
+      </Card>;
+      })}
+      {navigation}
+      <Button disabled={d.lines.length >= maxLines} onClick={() => {
+        set({ lines: [...d.lines, blank(d.lines.at(-1)?.end || 0)] });
+        jumpTo(d.lines.length);
+      }}>{t("an_add")}</Button>
       <Card title={t("aq_title")}>
         <Toggle checked={quality} onChange={enableQuality} label={t("aq_enable")} />
         {quality && <>
@@ -369,7 +399,7 @@ export default function Anime() {
       </Card>
     </fieldset>
     {d.job && <JobPanel key={d.job} id={d.job} />}
-    {made?.status === "done" && made.result?.quality && <QualityReport report={made.result.quality} url={made.downloads["quality.json"]} />}
+    {made?.status === "done" && made.result?.quality && <QualityReport jumpTo={jumpTo} report={made.result.quality} url={made.downloads["quality.json"]} />}
     {made?.status === "done" && made.result?.rendered !== false && <Card title={t("an_review")}>
       {["original", "khmer"].map(name => <Field key={name} label={t(name === "original" ? "an_source" : "an_km")}>
         <audio controls src={`/media/${d.job}/${name}.m4a`} />
@@ -388,7 +418,7 @@ export default function Anime() {
   </div>;
 }
 
-function QualityReport({ report, url }) {
+function QualityReport({ report, url, jumpTo }) {
   const { t } = useI18n();
   const labels = {
     silent: t("aq_silent"), long: t("aq_long"), synthesis: t("aq_synthesis"), unreadable: t("aq_unreadable"),
@@ -417,7 +447,7 @@ function QualityReport({ report, url }) {
           {take.cosine != null && <> · {t("an_cosine")} {take.cosine}</>}
           {take.problem && <> · {labels[take.problem] || take.problem}</>} · {take.text}
         </p>)}
-        <Button small variant="secondary" onClick={() => document.getElementById("cue-" + (r.number - 1))?.focus()}>
+        <Button small variant="secondary" onClick={() => jumpTo(r.number - 1)}>
           {t("aq_jump")} #{r.number}
         </Button>
       </details>)}

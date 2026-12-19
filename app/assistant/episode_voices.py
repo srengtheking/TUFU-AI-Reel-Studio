@@ -13,7 +13,7 @@ from ..media.ffmpeg import media_info
 from ..providers import ProviderError
 from ..schemas import CONSENT_MIN
 from ..voiceclean import client, expressive, measure, pipeline
-from .anime import Asset
+from .anime import MAX_EPISODE_LINES, Asset
 
 
 class Turn(BaseModel):
@@ -26,7 +26,7 @@ class SourceVoices(BaseModel):
     asset_id: Asset
     audio_index: int = Field(default=0, ge=0, le=63)
     authorized: StrictBool
-    turns: list[Turn] = Field(min_length=1, max_length=300)
+    turns: list[Turn] = Field(min_length=1, max_length=MAX_EPISODE_LINES)
     character: str = Field(default="", max_length=80)
     consent: StrictBool = False
     statement: str = Field(default="", max_length=500)

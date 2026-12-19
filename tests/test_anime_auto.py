@@ -74,3 +74,27 @@ def test_auto_emotion_alignment(monkeypatch, settings, tmp_path):
     ctx = SimpleNamespace(settings=settings, check=lambda: None)
     spans = [{"start": i * 3, "end": i * 3 + 2, "index": i} for i in range(3)]
     assert service._emotions(ctx, settings.data_dir / "sample.wav", spans) == {1: "happy"}
+
+
+@pytest.mark.parametrize("count", [454, 1000, 1001])
+def test_full_episode_limits(client, run_jobs, media_dir, monkeypatch, count):
+    from app.assistant.anime import Episode
+
+    data = {"asset_id": upload(client, media_dir / "long.mp4")["id"], "authorized": True}
+    cues = [{"start": i * 2, "end": i * 2 + 1, "text": f"Line {i}"} for i in range(count)]
+    monkeypatch.setattr(auto, "_subtitles", lambda *a: cues)
+    monkeypatch.setattr(auto, "media_info", lambda path: type("Info", (), {"duration": 2200})())
+    monkeypatch.setattr(auto.episode_voices, "run", lambda ctx, req, emotions: ([], {"labels": {"0": 1}, "method": "test"}))
+    jid = client.post(URL, json=data).json()["id"]
+    run_jobs()
+    job = client.get("/api/jobs/" + jid).json()
+    if count > 1000:
+        assert job["status"] == "failed" and "1001" in job["error"]
+        return
+    assert job["status"] == "done", job["error"]
+    lines = job["result"]["lines"]
+    assert len(lines) == count and lines[-1]["source"] == f"Line {count - 1}"
+    for line in lines:
+        line["text"] = "\u1780"
+    episode = Episode(**data, title="Episode", online_voice=True, lines=lines)
+    assert len(episode.lines) == count

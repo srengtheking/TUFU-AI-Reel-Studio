@@ -19,6 +19,9 @@ Asset = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 MAX_TEMPO = 1.15
 
 
+MAX_EPISODE_LINES = 1000
+
+
 class Extract(BaseModel):
     asset_id: Asset
     authorized: StrictBool
@@ -101,11 +104,11 @@ class Episode(BaseModel):
     online_voice: StrictBool = False
     quality: StrictBool = False
     allow_shortening: StrictBool = False
-    character_notes: dict[str, Annotated[str, Field(max_length=240)]] = Field(default_factory=dict, max_length=300)
+    character_notes: dict[str, Annotated[str, Field(max_length=240)]] = Field(default_factory=dict, max_length=MAX_EPISODE_LINES)
     volume: float = Field(default=0.65, ge=0, le=1)
     container: Literal["mp4", "mkv"] = "mp4"
     audio_index: int = Field(default=0, ge=0, le=63)
-    lines: list[Line] = Field(min_length=1, max_length=300)
+    lines: list[Line] = Field(min_length=1, max_length=MAX_EPISODE_LINES)
 
     @model_validator(mode="after")
     def check_episode(self) -> Self:

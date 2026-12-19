@@ -56,6 +56,25 @@ def test_kind_mismatch_rejected(client, media_dir):
     assert r.status_code == 400
 
 
+def test_transport_stream_named_mp4(client, tmp_path, settings):
+    import hashlib
+
+    from app.media.ffmpeg import run
+
+    path = tmp_path / "episode.mp4"
+    run(["-f", "lavfi", "-i", "color=size=320x180", "-f", "lavfi", "-i", "sine", "-t", "2",
+         "-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:v", "libx264", "-c:a", "aac", "-f", "mpegts", path])
+    original = path.read_bytes()
+    asset = upload(client, path, kind="video")
+    stored = settings.assets_dir / asset["id"] / "original.mp4"
+    assert stored.read_bytes()[4:8] == b"ftyp"
+    assert asset["sha256"] == hashlib.sha256(stored.read_bytes()).hexdigest()
+    assert asset["mime"] == "video/mp4"
+    assert [s["codec_name"] for s in probe(stored)["streams"]] == ["h264", "aac", "aac"]
+    assert path.read_bytes() == original
+    assert not list(settings.tmp_dir.glob("up-*"))
+
+
 def test_asset_metadata_and_rotation(client, media_dir):
     img = upload(client, media_dir / "landscape.jpg", license="CC-BY 4.0", source="my camera")
     assert img["kind"] == "image" and img["width"] == 640 and img["license"] == "CC-BY 4.0"

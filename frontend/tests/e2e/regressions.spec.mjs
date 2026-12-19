@@ -61,7 +61,12 @@ test("translator: choosing the video keeps a translated subtitle file", async ({
   });
   await page.goto("/#/translator");
   await expect(page.locator(".tl-lines textarea")).toHaveValue("សួស្តី");
-  await page.getByRole("button", { name: "Choose a video" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "This computer", exact: true }).click();
+  await (await chooser).setFiles(clip);
+  await expect(page.locator(".tl-video")).toBeVisible();
+  await expect(page.locator(".tl-lines textarea")).toHaveValue("សួស្តី");
+  await page.getByRole("button", { name: "Media library", exact: true }).click();
   const box = page.getByRole("dialog");
   await box.locator(".thumb").first().click();
   await box.getByRole("button", { name: "Save" }).click();
@@ -85,4 +90,23 @@ test("editor: a change made just before leaving the page is saved", async ({ pag
   await expect(page.locator(".kpis")).toBeVisible();
   await page.evaluate(() => { location.hash = "#/editor"; });
   await expect(page.locator(".ed-title")).toHaveValue("Last second edit");
+});
+
+
+test("anime: edit the last of 454 lines without splitting the episode", async ({ page }) => {
+  const lines = Array.from({length:454}, (_,i) => ({
+    start: i*2, end: i*2+1, source: "Line "+i, text: "", speaker:"S1", voice:"Piseth", emotion:"",
+  }));
+  await store(page, "tufu.draft.anime", {title:"Episode", lines, characterNotes:{}, volume:0.65, container:"mp4"});
+  await page.goto("/#/anime");
+  await expect(page.locator('[id^="cue-"]')).toHaveCount(25);
+  const pages = page.locator("select").filter({has: page.locator('option[value="18"]', {hasText:"454"})}).first();
+  await pages.selectOption("18");
+  await expect(page.locator("#cue-453")).toBeVisible();
+  const field = page.locator("#cue-453 + .grid-2 input:not([type=number])").first();
+  await field.fill("Last line");
+  await pages.selectOption("0");
+  await expect(page.locator("#cue-0")).toBeVisible();
+  await pages.selectOption("18");
+  await expect(field).toHaveValue("Last line");
 });

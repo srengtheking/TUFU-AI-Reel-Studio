@@ -10,7 +10,7 @@ from ..media import captions
 from ..media.ffmpeg import FFmpegError, media_info, probe
 from ..providers import ProviderError, transcribe
 from . import episode_voices
-from .anime import Extract
+from .anime import MAX_EPISODE_LINES, Extract
 from .translate import wrong_letters
 
 
@@ -97,8 +97,8 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             lines.append({"start": start, "end": end, "source": text, "text": "", "emotion": ""})
     if not lines:
         raise ProviderError("No dialogue found. Check the selected audio track or supply subtitles.")
-    if len(lines) > 300:
-        raise ProviderError(f"Found {len(lines)} lines. Split the video into sections of up to 300 lines.")
+    if len(lines) > MAX_EPISODE_LINES:
+        raise ProviderError(f"Found {len(lines)} lines. Split the video into sections of up to {MAX_EPISODE_LINES} lines.")
     lines.sort(key=lambda x: x["start"])
     request = episode_voices.SourceVoices(asset_id=req.asset_id, authorized=True, audio_index=req.audio_index,
                                           turns=[episode_voices.Turn(start=x["start"], end=x["end"]) for x in lines])

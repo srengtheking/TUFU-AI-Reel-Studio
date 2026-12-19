@@ -10,13 +10,13 @@ Direct video links, publicly shared Google Drive files and supported public plat
 
 ## Fill the dialogue automatically
 
-Select a video or import a link, confirm processing permission and click **Auto-detect & draft Khmer**. Confirm the text disclosure for Gemini. **Detect locally only** skips Gemini. Studio prefers a matching embedded text subtitle track, then falls back to local Whisper. Use the transcription checkbox to ignore subtitles. Choose the audio track under the track inspection controls for a multilingual file. The editor supports up to 300 cues and two hours per job.
+Select a video or import a link, confirm processing permission and click **Auto-detect & draft Khmer**. Confirm the text disclosure for Gemini. **Detect locally only** skips Gemini. Studio prefers a matching embedded text subtitle track, then falls back to local Whisper. Use the transcription checkbox to ignore subtitles. Choose the audio track under the track inspection controls for a multilingual file. The editor supports up to 1,000 cues and two hours per job.
 
 The worker fills start, end, original, speaker, default voice and available emotion estimates. It processes Khmer drafts in batches of up to 12. If Gemini is unavailable, the source lines remain editable. Use the blank-line translation button to retry. S1 and S2 denote estimated speaker groups, not character identities. A question mark marks a line without a reliable assignment. Listening, rendering, online speech and authorized cloning remain separate actions.
 
 ## Check dialogue before rendering
 
-Open **Anime → Dialogue checks**. The first ten issue links jump to their dialogue rows. Check the character, Khmer text, voice and time range. Overlaps are warnings because two characters may intentionally speak together. A review copy supports up to 300 lines.
+Open **Anime → Dialogue checks**. The first ten issue links jump to their dialogue rows. Check the character, Khmer text, voice and time range. Overlaps are warnings because two characters may intentionally speak together. A review copy supports up to 1,000 lines.
 
 Confirm performance rights, select a local preset or explicitly enable online speech, then use **Preview voice**. Online speech sends the line to Edge. Recordings play directly. The duration shown compares the take with its time slot. A generated preview can differ from a fresh performance. Shorten the line or extend its end if the required speed exceeds 1.15×. The renderer measures each final take and stops before background separation if it cannot fit.
 
@@ -91,7 +91,7 @@ POST `/api/assistant/anime/tracks` with `asset_id` and `authorized: true`. POST 
 
 - review.mp4 or review.mkv contains the copied video, default Khmer AAC and copied selected original audio.
 - original.m4a is an AAC listening copy. khmer.m4a contains the mix. khmer.srt and khmer.ass are sidecars. Complete source text also produces dual.srt.
-- Limit of 300 lines per render. Speaker names and emotions are manual. The overlap report uses one-based chronological line numbers. The limiter uses the Sound Director ceiling. Listen for clipping after AAC encoding.
+- Limit of 1,000 lines per render. Speaker names and emotions are manual. The overlap report uses one-based chronological line numbers. The limiter uses the Sound Director ceiling. Listen for clipping after AAC encoding.
 - Speaker suggestions require timed cues. Continuous diarization, cross-episode identification, scene translation direction, dedicated series glossary, native quality verdict, automatic repair, Telegram review and publishing are still pending. No full episode benchmark. Existing generic job retry may rerun the whole episode.
 
 POST `/api/assistant/anime/voices` with `authorized`, `asset_id`, zero-based `audio_index` and `turns` containing start, end and speaker. The grouping result maps zero-based cue indices to speaker numbers. Add `character`, `consent: true`, a `statement` of at least 20 characters and optional `isolate` to prepare one reference. Review the resulting audio asset before saving it via `/api/voices/presets`. Use the preset ID on each matching line.

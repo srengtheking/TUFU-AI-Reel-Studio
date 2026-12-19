@@ -14,7 +14,7 @@ from .config import Settings
 from .media.ffmpeg import FFmpegError, media_info
 
 IMAGE_EXT = {"jpeg": ".jpg", "png": ".png", "webp": ".webp"}
-VIDEO_EXT = {"mp4": ".mp4", "matroska": ".mkv", "avi": ".avi"}
+VIDEO_EXT = {"mp4": ".mp4", "matroska": ".mkv", "avi": ".avi", "mpegts": ".ts"}
 AUDIO_EXT = {
     "mp3": ".mp3",
     "wav": ".wav",
@@ -50,6 +50,9 @@ def sniff(head: bytes) -> tuple[str, str] | None:
         return "container", "mp4"  # mp4/mov/m4a: decided by ffprobe streams
     if head[:4] == b"\x1aE\xdf\xa3":
         return "container", "matroska"
+    # A transport stream has a sync byte every 188 bytes, even when named .mp4.
+    if len(head) >= 5 * 188 and all(head[i * 188] == 0x47 for i in range(5)):
+        return "video", "mpegts"
     if head[:3] == b"ID3" or (
         len(head) > 1
         and head[0] == 0xFF
@@ -111,11 +114,11 @@ def validate_file(
     path: Path, size: int, sha: str, settings: Settings, expect: set[str] | None = None
 ) -> ValidatedFile:
     with path.open("rb") as f:
-        head = f.read(32)
+        head = f.read(5 * 188)
     sig = sniff(head)
     if not sig:
         raise UploadError(
-            "Unsupported or unrecognised file type (allowed: JPG, PNG, WEBP, MP4, MOV, MKV, WEBM, AVI, MP3, WAV, M4A, AAC, OGG, FLAC)"
+            "Unsupported or unrecognised file type (allowed: JPG, PNG, WEBP, MP4, TS, MOV, MKV, WEBM, AVI, MP3, WAV, M4A, AAC, OGG, FLAC)"
         )
     family, sub = sig
     if family == "image":
@@ -131,6 +134,8 @@ def validate_file(
             else "audio" if info.has_audio else "invalid"
         )
     if family == "video":
+        if sub == "mpegts" and info.format_name != "mpegts":
+            raise UploadError("Invalid MPEG transport stream")
         if not info.has_video:
             raise UploadError("Video file contains no video stream")
         if info.duration <= 0.2:
@@ -146,6 +151,8 @@ def validate_file(
         if sub == "matroska" and "webm" in info.format_name:
             ext = ".webm"
         mime = "video/webm" if ext == ".webm" else f"video/{ext[1:]}"
+        if sub == "mpegts":
+            mime = "video/mp2t"
         width, height = w, h
     elif family == "audio":
         if not info.has_audio:

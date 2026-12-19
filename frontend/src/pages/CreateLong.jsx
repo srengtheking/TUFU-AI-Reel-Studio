@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, loadLocal, saveLocal } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import ReelsAuto from "./ReelsAuto.jsx";
+import LocalVideo from "../components/LocalVideo.jsx";
 import VideoLink from "../components/VideoLink.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import {
@@ -186,9 +187,10 @@ export default function CreateLong({ initial }) {
       <ErrorBox error={error} />
       <section className="card">
         <div className="row gap wrap">
+          <LocalVideo onUse={chooseVideo} />
           <button className="ghost" onClick={() => setPicker(true)}>
             {video ? <FiRefreshCw aria-hidden="true" /> : <FiPlus aria-hidden="true" />}
-            {t("choose_media")} ({t("video")})
+            {t("nav_media")}
           </button>
           <VideoLink onUse={chooseVideo} />
           {video && (

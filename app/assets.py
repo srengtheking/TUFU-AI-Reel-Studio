@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import shutil
 import subprocess
@@ -11,8 +12,9 @@ from pathlib import Path
 from fastapi import UploadFile
 
 from .config import Settings
+from .media.ffmpeg import FFmpegError, run
 from .repository import AssetRepo
-from .validation import UploadError, save_upload, store_validated, validate_file
+from .validation import UploadError, ValidatedFile, save_upload, store_validated, validate_file
 
 
 def disk_usage_bytes(settings: Settings) -> int:
@@ -38,6 +40,32 @@ def check_quota(settings: Settings, incoming: int = 0) -> None:
         raise UploadError("Less than 1 GB of free disk space left", 507)
 
 
+def _prepare_upload(tmp: Path, size: int, sha: str, settings: Settings, expect: set[str] | None) -> ValidatedFile:
+    vf = validate_file(tmp, size, sha, settings, expect)
+    if vf.ext != ".ts":
+        return vf
+    # Only replace the generated upload scratch file. Preserve every audio track.
+    out = tmp.with_suffix(".mp4")
+    try:
+        run(["-protocol_whitelist", "file", "-f", "mpegts", "-i", tmp, "-map", "0:v:0", "-map", "0:a?",
+             "-c", "copy", "-movflags", "+faststart", out], timeout=300)
+        length = out.stat().st_size
+        if length > settings.max_upload_mb * 1024 * 1024:
+            raise UploadError("Converted video exceeds the upload limit", 413)
+        with out.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        result = validate_file(out, length, digest, settings, {"video"})
+        if abs(result.duration - vf.duration) > max(2, vf.duration * 0.01) or result.has_audio != vf.has_audio:
+            raise UploadError("Incomplete transport stream conversion")
+        out.replace(tmp)
+        result.path = tmp
+        return result
+    except FFmpegError as exc:
+        raise UploadError("Cannot copy this transport stream into MP4. Choose an H.264/AAC video.") from exc
+    finally:
+        out.unlink(missing_ok=True)
+
+
 async def ingest(
     upload: UploadFile,
     settings: Settings,
@@ -48,7 +76,7 @@ async def ingest(
 ) -> dict:
     tmp, size, sha = await save_upload(upload, settings)
     try:
-        vf = validate_file(tmp, size, sha, settings, expect)
+        vf = await asyncio.to_thread(_prepare_upload, tmp, size, sha, settings, expect)
         aid = uuid.uuid4().hex
         dest = store_validated(vf, aid, settings)
     except BaseException:
