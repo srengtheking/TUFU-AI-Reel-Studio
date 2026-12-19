@@ -36,3 +36,31 @@ def test_picture_filter():
         assert graph.index("drawbox" if mode == "box" else "overlay") < graph.index("ass=")
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:duration=0.1",
                         "-vf", picture_filter((320, 180), region), "-f", "null", "-"], check=True)
+
+
+def test_alphabet_and_counting_are_spoken_as_ranges():
+    from string import ascii_uppercase
+
+    from app.assistant.translate import group_lists
+
+    words = ["Sing A,", *(c + "," for c in ascii_uppercase[1:-1]), "to Z,", "Then stop."]
+    cues = [dict(start=i*.25, end=i*.25+.2, text=w) for i, w in enumerate(words)]
+    result = group_lists(cues)
+    assert [x["text"] for x in result] == ["Sing", "A to Z", "Then stop."]
+    assert result[1]["start"] == cues[0]["end"] and result[1]["end"] == cues[-2]["end"]
+    assert result[-1] == cues[-1] and cues[0]["text"] == "Sing A,"
+    assert group_lists(cues[1:4]) == cues[1:4]
+    numbers = [dict(start=i, end=i+.6, text=str(i)+",") for i in range(1, 6)]
+    assert group_lists(numbers)[0]["text"] == "1 to 5"
+    numbers[2]["text"] = "9,"
+    assert group_lists(numbers) == numbers
+
+
+def test_khmer_retry_for_latin_letters(monkeypatch, settings):
+    from app.assistant.translate import khmer_subtitles
+    from app.providers import gemini
+
+    replies = iter(["A ដល់ Z", "អេ ដល់ ហ្ស៊ី"])
+    monkeypatch.setattr(gemini, "subtitle_text", lambda *args: next(replies))
+    texts, _ = khmer_subtitles(settings, [dict(start=0, end=3, text="A to Z")], None)
+    assert texts == ["អេ ដល់ ហ្ស៊ី"]

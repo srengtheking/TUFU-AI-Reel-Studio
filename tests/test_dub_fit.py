@@ -110,3 +110,28 @@ def test_clipped_speech_stops_before_next_slot():
     assert not any(samples[:4800])
     assert max(samples[4800:14400]) > 1000
     assert not any(samples[14400:])
+
+
+def test_outer_silence_removed_without_cutting_internal_pause(tmp_path):
+    from conftest import ff
+
+    from app.assistant.dub_fit import trim_edges
+
+    path = tmp_path / "padded.wav"
+    ff("-f", "lavfi", "-i", "sine=f=500:d=2", "-af", "volume=enable='between(t,0,.2)+between(t,.6,.9)+gte(t,1.3)':volume=0", str(path))
+    trimmed, seconds = trim_edges(path, 2, lambda: None)
+    assert trimmed != path and path.exists()
+    assert seconds == pytest.approx(1.215, abs=.055)
+    assert trim_edges(path, 2, lambda: None)[0] == trimmed
+
+
+def test_khmer_only_checks_spoken_dictionary_form(settings, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.assistant.dub_fit import Speaker
+    from app.providers import ProviderError
+
+    ctx = SimpleNamespace(settings=settings, params={"target_lang":"km", "khmer_only":True}, job={})
+    monkeypatch.setattr("app.lexicon.spoken_for", lambda *args: ("សួស្តី ABC", []))
+    with pytest.raises(ProviderError, match="English letters"):
+        Speaker(ctx, "test", None).measure("សួស្តី", 0, 0)

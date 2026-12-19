@@ -4,14 +4,18 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import shutil
+import subprocess
+import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
 from .. import khmer_quality, lexicon, voices
 from ..context import JobContext
-from ..media.ffmpeg import media_info, probe
+from ..media.ffmpeg import media_info, probe, run
 from ..providers import ProviderError, gemini, tts
 
 HZ = 48000
@@ -92,6 +96,41 @@ def _key(*items: object) -> str:
     return hashlib.sha256(json.dumps(items, default=str, sort_keys=True).encode()).hexdigest()[:32]
 
 
+def has_latin(text: str) -> bool:
+    return any(unicodedata.name(c, "").startswith("LATIN") for c in text)
+
+
+def trim_edges(path: Path, duration: float, check: Callable) -> tuple[Path, float]:
+    """Measure only outer pauses, retaining consonant margins and internal beats."""
+    target = path.with_suffix(".trim.flac")
+    if target.exists():
+        return target, media_info(target).duration
+    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-i", str(path), "-af", "silencedetect=n=-48dB:d=0.12", "-f", "null", "-"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=45)
+    except (OSError, subprocess.TimeoutExpired):
+        return path, duration
+    if proc.returncode:
+        return path, duration
+    events = re.findall(r"silence_(start|end): ([0-9.]+)", proc.stderr.decode(errors="replace"))
+    if len(events) < 2:
+        return path, duration
+    start, end = 0.0, duration
+    if events[0][0] == "start" and float(events[0][1]) < .01:
+        start = max(0.0, float(events[1][1]) - .04)
+    if events[-1][0] == "end" and float(events[-1][1]) >= duration - .06:
+        end = min(duration, float(events[-2][1]) + .075)
+    if end - start < .06:
+        raise ProviderError("The voice returned no audible speech. Check the line and voice.")
+    if start == 0 and end == duration:
+        return path, duration
+    tmp = target.with_name(uuid4().hex + ".flac")
+    run(["-i", path, "-af", f"atrim=start={start}:end={end},asetpts=PTS-STARTPTS", tmp], check=check, timeout=60)
+    measured = media_info(tmp).duration
+    tmp.replace(target)
+    return target, measured
+
+
 def _shorter(ctx: JobContext, text: str, source: str, budget: int) -> str:
     from .translate import wrong_letters
 
@@ -104,7 +143,7 @@ def _shorter(ctx: JobContext, text: str, source: str, budget: int) -> str:
         return ""
     checked = khmer_quality.improve(ctx.settings, line, source=source)
     line = " ".join(checked["text"].split())
-    if checked["status"] == "fail" or len(line) >= len(text) or wrong_letters(line, "km") or not any("\u1780" <= c <= "\u17b3" for c in line):
+    if checked["status"] == "fail" or len(line) >= len(text) or has_latin(line) or wrong_letters(line, "km") or not any("\u1780" <= c <= "\u17b3" for c in line):
         return ""
     return line
 
@@ -117,7 +156,7 @@ class Speaker:
         identity = _key(ctx.job.get("studio_user_id"), self.lang, voice, self.rate, ctx.params.get("preset_id"), clone)
         self.root = ctx.settings.cache_dir / "translator" / identity
         self.root.mkdir(parents=True, exist_ok=True)
-        self.rate_file = self.root / "rate.txt"
+        self.rate_file = self.root / "speech-rate.txt"
         try:
             self.cps = float(self.rate_file.read_text())
         except (OSError, ValueError):
@@ -126,13 +165,15 @@ class Speaker:
     def measure(self, text: str, index: int, attempt: int) -> tuple[Path, float]:
         ctx = self.ctx
         spoken = lexicon.spoken_for(ctx.settings, text, self.lang)[0]
+        if self.lang == "km" and ctx.params.get("khmer_only") and has_latin(spoken):
+            raise ProviderError(f"Segment {index + 1} still has English letters. Translate again or enter their Khmer pronunciation.")
         suffix = ".wav" if self.clone else ".mp3"
         cached = self.root / (_key(text, spoken) + suffix)
         if cached.is_file():
             try:
                 info = media_info(cached)
                 if info.has_audio and info.duration > 0:
-                    return cached, info.duration
+                    return trim_edges(cached, info.duration, ctx.check)
             except (RuntimeError, ValueError):
                 pass
         path = ctx.work / f"speech-{index}-{attempt}{suffix}"
@@ -146,7 +187,7 @@ class Speaker:
         tmp = self.root / uuid4().hex
         shutil.copyfile(result.path, tmp)
         tmp.replace(cached)
-        return cached, info.duration
+        return trim_edges(cached, info.duration, ctx.check)
 
     def fit(self, index: int, row: dict, boundary: float, progress) -> tuple[Path, dict]:
         ctx = self.ctx

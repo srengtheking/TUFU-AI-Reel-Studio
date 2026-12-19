@@ -567,6 +567,7 @@ class TranslateRenderIn(BaseModel):
     """Render a reviewed translation over a finished reel or an uploaded video."""
 
     target_lang: LangCode
+    khmer_only: StrictBool = False
     allow_slowdown: StrictBool = False
     fit_only: StrictBool = False
     next_start: float | None = Field(default=None, ge=0, le=36000)
