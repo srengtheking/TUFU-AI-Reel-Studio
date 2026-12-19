@@ -240,6 +240,8 @@ def test_translate_reel_to_khmer_with_dub(client, reel, settings, run_jobs, fake
     from app.providers import gemini
 
     def subtitles(settings, model, prompt, system):
+        if "Full transcript: " not in prompt:
+            return json.loads(prompt)["khmer"]
         return "\n".join("ប្រែ" for _ in json.loads(prompt.split("Full transcript: ")[1]))
 
     monkeypatch.setattr(gemini, "subtitle_text", subtitles)

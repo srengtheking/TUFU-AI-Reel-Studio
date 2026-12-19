@@ -499,6 +499,9 @@ class CueIn(BaseModel):
 
 
 class TranslateDraftIn(BaseModel):
+    voice_gender: str = Field(default="female", pattern=r"^(female|male)$")
+    preset_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    rate: int = Field(default=0, ge=-30, le=30)
     translation_model: str = Field(default="", pattern=r"^(gemini-[a-zA-Z0-9.-]{1,64})?$")
     """Translate to text only. The source is a finished reel, a finished analysis of an uploaded video, or pasted subtitles."""
 
@@ -514,6 +517,7 @@ class TranslateDraftIn(BaseModel):
 def translate_draft(b: TranslateDraftIn) -> dict:
     s = get_settings()
     params: dict = {"target_lang": b.target_lang, "source_lang": b.source_lang, "translation_model": b.translation_model}
+    params.update(voice_gender=b.voice_gender, preset_id=b.preset_id, rate=b.rate)
     title = "Pasted subtitles"
     if b.job_id and b.file:
         try:
@@ -563,6 +567,9 @@ class TranslateRenderIn(BaseModel):
     """Render a reviewed translation over a finished reel or an uploaded video."""
 
     target_lang: LangCode
+    fit_only: StrictBool = False
+    next_start: float | None = Field(default=None, ge=0, le=36000)
+    translation_model: str = Field(default="", pattern=r"^(gemini-[a-zA-Z0-9.-]{1,64})?$")
     region: TextRegion | None = None
     segments: list[SegmentIn] = Field(max_length=5000)
     job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
@@ -582,6 +589,8 @@ class TranslateRenderIn(BaseModel):
 
     @model_validator(mode="after")
     def validate_options(self) -> TranslateRenderIn:
+        if self.fit_only and (len(self.segments) != 1 or self.audio not in ("dub", "replace") or not self.segments[0].text.strip()):
+            raise ValueError("Re-fit needs one non-empty dubbed line")
         if self.audio == "background":
             if self.segments or self.preset_id:
                 raise ValueError("Background-only output cannot include dialogue")

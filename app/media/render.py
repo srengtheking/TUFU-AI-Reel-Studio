@@ -866,12 +866,13 @@ def verify_output(
     expected: float,
     expect_audio: bool,
     tolerance: float = 0.25,
+    expected_codec: str = "h264",
 ) -> dict:
     info = media_info(path)
     problems = []
     if (info.width, info.height) != size:
         problems.append(f"size {info.width}x{info.height} != {size[0]}x{size[1]}")
-    if info.vcodec != "h264":
+    if info.vcodec != expected_codec:
         problems.append(f"video codec {info.vcodec}")
     if expect_audio and info.acodec != "aac":
         problems.append(f"audio codec {info.acodec}")
