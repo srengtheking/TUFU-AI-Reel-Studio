@@ -398,3 +398,71 @@ def test_other_websites_cannot_change_anything(client, media_dir):
         r = client.post("/api/models/pause", json={"name": "x:1b"}, headers={"Host": host, "Origin": f"https://{host}"})
         assert r.status_code == 400 and "not downloading" in r.json()["detail"]
     assert client.post("/api/models/pause", json={"name": "x:1b"}).status_code == 400
+
+
+def test_translator_model_choice(client, media_dir, run_jobs, settings, monkeypatch):
+    from app.providers import transcribe
+
+    object.__setattr__(settings, "whisper_model", "small")
+    monkeypatch.setenv("WHISPER_MODEL", "small")
+    folder = settings.models_dir / "faster-whisper-base"
+    folder.mkdir(parents=True)
+    for name in ("model.bin", "config.json"):
+        (folder / name).touch()
+    body = {"video_asset_id": upload(client, media_dir / "long.mp4")["id"]}
+    assert client.post("/api/analyze", json=body | {"transcription_model": "../base"}).status_code == 400
+    assert "base" in client.get("/api/assistant/status").json()["transcription_models"]
+    monkeypatch.setattr(transcribe, "status", lambda s: {"ready": True})
+
+    def recognize(s, *args, **kwargs):
+        assert s.whisper_model == "base" and not s.whisper_allow_download and not s.whisper_model_km
+        return {"segments": [{"start": 0, "end": 1, "text": "Test"}], "language": "en", "model": "base"}
+
+    monkeypatch.setattr(transcribe, "transcribe", recognize)
+    response = client.post("/api/analyze", json=body | {"transcription_model": "base"})
+    assert response.status_code == 202, response.text
+    run_jobs()
+    job = client.get("/api/jobs/" + response.json()["id"]).json()
+    assert job["status"] == "done", job["error"]
+    assert job["result"]["transcription_model"] == "base" and settings.whisper_model == "small"
+
+
+def test_translator_clone_and_background(client, media_dir, settings, run_jobs, monkeypatch):
+    from app import voices
+    from app.assistant import anime
+    from app.providers import tts
+
+    endpoint = "/api/assistant/translate/render"
+    video = upload(client, media_dir / "long.mp4")
+    audio = upload(client, media_dir / "voice.mp3")
+    preset = client.post("/api/voices/presets", json={"engine": "voxcpm", "name": "Test speaker", "ref_asset_id": audio["id"],
+                         "consent": True, "consent_statement": "Test fixture with permission for this test."})
+    assert preset.status_code == 201, preset.text
+    body = {"target_lang": "en", "asset_id": video["id"], "burn": False}
+    dub = body | {"audio": "dub", "separate_vocals": True, "segments": [{"start": 0, "end": 1, "text": "Test", "source": "Source"}]}
+    assert client.post(endpoint, json=dub | {"preset_id": "a" * 32}).status_code == 400
+    monkeypatch.setattr(tts, "synthesize", lambda *a: pytest.fail("Unexpected Edge request"))
+
+    def synth(s, spec, text, lang, path, check):
+        assert spec.ref_path.is_file() and spec.consent and spec.engine == "voxcpm"
+        ff("-f", "lavfi", "-i", "sine=f=700:d=1", str(path))
+        return tts.TTSResult(path, 1, [])
+
+    def separate(ctx, src, duration, audio_index):
+        path = ctx.work / "test-bed.wav"
+        ff("-f", "lavfi", "-i", f"sine=f=320:d={duration}", str(path))
+        return path
+
+    monkeypatch.setattr(voices, "narrate", synth)
+    monkeypatch.setattr(anime, "separate", separate)
+    for request in [body | {"audio": "background", "segments": []}, dub | {"preset_id": preset.json()["id"]}]:
+        response = client.post(endpoint, json=request)
+        assert response.status_code == 201, response.text
+        run_jobs()
+        job = client.get("/api/jobs/" + response.json()["id"]).json()
+        assert job["status"] == "done", job["error"]
+        assert job["result"]["requires_review"]
+        if request["audio"] == "background":
+            assert job["outputs"][0].endswith("background.mp4")
+        else:
+            assert job["result"]["voice"].startswith("voxcpm2:clone") and job["result"]["separate_vocals"]

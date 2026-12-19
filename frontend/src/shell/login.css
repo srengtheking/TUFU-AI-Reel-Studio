@@ -180,3 +180,39 @@
   .auth-security .sub-stack select {width:100%}
   .sub-expired .auth-card h2 {font-size:1.45em}
 }
+
+/* Compact sign-in only. Registration and recovery use the wider layout. */
+.auth-page.auth-compact {
+  display:grid;
+  grid-template-columns:minmax(0, 380px);
+  place-content:center;
+  padding:16px;
+  font-size:14px;
+  background:#fff;
+}
+.auth-compact .auth-card {
+  padding:22px clamp(16px, 5vw, 26px) 20px;
+  border:1px solid #35436a;
+  border-radius:18px;
+  background:#10182bf7;
+}
+.auth-compact .auth-name {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:0;
+  padding-right:74px;
+  text-align:left;
+  font:650 15px/1.3 var(--font);
+}
+.auth-compact .auth-emblem {width:42px;height:31px;flex:none;margin:0}
+.auth-compact .auth-locale {position:absolute;right:18px;top:22px;min-height:32px;font-size:13px}
+.auth-compact .auth-card h2 {margin-top:18px;font-size:22px;text-align:left}
+.auth-compact .auth-card form {margin-top:14px;gap:12px}
+.auth-compact .auth-input {min-height:44px;border-radius:9px}
+.auth-compact .auth-input input:not([type=checkbox]) {height:42px;font-size:16px}
+.auth-compact .auth-input button {min-width:30px;min-height:38px}
+.auth-compact .auth-options {font-size:13px}
+.auth-compact .auth-submit {margin:0;height:44px;font-size:16px;box-shadow:none}
+.auth-compact .auth-card p {margin-top:16px;font-size:13px}
+.auth-compact .auth-divider {margin:12px 0}

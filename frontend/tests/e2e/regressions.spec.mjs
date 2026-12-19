@@ -110,3 +110,77 @@ test("anime: edit the last of 454 lines without splitting the episode", async ({
   await pages.selectOption("18");
   await expect(field).toHaveValue("Last line");
 });
+
+test("translator: find, correct and export a full episode without rendering", async ({page}) => {
+  const { readFileSync } = await import("node:fs");
+  const segments = Array.from({length:454}, (_, i) => ({
+    start:i*2, end:i*2+1.75, source:"Original " + i, text:i===420 ? "" : i===453 ? "\u65e5" : "Draft "+i,
+  }));
+  await store(page, "tufu.draft.translator", {segments, target:"km", source:"en"});
+  await page.goto("/#/translator");
+  const lines = page.locator(".tl-lines textarea");
+  await expect(lines).toHaveCount(40);
+  await page.getByRole("button", {name:/missing \(1\)/i}).click();
+  await expect(page.locator('[data-line="420"]')).toBeFocused();
+  await page.keyboard.insertText("Corrected");
+  await page.getByRole("button", {name:"Needs correction (1)"}).click();
+  const last = page.locator('[data-line="453"]');
+  await expect(last).toBeFocused();
+  await last.fill("\u1780 & <ok>");
+  const search = page.locator("#main input[type=search]").last();
+  await search.fill("original 453");
+  await expect(lines).toHaveCount(1);
+  await search.fill("\u1780");
+  await expect(last).toBeVisible();
+  for (const ext of ["SRT", "VTT"]) {
+    const pending = page.waitForEvent("download");
+    await page.getByRole("button", {name:"Download " + ext, exact:true}).click();
+    const file = await pending;
+    const text = readFileSync(await file.path(), "utf8");
+    expect(text.match(/ --> /g)).toHaveLength(454);
+    expect(text).toContain("Corrected");
+    expect(text).toContain(ext==="SRT" ? "00:15:06,000 --> 00:15:07,750\n\u1780 & <ok>" : "00:15:06.000 --> 00:15:07.750\n\u1780 &amp; &lt;ok&gt;");
+  }
+  await page.setViewportSize({width:390,height:844});
+  await search.fill("");
+  await expect(lines).toHaveCount(40);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+});
+
+
+test("translator: select Whisper, authorized clone and separate the soundtrack", async ({page}) => {
+  await store(page, "tufu.draft.translator", {
+    asset:ID, segments:[{start:0,end:2,text:"Hello",source:"Example"}], target:"en",
+  });
+  await page.route("**/api/assistant/status", r => r.fulfill({json:{
+    edge_tts_enabled:false, transcription_models:["base","small","khmer"], languages:{en:{name:"English",native:"English"}},
+  }}));
+  await page.route("**/api/voices/presets", r => r.fulfill({json:[
+    {id:ID,engine:"voxcpm",name:"Allowed",cloned:true,consent:"Test consent"},
+    {id:"b".repeat(32),engine:"voxcpm",name:"Unauthorized",cloned:true,consent:""},
+  ]}));
+  await page.route("**/api/voice-cleaner/status", r => r.fulfill({json:{service:{demucs:{present:true}}}}));
+  const requests = [];
+  for(const path of ["assistant/translate/render","analyze"]) {
+    await page.route("**/api/"+path, r => {
+      requests.push(r.request().postDataJSON());
+      return r.fulfill({status:400,json:{detail:"Test request captured"}});
+    });
+  }
+  await page.goto("/#/translator");
+  const model = page.locator("select").filter({has:page.locator('option[value="base"]')});
+  await model.selectOption("base");
+  const presets = page.locator("select").filter({has:page.locator("option",{hasText:"Allowed"})});
+  await expect(presets.locator("option")).toHaveCount(2);
+  await presets.selectOption(ID);
+  await page.getByText("Separate background with installed Demucs", {exact:true}).click();
+  await page.getByRole("button",{name:"Make the translated video"}).click();
+  await expect.poll(()=>requests.length).toBe(1);
+  expect(requests[0]).toMatchObject({audio:"dub",preset_id:ID,separate_vocals:true});
+  await page.getByRole("button",{name:/Music and effects track.*Demucs/}).click();
+  await expect.poll(()=>requests.length).toBe(2);
+  expect(requests[1]).toMatchObject({audio:"background",preset_id:"",segments:[],burn:false});
+  await page.locator("#main button").filter({hasText:/Translate again|Translate anew|Translate from/}).first().click();
+  await expect.poll(()=>requests.length).toBe(3);
+  expect(requests[2].transcription_model).toBe("base");
+});

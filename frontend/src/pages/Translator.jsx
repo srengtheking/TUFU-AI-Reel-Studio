@@ -7,12 +7,14 @@ import VideoLink from "../components/VideoLink.jsx";
 import { Button, Card, EmptyState, PageHead, Segmented, Steps } from "../components/kit.jsx";
 import { AssetPicker, ErrorBox, Field, Progress, Select, Toggle, useAssets, useToast } from "../components/ui.jsx";
 import { useI18n } from "../i18n.jsx";
+import { downloadSubtitles } from "../lib/subtitleExport.js";
 import { ask } from "../lib/confirm.jsx";
 import { VideoPicker, useAssistantStatus, useSelectedVideo } from "./Assistant.jsx";
 
 const KEY = "tufu.draft.translator";
 const START = {
   from: "upload", asset: null, video: null, target: "km", spoken: "auto", analyze: null, draft: null, segments: [], edited: false, cues: [], model: "", source: "",
+  transcriptionModel: "", preset: "", separate: false, bedLevel: 0.65,
   audio: "dub", burn: true, gender: "female", rate: 0, volume: 0.15, job: null,
 };
 
@@ -26,6 +28,14 @@ export default function Translator() {
   const toast = useToast();
   const status = useAssistantStatus();
   const reels = useSelectedVideo();
+  const [clones, setClones] = useState(null);
+  const [demucs, setDemucs] = useState(null);
+  useEffect(() => {
+    api("/api/voices/presets").then(rows => setClones(rows.filter(p =>
+      p.engine === "voxcpm" && p.cloned && p.consent?.trim()))).catch(() => setClones([]));
+    api("/api/voice-cleaner/status").then(s => setDemucs(!!s.service?.demucs?.present)).catch(() => setDemucs(false));
+  }, []);
+  const models = status?.transcription_models || [];
   const { byId: assets, reload } = useAssets("video");
   const [d, setD] = useState(() => ({ ...START, ...loadLocal(KEY, {}) }));
   const [picker, setPicker] = useState(false);
@@ -84,7 +94,7 @@ export default function Translator() {
       return startDraft(video);
     }
     return run(async () => {
-      const json = { video_asset_id: d.asset, target_seconds: 30, transcribe: true, use_llm: false, lang: d.spoken };
+      const json = { video_asset_id: d.asset, transcription_model: d.transcriptionModel, target_seconds: 30, transcribe: true, use_llm: false, lang: d.spoken };
       const j = await api("/api/analyze", { method: "POST", json });
       asked.current = null;
       set({ analyze: j.id, draft: null, segments: [], edited: false, job: null });
@@ -107,14 +117,17 @@ export default function Translator() {
       reset({ cues });
       toast(t("tl_cues_read", { n: cues.length }));
     });
-  const render = () =>
+  const render = (backgroundOnly = false) =>
     run(async () => {
       const where = d.from === "reel" ? { job_id: reel.job_id, file: reel.file } : { asset_id: d.asset };
       const j = await api("/api/assistant/translate/render", {
         method: "POST",
         json: {
-          ...where, target_lang: d.target, source_lang: d.source, model: d.model, segments: d.segments.filter((s) => s.text.trim()),
-          audio: d.audio, burn: d.burn, voice_gender: d.gender, rate: Number(d.rate), original_volume: d.volume,
+          ...where, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : d.segments.filter((s) => s.text.trim()),
+          audio: backgroundOnly ? "background" : d.audio, burn: !backgroundOnly && d.burn,
+          preset_id: backgroundOnly || d.audio === "subtitles" ? "" : d.preset,
+          separate_vocals: !backgroundOnly && d.audio === "dub" && d.separate,
+          voice_gender: d.gender, rate: Number(d.rate), original_volume: d.separate && d.audio === "dub" ? d.bedLevel : d.volume,
         },
       });
       set({ job: j.id });
@@ -126,7 +139,10 @@ export default function Translator() {
   };
   const failed = [analysis, draft].find((j) => j?.status === "failed");
   const at = d.job ? 3 : d.segments.length ? 2 : working || failed ? 1 : 0;
-  const dubOff = status?.edge_tts_enabled === false;
+  const dubOff = status?.edge_tts_enabled === false && !d.preset;
+  const missingClone = d.preset && !clones?.some(p => p.id === d.preset);
+  const missingModel = d.transcriptionModel && !models.includes(d.transcriptionModel);
+  const separating = d.audio === "dub" && d.separate;
   const step = (i) => (i === 3 && made ? (isActive(made) ? "current" : made.status === "done" ? "done" : "failed") : i < at ? "done" : i !== at ? "waiting" : working ? "current" : failed ? "failed" : "waiting");
 
   return (
@@ -158,20 +174,26 @@ export default function Translator() {
           <div className="grid-2">
             {d.from === "upload" && !d.cues.length && (
               <Field label={t("tl_spoken")}>
-                <Select value={d.spoken} onChange={(v) => set({ spoken: v })}
+                <Select value={d.spoken} onChange={v => set({ spoken: v, transcriptionModel: d.transcriptionModel === "khmer" && v !== "km" ? "" : d.transcriptionModel })}
                   options={[{ value: "auto", label: t("tl_detect") }, { value: "en", label: "English" }, { value: "km", label: "ខ្មែរ (Khmer)" }]} />
               </Field>
             )}
+            {d.from === "upload" && !d.cues.length && <Field label={"Whisper · " + t("m_model")}>
+              <Select value={d.transcriptionModel} onChange={v => set({ transcriptionModel: v, ...(v === "khmer" ? {spoken:"km"} : {}) })}
+                options={[{value:"", label:t("tl_detect")}, ...models.map(value => ({value, label:"Whisper · " + value})),
+                  ...(missingModel ? [{value:d.transcriptionModel, label:t("unavailable")}] : [])]} />
+            </Field>}
             <Field label={t("as_target")}>
               <Select value={d.target} onChange={(v) => reset({ target: v, cues: d.cues })} options={langs} />
             </Field>
           </div>
           <div className="row gap wrap">
-            <Button icon={LuLanguages} busy={busy || !!working} disabled={!src && !d.cues.length} onClick={begin}>{t(d.segments.length ? "tl_again" : "tl_translate")}</Button>
+            <Button icon={LuLanguages} busy={busy || !!working} disabled={(!src && !d.cues.length) || (d.from === "upload" && !d.cues.length && !!missingModel)} onClick={begin}>{t(d.segments.length ? "tl_again" : "tl_translate")}</Button>
             <Button variant="ghost" icon={LuFileUp} onClick={() => srt.current.click()}>{t("import_srt")}</Button>
             <input ref={srt} type="file" hidden accept=".srt,.vtt" onChange={(e) => { readSubtitles(e.target.files[0]); e.target.value = ""; }} />
           </div>
           {d.cues.length > 0 && <p className="muted small"><LuClipboardPaste className="inline-icon" aria-hidden="true" /> {t("tl_using_cues", { n: d.cues.length })}</p>}
+          {analysis?.result?.transcription_model && <small>Whisper · {analysis.result.transcription_model}</small>}
           {working && (
             <div className="stack">
               <Progress value={working.progress} label={t("progress")} />
@@ -182,33 +204,48 @@ export default function Translator() {
         </Card>
 
         <Card title={t("tl_output")} icon={LuVolume2}>
+          <Field label={t("voice")}>
+            <Select value={d.preset} onChange={preset => set({preset, ...(preset && d.audio === "subtitles" ? {audio:"dub"} : {})})}
+              options={[{value:"", label:t("voice_edge")},
+                ...(clones || []).map(p => ({value:p.id, label:"VoxCPM2 · " + p.name + " (" + t("cloned_voice") + ")"})),
+                ...(missingClone ? [{value:d.preset, label:t("unavailable")}] : [])]} />
+          </Field>
+          <a href="#/voices">{t("voice_presets")}</a>
           <Segmented label={t("as_audio_mode")} value={d.audio} onChange={(v) => set({ audio: v })} options={[
-            { value: "dub", label: t("tl_dub"), icon: LuVolume2, disabled: dubOff },
+            { value: "dub", label: d.separate ? t("voice") + " + " + t("an_bed") : t("tl_dub"), icon: LuVolume2, disabled: dubOff },
             { value: "replace", label: t("tl_replace"), disabled: dubOff },
             { value: "subtitles", label: t("tl_subs"), icon: LuCaptions },
           ]} />
-          <p className="muted small">{t(`tl_${d.audio}_d`)}</p>
+          {d.audio === "dub" && <Toggle checked={d.separate} onChange={separate => set({separate})}
+            label={t("an_demucs") + (demucs === false ? " · " + t("unavailable") : "")} />}
+          <p className="muted small">{separating ? t("an_bed") + " + " + t("voice") : t(`tl_${d.audio}_d`)}</p>
           {dubOff && <p className="warn small">{t("e_edge_off")}</p>}
           {d.audio !== "subtitles" && (
             <div className="grid-2">
+              {!d.preset && <>
               <Field label={t("as_voice_gender")}>
                 <Select value={d.gender} onChange={(v) => set({ gender: v })} options={[{ value: "female", label: t("as_female") }, { value: "male", label: t("as_male") }]} />
               </Field>
               <Field label={`${t("speed")} ${d.rate > 0 ? "+" : ""}${d.rate}%`}>
                 <input type="range" min="-30" max="30" step="5" value={d.rate} onChange={(e) => set({ rate: Number(e.target.value) })} />
               </Field>
+              </>}
               {d.audio === "dub" && (
-                <Field label={`${t("as_orig_vol")} ${Math.round(d.volume * 100)}%`}>
-                  <input type="range" min="0" max="1" step="0.05" value={d.volume} onChange={(e) => set({ volume: Number(e.target.value) })} />
+                <Field label={`${t(separating ? "an_volume" : "as_orig_vol")} ${Math.round((separating ? d.bedLevel : d.volume) * 100)}%`}>
+                  <input type="range" min="0" max="1" step="0.05" value={separating ? d.bedLevel : d.volume}
+                    onChange={e => set({ [separating ? "bedLevel" : "volume"]: Number(e.target.value) })} />
                 </Field>
               )}
             </div>
           )}
           <Toggle checked={d.burn} onChange={(v) => set({ burn: v })} label={t("tl_burn")} />
           <p className="muted small">{t("tl_files")}</p>
-          <Button icon={LuArrowRight} busy={busy} onClick={render}
-            disabled={!d.segments.some((s) => s.text.trim()) || !src || !!working || (dubOff && d.audio !== "subtitles")}>
+          <Button icon={LuArrowRight} busy={busy} onClick={() => render()}
+            disabled={!d.segments.some((s) => s.text.trim()) || !src || !!working || ((dubOff || !!missingClone) && d.audio !== "subtitles") || (separating && !demucs)}>
             {t("tl_render")}
+          </Button>
+          <Button variant="secondary" busy={busy} disabled={!src || !demucs || !!working} onClick={() => render(true)}>
+            {t("an_bed")} · Demucs · {demucs === false ? t("unavailable") : t("voice_none")}
           </Button>
           {!src && d.cues.length > 0 && <p className="muted small">{t("tl_need_video")}</p>}
         </Card>
@@ -221,22 +258,7 @@ export default function Translator() {
           <>
             <p className="muted small">{t("tl_check")}</p>
             {(draft?.result?.notes || []).map((n) => <p key={n} className="warn small">{n}</p>)}
-            <div className="tl-lines">
-              <div className="tl-headrow" aria-hidden="true">
-                <span>{t("e_time")}</span><span>{t("tl_original")}</span><span>{names[d.target]?.native || d.target}</span>
-              </div>
-              {d.segments.map((s, i) => (
-                <div key={i} className={oddLetters(s.text, d.target) ? "odd" : ""}>
-                  <button type="button" className="link" onClick={() => seek(s.start)} title={t("play")}>{fmtTime(s.start)}</button>
-                  <p lang={d.source}>{s.source}</p>
-                  <span>
-                    <textarea rows={2} lang={d.target} maxLength={2000} value={s.text} aria-label={t("tl_line_n", { n: i + 1 })}
-                      onChange={(e) => set({ edited: true, segments: d.segments.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} />
-                    {oddLetters(s.text, d.target) && <small className="danger-text">{t("tl_odd", { x: oddLetters(s.text, d.target) })}</small>}
-                  </span>
-                </div>
-              ))}
-            </div>
+            <TranslationReview d={d} names={names} src={src} set={set} seek={seek} />
           </>
         )}
       </Card>
@@ -247,4 +269,98 @@ export default function Translator() {
       )}
     </div>
   );
+}
+
+const pageSize = 40;
+function TranslationReview({ d, names, src, set, seek }) {
+  const { t } = useI18n();
+  const [query, setQuery] = useState("");
+  // Keep matching line IDs stable during edits so a correction never removes the focused field.
+  const [results, setResults] = useState(null);
+  const [page, setPage] = useState(0);
+  const [focus, setFocus] = useState(null);
+  const list = useRef(null);
+  const total = d.segments.length;
+  const issues = d.segments.map(s => oddLetters(s.text, d.target));
+  const missing = [], flagged = [];
+  d.segments.forEach((s, i) => {
+    if (!s.text.trim()) missing.push(i);
+    else if (issues[i]) flagged.push(i);
+  });
+  const count = results?.length ?? total;
+  const first = page * pageSize;
+  const last = Math.min(first + pageSize, count);
+  const visible = results ? results.slice(first, last) : Array.from({length: last - first}, (_, i) => first + i);
+  function search(value) {
+    setQuery(value);
+    setPage(0);
+    const term = value.trim().normalize().toLowerCase();
+    setResults(term ? d.segments.flatMap((s, i) =>
+      [s.source, s.text].some(v => v?.normalize().toLowerCase().includes(term)) ? [i] : []) : null);
+  }
+  const cursor = useRef(-1);
+  function jump(indices) {
+    const i = indices.find(n => n > cursor.current) ?? indices[0];
+    cursor.current = i;
+    search("");
+    setPage(Math.floor(i / pageSize));
+    setFocus(i);
+  }
+  useEffect(() => {
+    if (focus == null) return;
+    const field = list.current?.querySelector('[data-line="' + focus + '"]');
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: "center" });
+    setFocus(null);
+  }, [focus]);
+
+  return <div className="stack" ref={list}>
+    <div className="row gap wrap">
+      <input type="search" value={query} aria-label={t("search")} placeholder={t("search")}
+        style={{flex:"1 1 180px", minWidth:0}} onChange={e => search(e.target.value)} />
+      <Button variant="secondary" small disabled={!missing.length} onClick={() => jump(missing)}>
+        {t("og_missing")} ({missing.length})
+      </Button>
+      <Button variant="secondary" small disabled={!flagged.length} onClick={() => jump(flagged)}>
+        {t("kq_fail")} ({flagged.length})
+      </Button>
+      {["srt", "vtt"].map(format => <Button key={format} variant="secondary" small
+        disabled={missing.length === total} onClick={() => downloadSubtitles(d.segments, d.target, format)}>
+        {t("download")} {format.toUpperCase()}
+      </Button>)}
+    </div>
+    <div className="row gap wrap">
+      <span aria-live="polite">{count ? first + 1 : 0} - {last} / {count}</span>
+      {count > pageSize && <>
+        <Button small variant="ghost" disabled={!page} onClick={() => setPage(page - 1)}>{t("back")}</Button>
+        <select style={{width:"auto"}} aria-label={t("tl_review")} value={page} onChange={e => setPage(Number(e.target.value))}>
+          {Array.from({length:Math.ceil(count / pageSize)}, (_, n) => <option key={n} value={n}>
+            {n * pageSize + 1} - {Math.min((n + 1) * pageSize, count)}
+          </option>)}
+        </select>
+        <Button small variant="ghost" disabled={last >= count} onClick={() => setPage(page + 1)}>{t("next")}</Button>
+      </>}
+      {results && <Button small variant="ghost" onClick={() => search("")}>{t("filter_all")} ({total})</Button>}
+    </div>
+    <div className="tl-lines" key={page + ":" + query}>
+      <div className="tl-headrow" aria-hidden="true">
+        <span>{t("e_time")}</span><span>{t("tl_original")}</span><span>{names[d.target]?.native || d.target}</span>
+      </div>
+      {visible.map(i => {
+        const s = d.segments[i];
+        return (
+          <div key={i} className={!s.text.trim() || issues[i] ? "odd" : ""}>
+            <button type="button" className="link" disabled={!src} onClick={() => seek(s.start)} title={src ? t("play") : undefined}>{fmtTime(s.start)}</button>
+            <p lang={d.source}>{s.source}</p>
+            <span>
+              <textarea data-line={i} rows={2} lang={d.target} maxLength={2000} value={s.text} aria-label={t("tl_line_n", { n: i + 1 })}
+                onChange={(e) => set({ edited: true, segments: d.segments.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} />
+              {!s.text.trim() && <small className="danger-text">{t("og_missing")}</small>}
+              {issues[i] && <small className="danger-text">{t("tl_odd", { x: issues[i] })}</small>}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  </div>;
 }

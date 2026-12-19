@@ -263,6 +263,7 @@ class LongRenderRequest(BaseModel):
 
 
 class AnalyzeRequest(BaseModel):
+    transcription_model: str = Field(default="", max_length=32)
     video_asset_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     lang: Lang | Literal["auto"] = "auto"
     target_seconds: int = Field(default=30, ge=10, le=180)

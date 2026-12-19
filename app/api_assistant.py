@@ -10,7 +10,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query
 from fastapi.responses import FileResponse, Response
-from pydantic import AfterValidator, BaseModel, Field, StrictBool
+from pydantic import AfterValidator, BaseModel, Field, StrictBool, model_validator
 
 from .api import _asset_file, job_out
 from .assistant import line_review
@@ -186,7 +186,7 @@ class VideoIn(BaseModel):
 # ------------------------------------------------------------------ status / videos
 @router.get("/api/assistant/status")
 def status() -> dict:
-    from .providers import llm
+    from .providers import llm, transcribe
 
     s = get_settings()
     st = llm.status(s)
@@ -194,7 +194,8 @@ def status() -> dict:
         vision = review.vision_model(s)
     except Exception:  # noqa: BLE001 - status must not fail
         vision = None
-    return {"text_ai": st, "vision_model": vision, "languages": {k: {"name": v[0], "native": v[1]} for k, v in common.LANGS.items()},
+    return {"transcription_models": transcribe.installed_models(s), "text_ai": st, "vision_model": vision,
+            "languages": {k: {"name": v[0], "native": v[1]} for k, v in common.LANGS.items()},
             "title_styles": metadata.STYLES, "platforms": common.PLATFORMS, "free_only": s.free_only,
             "daily_ai_budget_usd": s.daily_ai_budget_usd, "organic_boost_enabled": s.organic_boost_enabled,
             "paid_boost_enabled": s.paid_boost_enabled, "auto_publish_enabled": s.auto_publish_enabled,
@@ -544,18 +545,34 @@ class TranslateRenderIn(BaseModel):
     """Render a reviewed translation over a finished reel or an uploaded video."""
 
     target_lang: LangCode
-    segments: list[SegmentIn] = Field(min_length=1, max_length=5000)  # as many as a draft accepts
+    segments: list[SegmentIn] = Field(max_length=5000)
     job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
     file: str = Field(default="", pattern=r"^([\w.-]{1,120}\.mp4)?$")
     asset_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
     source_lang: str = Field(default="", max_length=8)
     model: str = Field(default="", max_length=120)
-    audio: str = Field(default="dub", pattern=r"^(dub|replace|subtitles)$")
+    audio: str = Field(default="dub", pattern=r"^(dub|replace|subtitles|background)$")
+    preset_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    separate_vocals: StrictBool = False
     burn: bool = True
     voice_gender: str = Field(default="female", pattern=r"^(female|male)$")
     voice: str = Field(default="", max_length=80)
     rate: int = Field(default=0, ge=-30, le=30)
     original_volume: float = Field(default=0.15, ge=0, le=1)
+
+
+    @model_validator(mode="after")
+    def validate_options(self) -> TranslateRenderIn:
+        if self.audio == "background":
+            if self.segments or self.preset_id:
+                raise ValueError("Background-only output cannot include dialogue")
+        elif not self.segments:
+            raise ValueError("Supply translated lines")
+        if self.preset_id and self.audio not in ("dub", "replace"):
+            raise ValueError("Choose a dubbed audio mode for a cloned voice")
+        if self.separate_vocals and self.audio != "dub":
+            raise ValueError("Background separation is only available with mixed dubbing")
+        return self
 
 
 @router.post("/api/assistant/translate/render", status_code=201)
@@ -565,8 +582,15 @@ def translate_render(b: TranslateRenderIn) -> dict:
     s = get_settings()
     if any(x.end <= x.start for x in b.segments):
         raise HTTPException(400, "Every line needs an end time after its start time")
-    if b.audio != "subtitles" and not s.edge_tts_enabled:
-        raise HTTPException(400, "Dubbing needs Edge TTS (EDGE_TTS_ENABLED=false). Choose 'subtitles only'.")
+    if b.preset_id:
+        from .assistant import translate
+
+        try:
+            translate.clone_voice(s, b.preset_id, b.target_lang)
+        except ProviderError as exc:
+            raise _err(exc) from exc
+    elif b.audio in ("dub", "replace") and not s.edge_tts_enabled:
+        raise HTTPException(400, "Enable Edge TTS or choose an authorized local clone")
     if b.job_id and b.file:
         try:
             title = common.video_context(s, b.job_id, b.file)["title"]

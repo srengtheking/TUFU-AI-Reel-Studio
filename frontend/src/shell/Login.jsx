@@ -104,14 +104,17 @@ function Welcome({info, notice}) {
     } catch(e) { setMessage(errorText(t,e)); }
     finally { setBusy(false); }
   }
-  return <main className={login ? "auth-page" : "auth-page auth-enroll"} lang={lang}>
-    <Brand/>
+  return <main className={login ? "auth-page auth-compact" : "auth-page auth-enroll"} lang={lang}>
+    {!login && <Brand/>}
     <section className="auth-card">
+      {login && <h1 className="auth-name">
+        <span className="auth-emblem"><img src="/logo_tufu_ai_reel_studio.png" alt=""/></span>
+        TUFU AI Reel Studio
+      </h1>}
       <button className="auth-locale" type="button" aria-label={t("language")} onClick={()=>setLang(lang==="en"?"km":"en")}>
         <LuGlobe/> {lang==="en"?"ខ្មែរ":"English"}
       </button>
-      <h2>{t(`auth_${head}`)}{login && " 👋"}</h2>
-      {login && <p>{t("auth_sub")}</p>}
+      <h2>{t(`auth_${head}`)}</h2>
       {mode==="register" && <p>{info.trial_days ? <>{t("sub_free")} · {info.trial_days} {t("sub_days")}</> : t("sub_noTrial")}</p>}
       {setup && <p>{t(info.legacy ? "auth_legacy":"auth_setupHint")}</p>}
       {setup && !info.legacy && <code>docker compose exec studio python -m app.auth</code>}

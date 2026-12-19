@@ -29,6 +29,12 @@ export default async function setup(config) {
     for (const [width,height] of [[1920,1080],[1366,768],[800,1000],[390,844]]) {
       await page.setViewportSize({width,height});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+      const card = await page.locator(".auth-compact .auth-card").boundingBox();
+      await expect(page.locator(".auth-compact")).toHaveCSS("background-image", "none");
+      await expect(page.locator(".auth-compact")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+      expect(card.width).toBeLessThanOrEqual(380);
+      expect(card.height).toBeLessThanOrEqual(460);
+      expect(card.y + card.height).toBeLessThanOrEqual(height);
     }
     await page.locator(".auth-locale").click();
     await expect(page.locator("h2")).toContainText("សូមស្វាគមន៍មកវិញ");

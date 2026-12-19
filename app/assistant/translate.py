@@ -15,7 +15,8 @@ import shutil
 import unicodedata
 from pathlib import Path
 
-from .. import languages, lexicon
+from .. import languages, lexicon, voices
+from ..config import Settings
 from ..context import JobContext
 from ..providers import ProviderError
 from . import common
@@ -175,6 +176,26 @@ def _burn(ctx: JobContext, src: Path, out: Path, cues: list, size: tuple[int, in
                 *video_encode_args(crf=20), *audio_encode_args(), *mp4_args(), out], expected=dur, lo=36, hi=68, message="Burning the translated subtitles")
 
 
+def clone_voice(settings: Settings, preset_id: str, target: str) -> voices.VoiceSpec:
+    spec = voices.resolve(settings, provider="voxcpm", lang=target, preset_id=preset_id)
+    if spec.engine != "voxcpm" or not spec.ref_path or not spec.consent.strip():
+        raise ProviderError("Choose a saved VoxCPM2 clone with recorded permission")
+    return spec
+
+
+def _background(ctx: JobContext, src: Path, duration: float) -> Path:
+    from ..media.ffmpeg import media_info
+    from .anime import separate
+
+    info = media_info(src)
+    if not info.has_audio or duration > 7200:
+        raise ProviderError("Choose a video with audio up to two hours for separation")
+    bed = separate(ctx, src, duration, 0)
+    if abs(media_info(bed).duration - duration) > 0.4:
+        raise ProviderError("Separated audio does not match the video duration")
+    return bed
+
+
 def run(ctx: JobContext) -> tuple[list[str], dict]:
     from ..media import captions as cap
     from ..media.ffmpeg import media_info
@@ -191,9 +212,26 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     edited = p.get("segments") or []  # sentences already translated and reviewed in the Translator
     src_job, src_path = vctx["job"], vctx["path"]
     source_lang = vctx["lang"]
+    if p.get("audio") == "background":
+        from ..media.ffmpeg import video_encode_args
+        from ..media.render import verify_output
+
+        info = media_info(src_path)
+        bed = _background(ctx, src_path, info.duration)
+        size = info.display_size
+        video = ["-c:v", "copy"]
+        if info.vcodec != "h264" or info.rotation:
+            size = tuple(n // 2 * 2 for n in size)
+            video = ["-vf", f"scale={size[0]}:{size[1]},format=yuv420p", *video_encode_args(crf=20)]
+        ctx.ffmpeg(["-i", src_path, "-i", bed, "-map", "0:v:0", "-map", "1:a:0", *video, "-c:a", "aac",
+                    "-b:a", "192k", "-movflags", "+faststart", ctx.out / "background.mp4"])
+        verify_output(ctx.out / "background.mp4", size, info.duration, expect_audio=True, tolerance=0.4)
+        return ["background.mp4"], {"audio": "background", "background": "demucs", "requires_review": True,
+                                    "title": vctx["title"], "notes": ["Separation can leave voices or remove music and effects."]}
     if not vctx["cues"] and not edited:
         raise ProviderError("This video has no subtitles/transcript to translate. Create reels with captions (Whisper) first.")
     mode = p.get("audio", "dub")  # dub | replace | subtitles
+    clone = clone_voice(ctx.settings, p["preset_id"], target) if p.get("preset_id") else None
     notes: list[str] = []
     ctx.progress(3, "Preparing sentences")
     if edited:
@@ -282,13 +320,24 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     if mode in ("dub", "replace"):
         gender = 1 if p.get("voice_gender") == "male" else 0
         voice = p.get("voice") if p.get("voice") in {v["id"] for v in tts.VOICES.get(target, [])} else common.LANGS[target][2 + gender]
+        if clone:
+            voice = clone.label()
+        bed = None
+        if p.get("separate_vocals"):
+            with ctx.stage(69, 77):
+                bed = _background(ctx, src_path, dur)
+            notes.append("Check the separated music and effects for remaining voices.")
         rate = int(p.get("rate", 0) or 0)
         parts: list[tuple[float, Path, float]] = []
         for i, s in enumerate(tsegs):
             ctx.check()
-            ctx.progress(70 + 20 * i / max(1, len(tsegs)), f"Dubbing sentence {i + 1}/{len(tsegs)}")
+            ctx.progress((77 if bed else 70) + (13 if bed else 20) * i / max(1, len(tsegs)), f"Dubbing sentence {i + 1}/{len(tsegs)}")
             path = ctx.work / f"dub-{i}.mp3"
-            r = tts.synthesize(ctx.settings, lexicon.spoken_for(ctx.settings, s["text"], target)[0], target, voice, rate, path)
+            if clone:
+                r = voices.narrate(ctx.settings, clone, s["text"], target, path.with_suffix(".wav"), ctx.check)
+                path = r.path
+            else:
+                r = tts.synthesize(ctx.settings, lexicon.spoken_for(ctx.settings, s["text"], target)[0], target, voice, rate, path)
             nxt = tsegs[i + 1]["start"] if i + 1 < len(tsegs) else dur
             slot = max(0.4, nxt - s["start"] - 0.05)
             tempo = min(MAX_TEMPO, max(1.0, r.duration / slot))
@@ -305,8 +354,11 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             fc.append(f"[{k}:a]{atempo}aresample=48000,adelay={int(start * 1000)}:all=1[d{k}]")
         mix = "".join(f"[d{k}]" for k in range(1, len(parts) + 1))
         n = len(parts)
-        if orig_vol > 0 and media_info(picture).has_audio:
-            fc.append(f"[0:a]volume={orig_vol:.2f},aresample=48000[o]")
+        if orig_vol > 0 and (bed or media_info(picture).has_audio):
+            if bed:
+                inputs += ["-i", str(bed)]
+            track = len(parts) + 1 if bed else 0
+            fc.append(f"[{track}:a:0]volume={orig_vol:.2f},aresample=48000[o]")
             mix += "[o]"
             n += 1
         fc.append(f"{mix}amix=inputs={n}:duration=longest:normalize=0,apad,atrim=0:{dur:.3f},loudnorm=I=-14:TP=-1.5:LRA=11[a]")
@@ -336,6 +388,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     outputs.append(f"{tag}.json")
     return outputs, {
         "translation_of": {"job_id": src_job["id"], "file": file, "asset_id": p.get("asset_id") or None}, "source_lang": source_lang, "target_lang": target,
+        "separate_vocals": bool(p.get("separate_vocals")), "requires_review": bool(clone or p.get("separate_vocals")),
         "language": target, "audio": mode, "voice": voice, "model": model, "captions_burned": burned, "notes": notes,
         "edited": bool(edited), "label": "AI-translated " + ("voice and subtitles" if mode != "subtitles" else "subtitles") + " (machine translation, review before publishing)",
         "clips": [{"file": f"{tag}.mp4", "srt": f"{tag}.srt", "title": title, "transcript": " ".join(texts)[:1500],

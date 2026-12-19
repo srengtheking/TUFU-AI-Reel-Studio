@@ -8,6 +8,7 @@ exist in data/models.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -80,6 +81,32 @@ def _local_model_dir(settings: Settings) -> Path | None:
             ):
                 return p.parent
     return None
+
+
+def installed_models(settings: Settings) -> list[str]:
+    """Only expose known local CTranslate2 models, never paths from a client."""
+    if not settings.whisper_model:
+        return []
+    models = []
+    for name in ("tiny", "base", "small", "medium", "large-v2", "large-v3", "turbo"):
+        folder = _local_model_dir(replace(settings, whisper_model=name))
+        if folder and (folder / "config.json").is_file():
+            models.append(name)
+    km = settings.whisper_model_km
+    if km and (settings.models_dir / km / "model.bin").is_file() and (settings.models_dir / km / "config.json").is_file():
+        models.append("khmer")
+    return models
+
+
+def select_model(settings: Settings, name: str, lang: str) -> Settings:
+    if not name:
+        return settings
+    if name not in installed_models(settings):
+        raise ProviderError("Select an installed Whisper model")
+    if name == "khmer" and lang != "km":
+        raise ProviderError("Select Khmer as the spoken language for the Khmer model")
+    return replace(settings, whisper_model=settings.whisper_model_km if name == "khmer" else name,
+                   whisper_model_km=settings.whisper_model_km if name == "khmer" else "", whisper_allow_download=False)
 
 
 def _load(settings: Settings, name: str):  # type: ignore[no-untyped-def]

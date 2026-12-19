@@ -329,19 +329,24 @@ def analyze(ctx: JobContext, req: AnalyzeRequest) -> tuple[list[str], dict]:
     notes: list[str] = []
     segments: list[dict] = []
     detected_lang = None if req.lang == "auto" else req.lang
+    used_model = ""
     if req.transcribe and info.has_audio:
-        st = transcribe.status(ctx.settings)
+        selected = transcribe.select_model(ctx.settings, req.transcription_model, req.lang)
+        st = transcribe.status(selected)
+        if req.transcription_model and not st.get("ready"):
+            raise ProviderError(st.get("reason") or "Whisper is unavailable")
         if st.get("ready"):
             ctx.progress(46, "Transcribing audio (local faster-whisper)")
             wav = ctx.work / "audio16k.wav"
             ctx.ffmpeg(["-i", src, "-vn", "-ac", "1", "-ar", "16000", wav])
             tr = transcribe.transcribe(
-                ctx.settings,
+                selected,
                 wav,
                 detected_lang,
                 progress=ctx.span(48, 85, "Transcribing audio"),
                 check=ctx.check,
             )
+            used_model = tr.get("model", selected.whisper_model)
             segments = tr["segments"]
             notes.extend(tr.get("notes", []))
             detected_lang = detected_lang or (
@@ -382,6 +387,7 @@ def analyze(ctx: JobContext, req: AnalyzeRequest) -> tuple[list[str], dict]:
         "has_audio": info.has_audio,
         "language": lang,
         "scene_cuts": cuts[:2000],
+        "transcription_model": used_model,
         "transcript": segments,
         "candidates": cands,
         "notes": notes,

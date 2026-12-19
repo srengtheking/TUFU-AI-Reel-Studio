@@ -529,6 +529,13 @@ def render_long(req: LongRenderRequest) -> dict:
 
 @router.post("/api/analyze", status_code=202)
 def analyze(req: AnalyzeRequest) -> dict:
+    if req.transcription_model:
+        from .providers import ProviderError, transcribe
+
+        try:
+            transcribe.select_model(S(), req.transcription_model, req.lang)
+        except ProviderError as exc:
+            raise HTTPException(400, str(exc)) from exc
     a = AssetRepo(S()).get(req.video_asset_id)
     if not a or a["kind"] != "video":
         raise HTTPException(400, "Choose an uploaded video")
