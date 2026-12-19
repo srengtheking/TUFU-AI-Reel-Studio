@@ -14,6 +14,8 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import math
+import re
 import time
 from dataclasses import replace
 from typing import Any
@@ -59,6 +61,37 @@ def configured(settings: Settings) -> bool:
 
 def _headers(key: str) -> dict:
     return {"x-goog-api-key": key, "Content-Type": "application/json"}
+
+
+class QuotaExceeded(ProviderError):
+    """A subtitle request was rejected. Keep the transcript available for a later retry."""
+
+
+def quota_error(response: httpx.Response, model_id: str) -> str:
+    # Read structured details before truncating. Never echo the raw response or project identifiers.
+    try:
+        error = response.json().get("error", {})
+        if not isinstance(error, dict):
+            error = {}
+    except (ValueError, AttributeError):
+        error = {}
+    details = error.get("details") or []
+    ids = [str(v.get("quotaId", "")) for d in details if isinstance(d, dict)
+           for v in (d.get("violations") or []) if isinstance(v, dict)]
+    message = str(error.get("message", ""))
+    scope = re.sub("[^a-z]", "", (" ".join(ids) + message).lower())
+    label = f"Gemini {model_id} quota reached (HTTP 429)."
+    if re.search(r"limit:\s*0\b", message, re.I):
+        return f"{label} This model reports a zero limit. Choose another available model or check project access."
+    if "perday" in scope or "daily" in scope:
+        return f"{label} Daily limit reached. Retry after the daily reset or choose another available model."
+    delays = [getattr(response, "headers", {}).get("Retry-After", "")]
+    delays.extend(d.get("retryDelay", "") for d in details if isinstance(d, dict))
+    delays.extend(re.findall(r"retry in ([0-9.]+s)", message, re.I))
+    seconds = [math.ceil(float(value.rstrip("s"))) for value in map(str, delays) if re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]+)?s?", value)]
+    if seconds:
+        return f"{label} Wait at least {max(1, max(seconds))} seconds before retrying."
+    return f"{label} No reset time supplied. Check the project quota or choose another available model."
 
 
 def _error(r: httpx.Response) -> str:
@@ -205,6 +238,9 @@ def subtitle_text(settings: Settings, model_id: str, prompt: str, system: str) -
     body["generationConfig"]["responseMimeType"] = "text/plain"
     try:
         response = httpx.post(f"{BASE}/models/{model_id}:generateContent", headers=_headers(key), json=body, timeout=settings.gemini_timeout)
+        if response.status_code == 429:
+            _slow[model_id] = time.monotonic()
+            raise QuotaExceeded(quota_error(response, model_id))
         if response.status_code >= 400:
             raise ProviderError(_error(response))
         data = response.json()

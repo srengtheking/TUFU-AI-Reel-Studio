@@ -139,15 +139,23 @@ def khmer_subtitles(settings: Settings, segs: list[dict], check: Callable | None
                                                  SUBTITLE_SYSTEM).strip()
                     if retry and len(retry.splitlines()) == 1 and not wrong_letters(retry, "km") and not dub_fit.has_latin(retry):
                         lines[index] = retry
+                except gemini.QuotaExceeded:
+                    break  # Keep the draft for manual correction instead of retrying every line.
                 except ProviderError:
                     pass
-        for index, (line, seg) in enumerate(zip(lines, batch, strict=True)):
-            if progress:
-                progress(offset + index, "Checking Khmer")
-            if check:
-                check()
-            result = khmer_quality.improve(settings, line, source=seg["text"])
-            out.append(line if wrong_letters(line, "km") else " ".join(result["text"].split()) or line)
+        if progress:
+            progress(offset, "Checking Khmer subtitle batch")
+        if check:
+            check()
+        # Judge a dialogue in context. Never redistribute edits across timestamps.
+        result = khmer_quality.improve(settings, "\n".join(lines), kind="subtitle dialogue",
+                                       source="\n".join(s["text"] for s in batch))
+        corrected = result["text"].splitlines()
+        if len(corrected) != len(lines) or not all(x.strip() for x in corrected):
+            corrected = lines
+        for line, fixed in zip(lines, corrected, strict=True):
+            unsafe = wrong_letters(line, "km") or wrong_letters(fixed, "km") or dub_fit.has_latin(fixed)
+            out.append(line if unsafe else " ".join(fixed.split()))
     return out, model
 
 
@@ -450,6 +458,8 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             if fit["status"] == "too long":
                 too_long.append(i + 1)
                 notes.append(f"Segment {i + 1} is too long. Speech is cut at the boundary. Shorten the text and re-fit.")
+        if speaker.quota_error:
+            notes.append(speaker.quota_error + " Automatic shortening stopped. Review long lines manually.")
         if p.get("fit_only"):
             return [], {"fits": fits, "too_long": too_long, "voice": voice, "notes": notes, "requires_review": True}
 

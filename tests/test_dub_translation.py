@@ -64,3 +64,42 @@ def test_khmer_retry_for_latin_letters(monkeypatch, settings):
     monkeypatch.setattr(gemini, "subtitle_text", lambda *args: next(replies))
     texts, _ = khmer_subtitles(settings, [dict(start=0, end=3, text="A to Z")], None)
     assert texts == ["អេ ដល់ ហ្ស៊ី"]
+
+
+def test_subtitle_quota_preserves_retry_details(settings, monkeypatch):
+    import httpx
+    import pytest
+
+    from app.providers import gemini
+
+    monkeypatch.setattr(gemini, "_slow", {})
+    monkeypatch.setattr(gemini, "api_key", lambda s: "test")
+    for detail, expected in [
+        ({"retryDelay": "8.2s"}, "9 seconds"),
+        ({"violations": [{"quotaId": "RequestsPerDayPerProject"}]}, "Daily limit"),
+        ({}, "No reset time"),
+    ]:
+        error = {"message": "private " * 80, "details": [detail]}
+        response = httpx.Response(429, json={"error": error})
+        monkeypatch.setattr(gemini.httpx, "post", lambda *args, response=response, **kw: response)
+        with pytest.raises(gemini.QuotaExceeded, match=expected) as exc:
+            gemini.subtitle_text(settings, "gemini-test", "test", "test")
+        assert "private" not in str(exc.value) and "429" in str(exc.value)
+
+
+def test_batch_review_keeps_segment_boundaries(settings, monkeypatch):
+    from app import khmer_quality
+    from app.assistant.translate import khmer_subtitles
+    from app.providers import gemini
+
+    calls = []
+    monkeypatch.setattr(gemini, "subtitle_text", lambda *a: "សួស្តី\nបាទ")
+
+    def review(s, text, **kwargs):
+        calls.append(text)
+        return {"text": "សួស្តីបាទ"}
+
+    monkeypatch.setattr(khmer_quality, "improve", review)
+    rows = [dict(start=i, end=i+1, text="Test") for i in range(2)]
+    assert khmer_subtitles(settings, rows, None)[0] == ["សួស្តី", "បាទ"]
+    assert calls == ["សួស្តី\nបាទ"]

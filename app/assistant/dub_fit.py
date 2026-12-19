@@ -153,6 +153,7 @@ class Speaker:
         self.ctx, self.voice, self.clone = ctx, voice, clone
         self.lang = ctx.params["target_lang"]
         self.rate = int(ctx.params.get("rate") or 0)
+        self.quota_error = ""
         identity = _key(ctx.job.get("studio_user_id"), self.lang, voice, self.rate, ctx.params.get("preset_id"), clone)
         self.root = ctx.settings.cache_dir / "translator" / identity
         self.root.mkdir(parents=True, exist_ok=True)
@@ -199,7 +200,7 @@ class Speaker:
         path, duration = self.measure(text, index, 0)
         fit = plan(duration, slot, available)
         for attempt in (1, 2):
-            if fit.status != "too long" or self.lang != "km":
+            if fit.status != "too long" or self.lang != "km" or self.quota_error:
                 break
             ctx.check()
             cps = min(self.cps or len(text) / duration, len(text) / duration)
@@ -207,6 +208,10 @@ class Speaker:
             progress(f"Shortening to {budget} characters (attempt {attempt}/2)")
             try:
                 candidate = _shorter(ctx, text, row.get("source", ""), budget)
+            except gemini.QuotaExceeded as exc:
+                self.quota_error = str(exc)
+                progress("Gemini quota reached, skipping further automatic shortening")
+                break
             except ProviderError:
                 progress("Gemini unavailable, keeping the measured speech for review")
                 break
