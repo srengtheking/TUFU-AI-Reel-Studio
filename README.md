@@ -254,6 +254,14 @@ Private, login-only, paid, live and DRM-protected videos are refused; upload you
 
 ## AI Social Media Assistant
 
+### English to Khmer in Video Translator
+
+Choose an installed Whisper model (default `small`) or import subtitles. The Translator requests word timings for uploads and splits at punctuation, approximately six seconds or 80 characters. Set `TRANSLATION_MODEL` in the worker and API environment or select a model in the editor. The default is `gemini-3.8-flash`. Select `gemini-3.1-flash-lite` if needed. Check model access and quota before use. Each translation request sends the entire transcript to Gemini as context, with up to 20 rows requested per batch. Allow for additional Khmer quality checks. Review the lines before rendering.
+
+Enable **Remove original on-screen text** and drag over the text. The same rectangle applies throughout the video. Use a solid box to fully cover text inside it. Blur can leave some letters readable. Check moving text across the clip. Burned subtitles are drawn last. For native Windows, point `FONTS_DIR` to a directory containing Noto Sans Khmer font files if libass substitutes another font. SRT and VTT remain separate downloads.
+
+With dubbing enabled, select a consented voice preset and optionally separate the background and adjust its level. Speech speed is limited to 0.85–1.25×. Shorten lines marked too long and render again to avoid overlaps.
+
 **AI Assistant** (page + a chat button on every page) works on finished reels: verified technical review and an estimated 0–100 quality score (not a view prediction), titles/descriptions/hashtags per platform in 10 languages, hook analysis with a new trimmed/overlaid revision, cover frames with Khmer/English text, simulated Facebook/TikTok/YouTube previews, and "Save for my approval" into Auto Publisher. **AI Video Translator** makes a new version with translated subtitles and an Edge TTS dub. **Organic Boost** uses official analytics only (missing metrics stay missing) and plans content; **Paid Promotion** is off by default (`PAID_BOOST_ENABLED=false`) and only prepares plans you approve and create yourself in the official ads tools — the app never spends money. Text AI: local Ollama (or your Gemini key if saved); transcripts are passed as quoted data, never as instructions. Routes: `/api/assistant/*` (see `app/api_assistant.py`). Guide: USER_GUIDE.md → *AI Assistant*.
 
 ## Creator business tools

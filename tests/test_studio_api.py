@@ -283,7 +283,7 @@ def test_editor_options_render(client, media_dir, run_jobs, settings):
 def test_translation_draft_edit_and_render_for_an_upload(client, media_dir, run_jobs, settings, fake_tts, monkeypatch):
     from app.assistant import translate
 
-    monkeypatch.setattr(translate, "translate_segments", lambda s, segs, t, src, check=None: (["សួស្តី " + x["text"] for x in segs], "ollama:test"))
+    monkeypatch.setattr(translate, "translate_segments", lambda s, segs, t, src, check=None, progress=None: (["សួស្តី " + x["text"] for x in segs], "ollama:test"))
     v = upload(client, media_dir / "long.mp4")
     d = client.post("/api/assistant/translate/draft", json={"target_lang": "km", "source_lang": "en", "cues": [
         {"start": 0.5, "end": 2, "text": "Hello."}, {"start": 3, "end": 5, "text": "Good bye."}]})
@@ -295,6 +295,7 @@ def test_translation_draft_edit_and_render_for_an_upload(client, media_dir, run_
     assert [s["source"] for s in segs] == ["Hello.", "Good bye."]
     segs[1]["text"] = "លាហើយ"
     r = client.post("/api/assistant/translate/render", json={"asset_id": v["id"], "target_lang": "km", "source_lang": "en", "segments": segs,
+                                                            "region": {"mode": "blur", "x": 0, "y": 75, "w": 100, "h": 25},
                                                             "audio": "dub", "burn": True, "original_volume": 0.3})
     assert r.status_code == 201, r.text
     run_jobs()
