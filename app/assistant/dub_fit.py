@@ -40,6 +40,22 @@ def plan(duration: float, slot: float, available: float) -> Fit:
     return Fit(CAP, available, "too long")
 
 
+def extend_final(fit: dict, video_end: float) -> tuple[float, float, float] | None:
+    """Use whole output frames. Never retime a later dialogue start."""
+    from ..media.ffmpeg import FPS
+
+    start = fit["start"]
+    span = min(fit["end"], video_end) - start
+    needed = fit["duration"] / CAP - (video_end - start)
+    frames = math.ceil(needed * FPS - 1e-8)
+    if frames <= 0 or frames / FPS > span * 0.1 + 1e-8:
+        return None
+    extra = frames / FPS
+    fit.update(length=fit["duration"] / CAP, speed=CAP, slowdown=extra / span,
+               status="shortened" if fit["input"] != fit["text"] else "sped up")
+    return start, span, extra
+
+
 def placement(index: int, start: float, speed: float, length: float | None = None) -> str:
     """Round absolute boundaries once so adjacent clips cannot share a sample."""
     offset = round(start * HZ)

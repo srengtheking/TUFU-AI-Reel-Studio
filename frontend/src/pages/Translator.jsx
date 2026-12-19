@@ -117,7 +117,7 @@ export default function Translator() {
       reset({ cues });
       toast(t("tl_cues_read", { n: cues.length }));
     });
-  const voiceKey = JSON.stringify([src, d.target, d.preset, d.gender, d.rate, d.translationModel]);
+  const voiceKey = JSON.stringify([src, d.target, d.preset, d.gender, d.rate, d.translationModel, !!(d.burn && d.allowSlowdown)]);
   const render = (backgroundOnly = false, index = null) =>
     run(async () => {
       const where = d.from === "reel" ? { job_id: reel.job_id, file: reel.file } : { asset_id: d.asset };
@@ -127,7 +127,7 @@ export default function Translator() {
         method: "POST",
         json: {
           ...where, region: backgroundOnly ? null : d.region, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : lines.map(({start,end,text,source}) => ({start,end,text,source})),
-          fit_only: only, translation_model: d.translationModel || "",
+          fit_only: only, allow_slowdown: !!(d.burn && d.allowSlowdown), translation_model: d.translationModel || "",
           next_start: only ? d.segments.slice(index+1).find(s => s.text.trim())?.start : undefined,
           audio: backgroundOnly ? "background" : d.audio, burn: !backgroundOnly && d.burn,
           preset_id: backgroundOnly || d.audio === "subtitles" ? "" : d.preset,
@@ -260,6 +260,8 @@ export default function Translator() {
               )}
             </div>
           )}
+          {d.audio !== "subtitles" && d.burn && <Toggle checked={!!d.allowSlowdown} onChange={allowSlowdown => set({allowSlowdown})}
+            label={t("tl_slowdown")} />}
           <Toggle checked={d.burn} onChange={(v) => set({ burn: v })} label={t("tl_burn")} />
           <p className="muted small">{t("tl_files")}</p>
           <Button icon={LuArrowRight} busy={busy} onClick={() => render()}
@@ -445,7 +447,11 @@ function SpeechLine({ line, index, lang, voiceKey, dubbing, refit, update }) {
   const fit = line.voiceKey === voiceKey ? line.fit : null;
   const pending = request && !error && (!job || isActive(job));
   async function start() {
-    if (!refit || !line.text.trim() || pending || !dubbing) return;
+    if (!refit || !line.text.trim() || !dubbing) return;
+    if (pending) {
+      dirty.current = "queued";
+      return;
+    }
     dirty.current = false;
     const snapshot = { text:line.text, voiceKey };
     setRequest(snapshot);
@@ -459,6 +465,9 @@ function SpeechLine({ line, index, lang, voiceKey, dubbing, refit, update }) {
       update({text:result.text, fit:result, voiceKey});
     setRequest(null);
   }, [job?.id, job?.status]);
+  useEffect(() => {
+    if (!pending && dirty.current === "queued") start();
+  }, [pending]);
   const labels = {"fits":t("tl_fits"), "sped up":t("tl_faster"), shortened:t("tl_shorter"), "too long":t("tl_over")};
   return <>
     <textarea data-line={index} rows={2} lang={lang} maxLength={2000} value={line.text} aria-label={t("tl_line_n", { n: index + 1 })}
@@ -468,6 +477,7 @@ function SpeechLine({ line, index, lang, voiceKey, dubbing, refit, update }) {
       <small className={fit?.status === "too long" ? "danger-text" : "muted"}>
         {t("tl_slot")} {(line.end-line.start).toFixed(2)}s · {t("tl_dub_time")} {fit ? fit.duration.toFixed(2)+"s" : "—"}
         {fit && <> · {fit.speed.toFixed(2)}× · {labels[fit.status]}</>}
+        {fit?.slowdown > 0 && <> · {t("video")} +{(fit.slowdown*100).toFixed(1)}%</>}
       </small>
       <Button data-refit="" variant="secondary" busy={!!pending} disabled={!refit || !line.text.trim()} onClick={start}>{t("tl_refit")}</Button>
       {pending && <small role="status">{job?.message || t("tl_measuring")}</small>}

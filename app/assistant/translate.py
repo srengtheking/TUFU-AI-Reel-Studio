@@ -229,7 +229,7 @@ def _group_dubs(ctx: JobContext, parts: list[tuple[float, Path, float]], dur: fl
     return out
 
 
-def picture_filter(size: tuple[int, int], region: dict | None, subtitles: str = "") -> str:
+def picture_filter(size: tuple[int, int], region: dict | None, subtitles: str = "", slow: tuple[float, float, float] | None = None) -> str:
     from math import ceil
 
     width, height = size
@@ -243,10 +243,14 @@ def picture_filter(size: tuple[int, int], region: dict | None, subtitles: str = 
             graph += f",drawbox=x={x}:y={y}:w={w}:h={h}:color=black:t=fill"
         else:
             graph += f",split[base][patch];[patch]crop={w}:{h}:{x}:{y},gblur=sigma=24[soft];[base][soft]overlay={x}:{y}"
+    if slow:
+        start, span, extra = slow
+        graph += f",settb=AVTB,setpts='PTS-STARTPTS+clip((PTS-STARTPTS)*TB-{start:.9f},0,{span:.9f})*{extra/span:.9f}/TB'"
     return graph + ("," + subtitles if subtitles else "") + ",format=yuv420p"
 
 
-def _burn(ctx: JobContext, src: Path, out: Path, cues: list, size: tuple[int, int], fs: int, dur: float) -> None:
+def _burn(ctx: JobContext, src: Path, out: Path, cues: list, size: tuple[int, int], fs: int, dur: float,
+          slow: tuple[float, float, float] | None = None) -> None:
     from ..media import captions as cap
     from ..media.ffmpeg import audio_encode_args, media_info, mp4_args, video_encode_args
     from ..media.render import ass_filter
@@ -256,7 +260,7 @@ def _burn(ctx: JobContext, src: Path, out: Path, cues: list, size: tuple[int, in
         font = "Noto Sans Khmer" if ctx.params["target_lang"] == "km" else ctx.settings.caption_font
         (ctx.work / "captions.ass").write_text(
             cap.to_ass(cues, size, font=font, font_size=fs, style="boxed", position="bottom"), encoding="utf-8")
-    graph = picture_filter(size, region, ass_filter(ctx.settings) if cues else "")
+    graph = picture_filter(size, region, ass_filter(ctx.settings) if cues else "", slow)
     message = "Covering original text" if region else "Preparing picture"
     if cues:
         message += " and burning translated subtitles"
@@ -365,6 +369,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     if edited and clip:
         opts.captions.enabled = bool(p.get("burn", True))  # the Translator's own switch, not the one of the original reel
 
+    slow = None
     fits: list[dict] = []
     parts: list[tuple[float, Path, float]] = []
     too_long: list[int] = []
@@ -385,6 +390,11 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
                 ctx.progress(35 + 25 * index / len(tsegs), f"Segment {index + 1}/{len(tsegs)} · {message}")
 
             path, fit = speaker.fit(i, dict(row, source=segs[i]["text"]), boundary, report)
+            if (fit["status"] == "too long" and p.get("allow_slowdown") and p.get("burn")
+                    and i == len(tsegs) - 1 and p.get("next_start") is None):
+                slow = dub_fit.extend_final(fit, duration)
+                if slow:
+                    report("Stretching the final video segment")
             fits.append(fit)
             texts[i] = row["text"] = fit["text"]
             parts.append((row["start"], path, fit["speed"]))
@@ -405,7 +415,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     if asset_id and clip and (opts.captions.enabled or p.get("region") or mode == "subtitles"):
         ctx.progress(60, "Re-rendering the clip with translated captions")
         burned = opts.captions.enabled
-        if p.get("region"):
+        if p.get("region") or slow:
             opts.captions.enabled = False
         off = clip["start"]
         transcript = [TranscriptSegment(start=s["start"] + off, end=s["end"] + off, text=s["text"][:2000]) for s in tsegs]
@@ -422,15 +432,15 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
                                                    transcript=transcript, lang="en", options=opts))
         finally:
             ctx.out = real_out
-        if p.get("region"):
+        if p.get("region") or slow:
             clean = sub / "reel-1.mp4"
             length = media_info(clean).duration
-            _burn(ctx, clean, picture, subtitle_cues(length) if burned else [], size, round(min(size) * 0.055), length)
+            _burn(ctx, clean, picture, subtitle_cues(length) if burned else [], size, round(min(size) * 0.055), length, slow)
         else:
             shutil.move(str(sub / "reel-1.mp4"), picture)
     elif p.get("burn") or p.get("region"):
         burned = bool(p.get("burn"))
-        _burn(ctx, src_path, picture, subtitle_cues(info.duration) if burned else [], even, round(min(even) * 0.055), info.duration)
+        _burn(ctx, src_path, picture, subtitle_cues(info.duration) if burned else [], even, round(min(even) * 0.055), info.duration, slow)
         if not p.get("region") and src_job["kind"] != "upload":
             notes.append("The translated subtitles are drawn over the existing picture; subtitles already burned into it stay visible.")
     elif mode in ("dub", "replace"):
@@ -459,9 +469,13 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         bed = None
         if p.get("separate_vocals"):
             with ctx.stage(69, 77):
-                bed = _background(ctx, src_path, dur)
+                bed = _background(ctx, src_path, info.duration)
             notes.append("Check the separated music and effects for remaining voices.")
         ctx.progress(78, "Placing fitted speech at original timestamps")
+        if slow and fits[-1]["start"] + fits[-1]["length"] > dur + 0.001:
+            fits[-1]["status"] = "too long"
+            too_long.append(len(fits))
+            notes.append("The final frame boundary cuts the last line. Shorten it and re-fit.")
         lengths = [f["length"] for f in fits]
         grouped = len(parts) > 40
         parts = _group_dubs(ctx, parts, dur, lengths)

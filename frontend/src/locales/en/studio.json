@@ -469,6 +469,7 @@
   "tl_dub_time": "Dub",
   "tl_refit": "Re-fit",
   "tl_measuring": "Measuring speech",
+  "tl_slowdown": "Allow slight video slowdown (last segment only, up to 10%)",
   "tl_detect": "Detect automatically",
   "tl_translate": "Translate",
   "tl_again": "Translate again",

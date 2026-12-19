@@ -79,3 +79,34 @@ def test_refit_cache_rewrite_and_stream_copy(client, media_dir, settings, fake_t
         return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-c", "copy", "-f", "hash", "-"])
 
     assert bitstream(video) == bitstream(source)
+
+
+def test_slowdown_only_stretches_last_second(tmp_path):
+    import subprocess
+
+    from app.assistant.dub_fit import extend_final, video_length
+    from app.assistant.translate import picture_filter
+
+    fit = dict(start=1, end=2, input="abc", text="abc", duration=1.5)
+    assert extend_final(fit, 2) is None
+    fit["duration"] = 1.375
+    slow = extend_final(fit, 2)
+    assert slow == (1, 1, .1)
+    graph = picture_filter((160, 90), None, slow=slow)
+    video = tmp_path / "slow.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:d=2:r=30",
+                    "-vf", graph, "-r", "30", "-c:v", "libx264", str(video)], check=True)
+    assert video_length(video, 0) == pytest.approx(2.1, abs=.001)
+
+
+def test_clipped_speech_stops_before_next_slot():
+    import subprocess
+    from array import array
+
+    graph = placement(0, .1, 1.25, .2) + ";[d0]apad,atrim=end_sample=24000[out]"
+    audio = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=500:r=48000:d=1",
+                                     "-filter_complex", graph, "-map", "[out]", "-f", "s16le", "-"])
+    samples = array("h", audio)
+    assert not any(samples[:4800])
+    assert max(samples[4800:14400]) > 1000
+    assert not any(samples[14400:])
