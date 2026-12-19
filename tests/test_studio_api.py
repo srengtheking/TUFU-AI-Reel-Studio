@@ -334,17 +334,17 @@ def test_translation_with_a_third_alphabet_is_retried_then_reported(settings, mo
 
     assert translate.wrong_letters("ទឹក Angkor ២០", "km") == "" and translate.wrong_letters("నీరు ធម្មជាតិ", "km") == "నర"
     assert translate.wrong_letters("plain café", "en") == "" and translate.wrong_letters("ទឹក", "en") != ""
-    answers = [{"items": [{"i": 0, "text": "నీరు ល្អ"}, {"i": 1, "text": "ផឹកទឹក"}]}, {"items": [{"i": 0, "text": "ទឹកល្អ"}]}]
+    answers = ["నీరు ល្អ\nផឹកទឹក", "ទឹកល្អ"]
     asked: list[str] = []
 
-    def fake(s, prompt, *a, **k):  # noqa: ANN001, ANN002, ANN003
+    def fake(s, model, prompt, system):
         asked.append(prompt)
-        return answers[len(asked) - 1] | {"_llm": "ollama:test"}
+        return answers[len(asked) - 1]
 
-    monkeypatch.setattr(translate, "common_llm", fake)
+    monkeypatch.setattr("app.providers.gemini.subtitle_text", fake)
     segs = [{"start": 0, "end": 1, "text": "Good water"}, {"start": 1, "end": 2, "text": "Drink water"}]
     assert translate.translate_segments(settings, segs, "km", "en")[0] == ["ទឹកល្អ", "ផឹកទឹក"]
-    assert len(asked) == 2 and "Good water" in asked[1] and "Drink water" not in asked[1]  # only the wrong line is asked again
+    assert len(asked) == 2 and "Good water" in asked[1] and "Drink water" in asked[1] and "only row 1 " in asked[1]  # only the wrong line is asked again
 
 
 def test_failed_second_try_keeps_the_first_translation(settings, monkeypatch):
@@ -357,9 +357,9 @@ def test_failed_second_try_keeps_the_first_translation(settings, monkeypatch):
         calls.append(1)
         if len(calls) > 1:
             raise ProviderError("the model stopped")
-        return {"items": [{"i": 0, "text": "నీరు ល្អ"}], "_llm": "ollama:test"}
+        return "నీరు ល្អ"
 
-    monkeypatch.setattr(translate, "common_llm", fake)
+    monkeypatch.setattr("app.providers.gemini.subtitle_text", fake)
     assert translate.translate_segments(settings, [{"start": 0, "end": 1, "text": "Good water"}], "km", "en")[0] == ["నీరు ល្អ"]
 
 

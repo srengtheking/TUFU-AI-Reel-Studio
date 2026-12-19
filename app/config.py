@@ -180,6 +180,7 @@ class Settings:
     # Text AI (scripts, topics, post text): auto = Gemini when a key is saved, else Ollama
     text_provider: str = "auto"  # auto | gemini | ollama
     gemini_api_key: str = ""
+    translation_model: str = ""
     gemini_model: str = ""  # empty = providers/gemini.py DEFAULT_MODEL
     gemini_timeout: int = 120
     khmer_local_fallback: bool = False  # true: Ollama may write Khmer when Gemini fails (its Khmer is poor)
@@ -409,6 +410,7 @@ def get_settings() -> Settings:
         text_provider=os.getenv("TEXT_PROVIDER", "").strip().lower(),
         visual_review=os.getenv("VISUAL_REVIEW", "auto").strip().lower() or "auto",
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        translation_model=os.getenv("TRANSLATION_MODEL", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "").strip(),
         gemini_timeout=_int("GEMINI_TIMEOUT", 120),
         khmer_local_fallback=_bool("KHMER_LOCAL_FALLBACK", False),

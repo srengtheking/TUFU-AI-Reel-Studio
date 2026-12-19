@@ -197,6 +197,27 @@ def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "
     raise ProviderError("; ".join(errors))
 
 
+def subtitle_text(settings: Settings, model_id: str, prompt: str, system: str) -> str:
+    key = api_key(settings)
+    if not key:
+        raise ProviderError("Configure Gemini before translating subtitles.")
+    body = _body(prompt, None, system, 0.3)
+    body["generationConfig"]["responseMimeType"] = "text/plain"
+    try:
+        response = httpx.post(f"{BASE}/models/{model_id}:generateContent", headers=_headers(key), json=body, timeout=settings.gemini_timeout)
+        if response.status_code >= 400:
+            raise ProviderError(_error(response))
+        data = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise ProviderError("Gemini subtitle request failed. Check connectivity and retry.") from exc
+    try:
+        return _text(data)
+    except ProviderError:
+        if data.get("candidates") and data["candidates"][0].get("finishReason") == "STOP":
+            return ""
+        raise
+
+
 def _ask(settings: Settings, key: str, m: str, prompt: str, schema: dict, system: str, temperature: float, images: list[bytes]) -> dict:
     url = f"{BASE}/models/{m}:generateContent"
     attempts: list[dict] = [

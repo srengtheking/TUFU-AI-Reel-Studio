@@ -236,7 +236,13 @@ def test_publish_uses_chosen_cover(settings, reel):
 
 
 # ------------------------------------------------------------------ translator
-def test_translate_reel_to_khmer_with_dub(client, reel, settings, run_jobs, fake_llm, fake_tts):
+def test_translate_reel_to_khmer_with_dub(client, reel, settings, run_jobs, fake_llm, fake_tts, monkeypatch):
+    from app.providers import gemini
+
+    def subtitles(settings, model, prompt, system):
+        return "\n".join("ប្រែ" for _ in json.loads(prompt.split("Full transcript: ")[1]))
+
+    monkeypatch.setattr(gemini, "subtitle_text", subtitles)
     out = settings.jobs_dir / reel["job_id"] / "out"
     before = sha(out / "reel-1.mp4")
     assert client.post("/api/assistant/translate", json=reel | {"target_lang": "en"}).status_code == 400  # same language

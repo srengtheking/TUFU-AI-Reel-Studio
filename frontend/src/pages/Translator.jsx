@@ -69,7 +69,7 @@ export default function Translator() {
   };
   const startDraft = (body) =>
     run(async () => {
-      const j = await api("/api/assistant/translate/draft", { method: "POST", json: { target_lang: d.target, ...body } });
+      const j = await api("/api/assistant/translate/draft", { method: "POST", json: { target_lang: d.target, translation_model: d.translationModel || "", ...body } });
       set({ draft: j.id, segments: [], edited: false, job: null });
     });
 
@@ -182,6 +182,10 @@ export default function Translator() {
               <Select value={d.transcriptionModel} onChange={v => set({ transcriptionModel: v, ...(v === "khmer" ? {spoken:"km"} : {}) })}
                 options={[{value:"", label:t("tl_detect")}, ...Array.from(new Set(["tiny","base","small","medium","large-v3", ...models, d.transcriptionModel].filter(Boolean)))
                   .map(value => ({value, label:"Whisper · " + value + (models.includes(value) ? "" : " · " + t("unavailable"))}))]} />
+            </Field>}
+            {d.target === "km" && <Field label={t("tl_gemini")}>
+              <Select value={d.translationModel || status?.translation_model || ""} onChange={translationModel => set({ translationModel })}
+                options={[...new Set([status?.translation_model, "gemini-3.8-flash", "gemini-3.1-flash-lite"].filter(Boolean))].map(value => ({value, label:value}))} />
             </Field>}
             <Field label={t("as_target")}>
               <Select value={d.target} onChange={(v) => reset({ target: v, cues: d.cues })} options={langs} />

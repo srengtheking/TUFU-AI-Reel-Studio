@@ -194,7 +194,9 @@ def status() -> dict:
         vision = review.vision_model(s)
     except Exception:  # noqa: BLE001 - status must not fail
         vision = None
-    return {"transcription_models": transcribe.installed_models(s), "text_ai": st, "vision_model": vision,
+    from .providers import gemini
+
+    return {"translation_model": s.translation_model or gemini.DEFAULT_MODEL, "transcription_models": transcribe.installed_models(s), "text_ai": st, "vision_model": vision,
             "languages": {k: {"name": v[0], "native": v[1]} for k, v in common.LANGS.items()},
             "title_styles": metadata.STYLES, "platforms": common.PLATFORMS, "free_only": s.free_only,
             "daily_ai_budget_usd": s.daily_ai_budget_usd, "organic_boost_enabled": s.organic_boost_enabled,
@@ -497,6 +499,7 @@ class CueIn(BaseModel):
 
 
 class TranslateDraftIn(BaseModel):
+    translation_model: str = Field(default="", pattern=r"^(gemini-[a-zA-Z0-9.-]{1,64})?$")
     """Translate to text only. The source is a finished reel, a finished analysis of an uploaded video, or pasted subtitles."""
 
     target_lang: LangCode
@@ -510,7 +513,7 @@ class TranslateDraftIn(BaseModel):
 @router.post("/api/assistant/translate/draft", status_code=201)
 def translate_draft(b: TranslateDraftIn) -> dict:
     s = get_settings()
-    params: dict = {"target_lang": b.target_lang, "source_lang": b.source_lang}
+    params: dict = {"target_lang": b.target_lang, "source_lang": b.source_lang, "translation_model": b.translation_model}
     title = "Pasted subtitles"
     if b.job_id and b.file:
         try:
