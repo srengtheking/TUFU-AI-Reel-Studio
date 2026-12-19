@@ -85,8 +85,12 @@ export default function Translator() {
       set({ segments: draft.result.segments, model: draft.result.model, source: draft.result.source_lang });
   }, [draft?.status, draft?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const savedTranscript = analysis?.status === "done" && d.from === "upload" && !d.cues.length;
+  const retryDraft = savedTranscript && draft?.status === "failed";
+  const quota = draft?.status === "failed" && /429|quota exceeded/i.test([draft.error,draft.message].join(" "));
   const begin = async () => {
     if (await keepEdits()) return undefined;
+    if (retryDraft) return startDraft({analyze_job_id:analysis.id});
     if (d.cues.length) return startDraft({ cues: d.cues });
     if (d.from === "reel") {
       const video = { job_id: reels.sel.job_id, file: reels.sel.file };
@@ -210,11 +214,11 @@ export default function Translator() {
             </Field>
           </div>
           <div className="row gap wrap">
-            {analysis?.status === "done" && d.target === "km" && d.from === "upload" && !d.cues.length && !!d.segments.length &&
+            {savedTranscript && d.target === "km" && !!d.segments.length && !retryDraft &&
               <Button variant="secondary" disabled={busy || !!working} onClick={async () => {
                 if (!(await keepEdits())) startDraft({analyze_job_id:analysis.id});
               }}>{t("tl_reuse")}</Button>}
-            <Button icon={LuLanguages} busy={busy || !!working} disabled={(!src && !d.cues.length) || (d.from === "upload" && !d.cues.length && !!missingModel)} onClick={begin}>{t(d.segments.length ? "tl_again" : "tl_translate")}</Button>
+            <Button icon={LuLanguages} busy={busy || !!working} disabled={(!src && !d.cues.length) || (!retryDraft && d.from === "upload" && !d.cues.length && !!missingModel)} onClick={begin}>{t(retryDraft ? "tl_reuse" : d.segments.length ? "tl_again" : "tl_translate")}</Button>
             <Button variant="ghost" icon={LuFileUp} onClick={() => srt.current.click()}>{t("import_srt")}</Button>
             <input ref={srt} type="file" hidden accept=".srt,.vtt" onChange={(e) => { readSubtitles(e.target.files[0]); e.target.value = ""; }} />
           </div>
@@ -226,7 +230,23 @@ export default function Translator() {
               <small className="muted">{working.progress}% · {working.message || t(working.status)}</small>
             </div>
           )}
-          <ErrorBox error={error || (failed && (failed.message || failed.error))} />
+          {quota && <div className="stack">
+            <p role="alert" className="warn">{t("tl_quota")}</p>
+            {retryDraft && d.target === "km" && <div className="row gap wrap">
+              {(d.translationModel || status?.translation_model) !== "gemini-3.1-flash-lite" &&
+                <Button variant="secondary" disabled={busy} onClick={() => {
+                  const translation_model = "gemini-3.1-flash-lite";
+                  set({translationModel:translation_model});
+                  startDraft({analyze_job_id:analysis.id, translation_model});
+                }}>{t("tl_try_lite")}</Button>}
+              {!!analysis.result?.transcript?.length && <Button variant="secondary" disabled={busy} onClick={() => {
+                asked.current = analysis.id;
+                set({draft:null, job:null, model:"", source:analysis.result.language || "", edited:false,
+                  segments:analysis.result.transcript.map(({start,end,text}) => ({start,end,source:text,text:""}))});
+              }}>{t("tl_manual_km")}</Button>}
+            </div>}
+          </div>}
+          <ErrorBox error={error || (failed && (failed.error || failed.message))} />
         </Card>
 
         <Card title={t("tl_output")} icon={LuVolume2}>

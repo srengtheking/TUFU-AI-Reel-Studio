@@ -246,3 +246,27 @@ test("translator: reuse saved English transcript and require Khmer pronunciation
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1].analyze_job_id).toBe(ID);
 });
+
+
+test("translator: a quota retry reuses the transcript and sends only the selected model", async ({page}) => {
+  const draft = "b".repeat(32);
+  await store(page, "tufu.draft.translator", {asset:ID, analyze:ID, draft, target:"km"});
+  await page.route("**/api/jobs/"+ID, r => r.fulfill({json:job("done", {kind:"analyze",
+    result:{language:"en", transcript:[{start:0,end:1,text:"Hello"}]}})}));
+  await page.route("**/api/jobs/"+draft, r => r.fulfill({json:job("failed", {id:draft,kind:"translate_draft",error:"HTTP 429"})}));
+  const requests = [];
+  for (const path of ["assistant/translate/draft", "analyze"])
+    await page.route("**/api/"+path, r => {
+      requests.push(r.request().postDataJSON());
+      return r.fulfill({status:400,json:{detail:"test"}});
+    });
+  await page.goto("/#/translator");
+  await page.getByText("Retry with Gemini 3.1 Flash-Lite").click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0].analyze_job_id).toBe(ID);
+  expect(requests[0].translation_model).toBe("gemini-3.1-flash-lite");
+  await page.getByText("Enter Khmer manually").click();
+  await expect(page.locator(".tl-lines textarea")).toHaveValue("");
+  await expect(page.locator(".tl-lines")).toContainText("Hello");
+  expect(requests).toHaveLength(1);
+});
