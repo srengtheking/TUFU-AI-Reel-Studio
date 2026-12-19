@@ -69,7 +69,7 @@ export default function Translator() {
   };
   const startDraft = (body) =>
     run(async () => {
-      const j = await api("/api/assistant/translate/draft", { method: "POST", json: { target_lang: d.target, translation_model: d.translationModel || "", ...body } });
+      const j = await api("/api/assistant/translate/draft", { method: "POST", json: { target_lang: d.target, translation_model: d.translationModel || "", voice_gender:d.gender, rate:Number(d.rate), preset_id:d.preset || "", ...body } });
       set({ draft: j.id, segments: [], edited: false, job: null });
     });
 
@@ -117,21 +117,39 @@ export default function Translator() {
       reset({ cues });
       toast(t("tl_cues_read", { n: cues.length }));
     });
-  const render = (backgroundOnly = false) =>
+  const voiceKey = JSON.stringify([src, d.target, d.preset, d.gender, d.rate, d.translationModel]);
+  const render = (backgroundOnly = false, index = null) =>
     run(async () => {
       const where = d.from === "reel" ? { job_id: reel.job_id, file: reel.file } : { asset_id: d.asset };
+      const only = index !== null;
+      const lines = only ? [d.segments[index]] : d.segments.filter(s => s.text.trim());
       const j = await api("/api/assistant/translate/render", {
         method: "POST",
         json: {
-          ...where, region: backgroundOnly ? null : d.region, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : d.segments.filter((s) => s.text.trim()),
+          ...where, region: backgroundOnly ? null : d.region, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : lines.map(({start,end,text,source}) => ({start,end,text,source})),
+          fit_only: only, translation_model: d.translationModel || "",
+          next_start: only ? d.segments.slice(index+1).find(s => s.text.trim())?.start : undefined,
           audio: backgroundOnly ? "background" : d.audio, burn: !backgroundOnly && d.burn,
           preset_id: backgroundOnly || d.audio === "subtitles" ? "" : d.preset,
           separate_vocals: !backgroundOnly && d.audio === "dub" && d.separate,
           voice_gender: d.gender, rate: Number(d.rate), original_volume: d.separate && d.audio === "dub" ? d.bedLevel : d.volume,
         },
       });
-      set({ job: j.id });
+      if (only) return j.id;
+      set({ job: j.id, renderVoice: voiceKey });
     });
+  useEffect(() => {
+    if (!made?.result?.fits?.length || made.status !== "done" || d.renderVoice !== voiceKey) return;
+    const fits = new Map(made.result.fits.map(f => [f.start, f]));
+    setD(prev => {
+      if (prev.applied === made.id || prev.job !== made.id) return prev;
+      return {...prev, applied:made.id, segments:prev.segments.map(s => {
+        const fit = fits.get(s.start);
+        if (!fit || fit.end !== s.end || fit.input !== s.text.trim().replace(/\s+/g, " ")) return s;
+        return {...s, text:fit.text, fit, voiceKey};
+      })};
+    });
+  }, [made?.status, made?.id, voiceKey, d.renderVoice]);
   const seek = (s) => {
     if (!player.current) return;
     player.current.currentTime = s;
@@ -262,8 +280,8 @@ export default function Translator() {
           <>
             <p className="muted small">{t("tl_check")}</p>
             {(draft?.result?.notes || []).map((n) => <p key={n} className="warn small">{n}</p>)}
-            {!!made?.result?.too_long?.length && <p role="status" className="warn">{t("tl_long")} {made.result.too_long.join(", ")}</p>}
-            <TranslationReview d={d} names={names} src={src} set={set} seek={seek} />
+            <TranslationReview d={d} names={names} src={src} set={set} seek={seek} voiceKey={voiceKey}
+              refit={src && !dubOff && !missingClone && !working && !isActive(made) ? i => render(false,i) : null} />
           </>
         )}
       </Card>
@@ -277,7 +295,7 @@ export default function Translator() {
 }
 
 const pageSize = 40;
-function TranslationReview({ d, names, src, set, seek }) {
+function TranslationReview({ d, names, src, set, seek, voiceKey, refit }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   // Keep matching line IDs stable during edits so a correction never removes the focused field.
@@ -358,8 +376,8 @@ function TranslationReview({ d, names, src, set, seek }) {
             <button type="button" className="link" disabled={!src} onClick={() => seek(s.start)} title={src ? t("play") : undefined}>{fmtTime(s.start)}</button>
             <p lang={d.source}>{s.source}</p>
             <span>
-              <textarea data-line={i} rows={2} lang={d.target} maxLength={2000} value={s.text} aria-label={t("tl_line_n", { n: i + 1 })}
-                onChange={(e) => set({ edited: true, segments: d.segments.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })} />
+              <SpeechLine line={s} index={i} lang={d.target} voiceKey={voiceKey} dubbing={d.audio !== "subtitles"} refit={refit}
+                update={patch => set({ edited:true, segments:d.segments.map((x,j) => j === i ? {...x,...patch} : x) })} />
               {!s.text.trim() && <small className="danger-text">{t("og_missing")}</small>}
               {issues[i] && <small className="danger-text">{t("tl_odd", { x: issues[i] })}</small>}
             </span>
@@ -414,6 +432,46 @@ function RegionPreview({ player, src, region, change, t }) {
             onChange={e => change({...region,[key]: Number(e.target.value)})} />
         </label>;
       })}</div>
+    </>}
+  </>;
+}
+
+
+function SpeechLine({ line, index, lang, voiceKey, dubbing, refit, update }) {
+  const { t } = useI18n();
+  const dirty = useRef(false);
+  const [request, setRequest] = useState(null);
+  const { job, error } = useJob(request?.id);
+  const fit = line.voiceKey === voiceKey ? line.fit : null;
+  const pending = request && !error && (!job || isActive(job));
+  async function start() {
+    if (!refit || !line.text.trim() || pending || !dubbing) return;
+    dirty.current = false;
+    const snapshot = { text:line.text, voiceKey };
+    setRequest(snapshot);
+    const id = await refit(index);
+    setRequest(id ? {...snapshot,id} : null);
+  }
+  useEffect(() => {
+    const result = job?.result?.fits?.[0];
+    if (job?.status !== "done" || !result) return;
+    if (request.voiceKey === voiceKey && request.text === line.text)
+      update({text:result.text, fit:result, voiceKey});
+    setRequest(null);
+  }, [job?.id, job?.status]);
+  const labels = {"fits":t("tl_fits"), "sped up":t("tl_faster"), shortened:t("tl_shorter"), "too long":t("tl_over")};
+  return <>
+    <textarea data-line={index} rows={2} lang={lang} maxLength={2000} value={line.text} aria-label={t("tl_line_n", { n: index + 1 })}
+      onChange={e => { dirty.current = true; update({text:e.target.value, fit:null}); }}
+      onBlur={e => { if (dirty.current && !e.relatedTarget?.hasAttribute("data-refit")) start(); }} />
+    {dubbing && <>
+      <small className={fit?.status === "too long" ? "danger-text" : "muted"}>
+        {t("tl_slot")} {(line.end-line.start).toFixed(2)}s · {t("tl_dub_time")} {fit ? fit.duration.toFixed(2)+"s" : "—"}
+        {fit && <> · {fit.speed.toFixed(2)}× · {labels[fit.status]}</>}
+      </small>
+      <Button data-refit="" variant="secondary" busy={!!pending} disabled={!refit || !line.text.trim()} onClick={start}>{t("tl_refit")}</Button>
+      {pending && <small role="status">{job?.message || t("tl_measuring")}</small>}
+      {(error || job?.error) && <small role="alert">{job?.error || String(error)}</small>}
     </>}
   </>;
 }

@@ -195,3 +195,31 @@ test("translator: select Whisper, authorized clone and separate the soundtrack",
   await expect.poll(()=>requests.length).toBe(3);
   expect(requests[2].transcription_model).toBe("base");
 });
+
+
+test("translator: re-fit one line after editing and display the measured speed", async ({ page }) => {
+  await store(page, "tufu.draft.translator", {
+    asset:ID, segments:[{start:0,end:1,text:"សួស្តី"}, {start:1.5,end:3,text:"បាទ"}], target:"km",
+  });
+  await page.route("**/api/assistant/status", r => r.fulfill({json:{edge_tts_enabled:true}}));
+  const calls = [];
+  await page.route("**/api/assistant/translate/render", r => {
+    calls.push(r.request().postDataJSON());
+    return r.fulfill({json:{id:ID}});
+  });
+  await page.route("**/api/jobs/"+ID, r => r.fulfill({json:job("done", {result:{fits:[
+    {text:"សួស្តី",duration:1.2,speed:1.2,status:"shortened"}
+  ]}})}));
+  await page.goto("/#/translator");
+  const line = page.locator("textarea[data-line='0']");
+  await line.fill("សួស្តីអ្នកទាំងអស់គ្នា");
+  await line.blur();
+  await expect(line).toHaveValue("សួស្តី");
+  await expect(page.getByText(/1.20×.*Shortened/)).toBeVisible();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].fit_only).toBe(true);
+  expect(calls[0].next_start).toBe(1.5);
+  expect(calls[0].segments).toHaveLength(1);
+  await page.getByRole("button", {name:"Re-fit",exact:true}).first().click();
+  await expect.poll(() => calls.length).toBe(2);
+});
