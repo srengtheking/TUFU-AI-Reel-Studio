@@ -223,3 +223,26 @@ test("translator: re-fit one line after editing and display the measured speed",
   await page.getByRole("button", {name:"Re-fit",exact:true}).first().click();
   await expect.poll(() => calls.length).toBe(2);
 });
+
+
+test("translator: reuse saved English transcript and require Khmer pronunciation", async ({page}) => {
+  await store(page, "tufu.draft.translator", {
+    asset:ID, analyze:ID, draft:"b".repeat(32), segments:[{start:0,end:2,text:"A ដល់ Z"}], target:"km",
+  });
+  await page.route("**/api/assistant/status", r => r.fulfill({json:{edge_tts_enabled:true}}));
+  await page.route("**/api/jobs/"+ID, r => r.fulfill({json:job("done", {kind:"analyze"})}));
+  const requests = [];
+  await page.route("**/api/assistant/translate/*", r => {
+    requests.push(r.request().postDataJSON());
+    return r.fulfill({status:400,json:{detail:"test request"}})
+  });
+  await page.goto("/#/translator");
+  await page.getByText("Khmer voice only", {exact:true}).first().click();
+  await page.getByRole("button",{name:"Re-fit", exact:true}).click();
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0].khmer_only).toBe(true);
+  expect(requests[0].audio).toBe("replace");
+  await page.getByText("Retranslate saved transcript", {exact:true}).click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1].analyze_job_id).toBe(ID);
+});

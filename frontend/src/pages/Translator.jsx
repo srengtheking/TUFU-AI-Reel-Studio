@@ -15,7 +15,7 @@ const KEY = "tufu.draft.translator";
 const START = {
   from: "upload", asset: null, video: null, target: "km", spoken: "auto", analyze: null, draft: null, segments: [], edited: false, cues: [], model: "", source: "",
   transcriptionModel: "small", preset: "", separate: false, bedLevel: 0.65,
-  audio: "dub", burn: true, gender: "female", rate: 0, volume: 0.15, job: null,
+  khmerOnly: true, audio: "dub", burn: true, gender: "female", rate: 0, volume: 0.15, job: null,
 };
 
 /** Letters of a third alphabet in a Khmer or English line (same rule as wrong_letters in app/assistant/translate.py). */
@@ -117,7 +117,7 @@ export default function Translator() {
       reset({ cues });
       toast(t("tl_cues_read", { n: cues.length }));
     });
-  const voiceKey = JSON.stringify([src, d.target, d.preset, d.gender, d.rate, d.translationModel, !!(d.burn && d.allowSlowdown)]);
+  const voiceKey = JSON.stringify([src, d.target, d.preset, d.gender, d.rate, d.translationModel, d.khmerOnly, !!(d.burn && d.allowSlowdown)]);
   const render = (backgroundOnly = false, index = null) =>
     run(async () => {
       const where = d.from === "reel" ? { job_id: reel.job_id, file: reel.file } : { asset_id: d.asset };
@@ -127,7 +127,7 @@ export default function Translator() {
         method: "POST",
         json: {
           ...where, region: backgroundOnly ? null : d.region, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : lines.map(({start,end,text,source}) => ({start,end,text,source})),
-          fit_only: only, allow_slowdown: !!(d.burn && d.allowSlowdown), translation_model: d.translationModel || "",
+          fit_only: only, khmer_only: d.target === "km" && d.khmerOnly, allow_slowdown: !!(d.burn && d.allowSlowdown), translation_model: d.translationModel || "",
           next_start: only ? d.segments.slice(index+1).find(s => s.text.trim())?.start : undefined,
           audio: backgroundOnly ? "background" : d.audio, burn: !backgroundOnly && d.burn,
           preset_id: backgroundOnly || d.audio === "subtitles" ? "" : d.preset,
@@ -210,6 +210,10 @@ export default function Translator() {
             </Field>
           </div>
           <div className="row gap wrap">
+            {analysis?.status === "done" && d.target === "km" && d.from === "upload" && !d.cues.length && !!d.segments.length &&
+              <Button variant="secondary" disabled={busy || !!working} onClick={async () => {
+                if (!(await keepEdits())) startDraft({analyze_job_id:analysis.id});
+              }}>{t("tl_reuse")}</Button>}
             <Button icon={LuLanguages} busy={busy || !!working} disabled={(!src && !d.cues.length) || (d.from === "upload" && !d.cues.length && !!missingModel)} onClick={begin}>{t(d.segments.length ? "tl_again" : "tl_translate")}</Button>
             <Button variant="ghost" icon={LuFileUp} onClick={() => srt.current.click()}>{t("import_srt")}</Button>
             <input ref={srt} type="file" hidden accept=".srt,.vtt" onChange={(e) => { readSubtitles(e.target.files[0]); e.target.value = ""; }} />
@@ -235,9 +239,12 @@ export default function Translator() {
           <a href="#/voices">{t("voice_presets")}</a>
           <Segmented label={t("as_audio_mode")} value={d.audio} onChange={(v) => set({ audio: v })} options={[
             { value: "dub", label: d.separate ? t("voice") + " + " + t("an_bed") : t("tl_dub"), icon: LuVolume2, disabled: dubOff },
-            { value: "replace", label: t("tl_replace"), disabled: dubOff },
+            { value: "replace", label: d.target === "km" ? t("tl_km_voice") : t("tl_replace"), disabled: dubOff },
             { value: "subtitles", label: t("tl_subs"), icon: LuCaptions },
           ]} />
+          {d.target === "km" && d.audio !== "subtitles" &&
+            <Toggle checked={d.khmerOnly} onChange={khmerOnly => set({khmerOnly})} label={t("tl_km_only")} />}
+          {d.target === "km" && d.audio === "dub" && <p className="warn small">{t("tl_bleed")}</p>}
           {d.audio === "dub" && <Toggle checked={d.separate} onChange={separate => set({separate})}
             label={t("an_demucs") + (demucs === false ? " · " + t("unavailable") : "")} />}
           <p className="muted small">{separating ? t("an_bed") + " + " + t("voice") : t(`tl_${d.audio}_d`)}</p>
@@ -306,7 +313,8 @@ function TranslationReview({ d, names, src, set, seek, voiceKey, refit }) {
   const [focus, setFocus] = useState(null);
   const list = useRef(null);
   const total = d.segments.length;
-  const issues = d.segments.map(s => oddLetters(s.text, d.target));
+  const issues = d.segments.map(s => oddLetters(s.text, d.target) ||
+    (src && d.khmerOnly && d.target === "km" && d.audio !== "subtitles" && s.text.match(/\p{Script=Latin}+/gu)?.join(" ")));
   const missing = [], flagged = [];
   d.segments.forEach((s, i) => {
     if (!s.text.trim()) missing.push(i);
