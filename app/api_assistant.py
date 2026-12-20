@@ -570,6 +570,7 @@ class TranslateRenderIn(BaseModel):
     khmer_only: StrictBool = False
     allow_slowdown: StrictBool = False
     fit_only: StrictBool = False
+    measure_only: StrictBool = False
     next_start: float | None = Field(default=None, ge=0, le=36000)
     translation_model: str = Field(default="", pattern=r"^(gemini-[a-zA-Z0-9.-]{1,64})?$")
     region: TextRegion | None = None
@@ -591,7 +592,11 @@ class TranslateRenderIn(BaseModel):
 
     @model_validator(mode="after")
     def validate_options(self) -> TranslateRenderIn:
-        if self.fit_only and (len(self.segments) != 1 or self.audio not in ("dub", "replace") or not self.segments[0].text.strip()):
+        if self.measure_only and not self.fit_only:
+            raise ValueError("Timing checks require fit_only")
+        if self.fit_only and (self.audio not in ("dub", "replace") or not all(s.text.strip() for s in self.segments)):
+            raise ValueError("Timing checks need non-empty dubbed lines")
+        if self.fit_only and not self.measure_only and len(self.segments) != 1:
             raise ValueError("Re-fit needs one non-empty dubbed line")
         if self.audio == "background":
             if self.segments or self.preset_id:

@@ -457,11 +457,15 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             parts.append((row["start"], path, fit["speed"]))
             if fit["status"] == "too long":
                 too_long.append(i + 1)
-                notes.append(f"Segment {i + 1} is too long. Speech is cut at the boundary. Shorten the text and re-fit.")
+                if not p.get("measure_only"):
+                    notes.append(f"Segment {i + 1} is too long. Speech is cut at the boundary. Shorten the text and re-fit.")
         if speaker.quota_error:
             notes.append(speaker.quota_error + " Automatic shortening stopped. Review long lines manually.")
         if p.get("fit_only"):
             return [], {"fits": fits, "too_long": too_long, "voice": voice, "notes": notes, "requires_review": True}
+        # Keep the original editor intervals in fits, but display captions for the fitted slots.
+        for row, fit in zip(tsegs, fits, strict=True):
+            row["end"] = row["start"] + fit["length"]
 
     def subtitle_cues(end: float) -> list[cap.Cue]:
         fs = round(min(size) * 0.062)
@@ -520,7 +524,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
                      "is kept; the translation is a subtitle file and dub track.")
     dur = dub_fit.video_length(picture, media_info(picture).duration)
     # subtitles (sidecar always; burned above when re-rendered)
-    cues = [cap.Cue(s["start"], s["end"], s["text"]) for s in tsegs] if fits else subtitle_cues(dur)
+    cues = [cap.Cue(s["start"], min(dur, s["end"]), s["text"]) for s in tsegs] if fits else subtitle_cues(dur)
     (ctx.out / f"{tag}.srt").write_text(cap.to_srt(cues), encoding="utf-8")
     (ctx.out / f"{tag}.vtt").write_text(cap.to_vtt(cues), encoding="utf-8")
     outputs = [f"{tag}.mp4", f"{tag}.srt", f"{tag}.vtt"]

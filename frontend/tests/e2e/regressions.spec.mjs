@@ -50,14 +50,14 @@ test("a decision made in Telegram appears on the open approval", async ({ page }
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0, { timeout: 25_000 });
 });
 
-test("translator: choosing the video keeps a translated subtitle file", async ({ page, request, baseURL }) => {
+test("translator: choosing the video keeps a translated subtitle file", async ({ page, request, baseURL }, testInfo) => {
   const clip = join(mkdtempSync(join(tmpdir(), "tufu-media-")), "holiday.mp4");
   execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-t", "2", "-pix_fmt", "yuv420p", clip]);
   const { readFileSync } = await import("node:fs");
   const up = await request.post("/api/assets", { headers:{Origin:new URL(baseURL).origin}, multipart: { file: { name: "holiday.mp4", mimeType: "video/mp4", buffer: readFileSync(clip) } } });
   expect(up.ok()).toBe(true);
   await store(page, "tufu.draft.translator", {
-    from: "upload", target: "km", cues: [{ start: 0, end: 2, text: "Hello" }], segments: [{ start: 0, end: 2, source: "Hello", text: "សួស្តី" }], source: "en",
+    from: "upload", target: "km", cues: [{ start: 0, end: 1, text: "Hello" }], segments: [{ start: 0, end: 1, source: "Hello", text: "សួស្តី" }], source: "en",
   });
   await page.goto("/#/translator");
   await expect(page.locator(".tl-lines textarea")).toHaveValue("សួស្តី");
@@ -67,6 +67,13 @@ test("translator: choosing the video keeps a translated subtitle file", async ({
   const video = page.locator(".tl-video");
   await expect(video).toBeVisible();
   await video.evaluate(v => v.readyState || new Promise(resolve => v.addEventListener("loadedmetadata", () => resolve(true), {once:true})));
+  await page.getByRole("button", {name:"Play original line 1", exact:true}).click();
+  await expect(page.locator(".tl-readout p")).toHaveText("សួស្តី");
+  await expect(page.locator('.tl-lines [aria-current="time"]')).toBeVisible();
+  await expect.poll(() => video.evaluate(v => v.paused && v.currentTime >= 1)).toBe(true);
+  expect(await video.evaluate(v => v.currentTime)).toBeLessThan(1.15);
+  await page.getByRole("button", {name:"Voice and export", exact:true}).click();
+  await expect(page.locator(".tl-anchor:focus")).toContainText("Make the translated video");
   await page.getByText("Remove original on-screen text", {exact:true}).first().click();
   await video.scrollIntoViewIfNeeded();
   const frame = await video.boundingBox();
@@ -83,6 +90,35 @@ test("translator: choosing the video keeps a translated subtitle file", async ({
   await box.getByRole("button", { name: "Save" }).click();
   await expect(page.locator(".tl-video")).toBeVisible();
   await expect(page.locator(".tl-lines textarea")).toHaveValue("សួស្តី");
+  await page.evaluate(() => localStorage.setItem("tufu.uiLang", JSON.stringify("km")));
+  await page.setViewportSize({width:390,height:844});
+  await page.reload();
+  await expect(page.locator(".tl-monitor")).toContainText("វីដេអូដើម");
+  await expect(page.locator(".tl-lines textarea")).toHaveValue("សួស្តី");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.locator(".tl-workspace").screenshot({path:testInfo.outputPath("translator-km.png")});
+});
+
+test("translator: check timing, locate an overrun and adjust its start", async ({page}) => {
+  const segments = [0,1].map(start => ({start, end:start+1, source:"Hello", text:"សួស្តី"}));
+  await store(page, "tufu.draft.translator", {asset:ID, segments, source:"en", target:"km"});
+  await page.route("**/api/assistant/status", r => r.fulfill({json:{edge_tts_enabled:true}}));
+  const fits = segments.map(s => ({...s, input:s.text, duration:s.start ? 2 : 1, speed:1, status:s.start ? "too long" : "fits"}));
+  await page.route("**/api/assistant/translate/render", r => r.fulfill({json:{id:ID}}));
+  await page.route(`**/api/jobs/${ID}`, r => r.fulfill({json:job("done", {kind:"translate", result:{fits}})}));
+  await page.goto("/#/translator");
+  const sent = page.waitForRequest("**/api/assistant/translate/render");
+  await page.getByRole("button", {name:"Check all voice timings"}).click();
+  expect((await sent).postDataJSON()).toMatchObject({fit_only:true, measure_only:true, segments});
+  await page.getByRole("button", {name:/Jump to next line.*\(1\)/}).click();
+  await expect(page.locator('[data-line="1"]')).toBeFocused();
+  await page.getByRole("button", {name:"−0.1s"}).last().click();
+  await expect(page.getByText("Voice and caption start 0.900s")).toBeVisible();
+  await expect(page.getByText(/Lines checked/)).toHaveCount(0);
+  await page.getByRole("button", {name:"Reset timing"}).click();
+  await expect(page.getByText("Voice and caption start 1.000s")).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
 test("translator: start over while a translation runs frees the page", async ({ page }) => {

@@ -147,7 +147,8 @@ def separate(ctx: JobContext, src: Path, duration: float, audio_index: int) -> P
             chunks.append(f"file '{name}'")
     (ctx.work / "list.txt").write_text("\n".join(chunks), encoding="ascii")
     bed = ctx.work / "bed.flac"
-    ctx.ffmpeg(["-f", "concat", "-i", "list.txt", "-c", "copy", bed])
+    # Stream copy retains the first chunk's FLAC sample count. Rebuild it for the full track.
+    ctx.ffmpeg(["-f", "concat", "-i", "list.txt", "-c:a", "flac", bed])
     return bed
 
 

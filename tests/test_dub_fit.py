@@ -66,6 +66,25 @@ def test_refit_cache_rewrite_and_stream_copy(client, media_dir, settings, fake_t
         assert fit["cps"] > 0 and fit["length"] == 1
     assert len(calls) == 2
     rewrites.clear()
+    rows = [dict(line, text="សួស្តី", end=1.35), dict(line, start=2, end=2.2), dict(line, start=2.2, end=4, text="សួស្តី")]
+    check = submit(segments=rows, fit_only=True, measure_only=True)
+    assert not rewrites and check["result"]["too_long"] == [2]
+    assert check["result"]["fits"][0]["speed"] == 1
+    assert check["result"]["fits"][1]["text"] == line["text"].strip()
+    assert not list((settings.jobs_dir / check["id"] / "out").glob("*.mp4"))
+    rendered = submit(segments=rows[::2])
+    caption = settings.jobs_dir / rendered["id"] / "out" / "video-km.srt"
+    assert "00:00:00,500 --> 00:00:01,5" in caption.read_text(encoding="utf8")
+    # Decode the AAC track and check both onsets, including the pause after the first phrase.
+    from array import array
+
+    samples = array("h", subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", str(caption.with_suffix(".mp4")), "-ac", "1", "-ar", "16000", "-f", "s16le", "-",
+    ]))
+    for start in (0.5, 2.2):
+        offset = round(start * 16000)
+        assert max(map(abs, samples[offset-3200:offset-800])) < 100
+        assert max(map(abs, samples[offset+800:offset+3200])) > 500
     job = submit(segments=[dict(line, text="សួស្តី", end=.7), dict(line, start=.7, end=2, text="សួស្តី")])
     assert len(rewrites) == 2 and len(calls) == 2
     assert job["result"]["too_long"] == [1]

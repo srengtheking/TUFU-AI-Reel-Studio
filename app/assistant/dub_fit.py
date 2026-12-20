@@ -192,19 +192,23 @@ class Speaker:
 
     def fit(self, index: int, row: dict, boundary: float, progress) -> tuple[Path, dict]:
         ctx = self.ctx
-        slot, available = row["end"] - row["start"], boundary - row["start"]
+        original_slot = row["end"] - row["start"]
+        slot, available = original_slot, boundary - row["start"]
         if min(slot, available) <= 0:
             raise ProviderError(f"Check segment {index + 1}. Its start must precede its end, the next start and the video end.")
         text = original = row["text"]
         progress("Generating or loading speech and measuring with ffprobe")
         path, duration = self.measure(text, index, 0)
+        # Use a short pause for Khmer before accelerating. Keep every onset fixed.
+        if self.lang == "km":
+            slot = max(slot, min(duration, available, slot + 0.35))
         fit = plan(duration, slot, available)
         for attempt in (1, 2):
-            if fit.status != "too long" or self.lang != "km" or self.quota_error:
+            if fit.status != "too long" or self.lang != "km" or self.quota_error or ctx.params.get("measure_only"):
                 break
             ctx.check()
             cps = min(self.cps or len(text) / duration, len(text) / duration)
-            budget = max(1, int(cps * min(slot, available) * (1 if attempt == 1 else 0.85)))
+            budget = max(1, int(cps * min(original_slot, available) * (1 if attempt == 1 else 0.85)))
             progress(f"Shortening to {budget} characters (attempt {attempt}/2)")
             try:
                 candidate = _shorter(ctx, text, row.get("source", ""), budget)
@@ -221,7 +225,7 @@ class Speaker:
             new_path, measured = self.measure(candidate, index, attempt)
             if measured < duration:
                 path, duration, text = new_path, measured, candidate
-                fit = plan(duration, slot, available)
+                fit = plan(duration, max(original_slot, min(duration, slot)), available)
         progress("Fitting speech to timeline")
         observed = len(text) / duration
         self.cps = 0.75 * self.cps + 0.25 * observed if self.cps else observed
@@ -229,5 +233,5 @@ class Speaker:
         tmp.write_text(str(self.cps))
         tmp.replace(self.rate_file)
         status = "shortened" if text != original and fit.status != "too long" else fit.status
-        return path, {"start": row["start"], "end": row["end"], "input": original, "text": text, "slot": slot,
+        return path, {"start": row["start"], "end": row["end"], "input": original, "text": text, "slot": original_slot,
                       "duration": duration, "speed": fit.speed, "length": fit.length, "status": status, "cps": self.cps}

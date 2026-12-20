@@ -13,6 +13,28 @@ def frames(path):
     return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "hash", "-"])
 
 
+def test_translator_separated_duration(settings, tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from shutil import copyfile
+    from types import SimpleNamespace
+
+    from app.assistant import anime, translate
+    from app.media.ffmpeg import media_info
+
+    def run(args):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], cwd=tmp_path, check=True)
+
+    src = tmp_path / "tone.wav"
+    run(["-f", "lavfi", "-i", "sine=d=32", src])
+    monkeypatch.setattr(anime, "heavy", lambda *a, **kw: nullcontext())
+    monkeypatch.setattr(anime.client, "status", lambda s: {"demucs": {"present": True}})
+    monkeypatch.setattr(anime.client, "rel", lambda s, path: path)
+    monkeypatch.setattr(anime.client, "call", lambda s, route, paths: copyfile(paths["path"], paths["rest"]))
+    ctx = SimpleNamespace(settings=settings, work=tmp_path, check=lambda: None, progress=lambda *a: None, ffmpeg=run)
+    bed = translate._background(ctx, src, 32)
+    assert media_info(bed).duration == pytest.approx(32, abs=0.01)
+
+
 @pytest.mark.parametrize("rewrite", [False, True])
 def test_quality_retry_and_captions(client, settings, media_dir, run_jobs, monkeypatch, rewrite):
     from app.assistant import dub_quality as qc
