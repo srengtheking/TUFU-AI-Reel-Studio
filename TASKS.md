@@ -28,3 +28,29 @@ Delegation: `scripts\codex_task.ps1` (see "Codex assistant workflow" in CLAUDE.m
 ## Notes
 - 2026-12-11: Codex CLI is not installed on the new PC, so nothing can be delegated until it is installed and logged in. `.codex-runs/codex.lock` (empty, 2026-12-06) is left over from the old PC.
 - `app/assets.py`, `app/media/long.py` have uncommitted formatting-only changes from the user's editor (AST identical to HEAD, wrapped at ~88 cols while ruff uses 160). Left untouched; not delegated.
+
+## Movie Dubbing V2 | 2026-12-21
+Baseline 07743bb matches GitHub HEAD. Plan in order
+1. Remove voice inference from numeric labels, add explicit character casting and bounded scene mixing.
+2. Share casting with Translator, persist scene state and context, validate recovery and provider limits.
+3. Exercise real long media, review Khmer performance with a native listener and verify exports.
+Baseline Windows sandbox denied pytest temporary directories. Outside sandbox, .\.venv\Scripts\python.exe -m pytest -q tests/test_anime.py tests/test_anime_auto.py tests/test_dub_translation.py tests/test_dub_fit.py --basetemp=".pytest_cache/test-$([guid]::NewGuid())" --tb=line passed 41 tests. .\.venv\Scripts\ruff.exe check app tests passed.
+
+- [x] Remove numeric gender inference, support character voice selection in both existing editors, validate clone permission and reject unresolved timing overruns.
+- [x] Bound episode mixer groups, stream speaker samples, reuse completed takes on same-job retry and test 1,001-line casting.
+- [x] Implement project-scoped, user-owned character and story records shared by Translator and Anime. Preserve line overrides, source consent and dictionary review across imports.
+- [x] Add continuous diarization, project timeline, editable scene boundaries, explicit pause/resume and durable scene manifests.
+- [ ] Benchmark 30-minute and two-hour licensed samples with real sound, authorized voices, Gemini and native Khmer review. Confirm timing, pronunciation, performance, background and frame identity.
+
+## Movie Dubbing V2 phase 2
+Continue existing edits. Sequence owner-scoped storage and revision conflicts, shared casting and memory, recovery, local speaker analysis, editor integration and isolated tests. Keep live provider assessment separate.
+
+- [x] Translation memory, per-line take states and a scene list with per-scene retry (migration 33).
+- [x] Gemini movie director: story notes and missing Khmer, bounded context, resumable, proposals only.
+- [x] Known characters keep identity and voice in a new analysis, also after a merge.
+- [x] Delivery editor (emotion, intensity, manner, pace) limited to what each voice engine supports.
+- [x] Workspace in both editors: scene list, character auditions, delivery editor, saved quality reports.
+- [ ] Live Gemini run of the movie director on authorized dialogue (needs the owner's OK: it uses their quota).
+- [ ] ECAPA identity check on real film audio: rebuild `tufu-voiceclean`, then measure wrong merges and splits on a licensed scene.
+- [ ] VoxCPM2: listen whether emotion, crying, laughing and whispering descriptions are followed in Khmer (native listener).
+- [x] Container kill and restart check in isolation: `scripts\dubbing_restart_check.ps1` (simulated voice).

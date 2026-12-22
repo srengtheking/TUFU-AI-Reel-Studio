@@ -58,7 +58,7 @@ def test_auto_whisper_and_draft(client, run_jobs, media_dir, monkeypatch, outage
     r = job["result"]
     assert r["source"] == "whisper" and r["missing"] == (2 if outage else 0)
     assert [x["speaker"] for x in r["lines"]] == ["S1", "S2"]
-    assert [x["voice"] for x in r["lines"]] == ["Sreymom", "Piseth"]
+    assert [x["voice"] for x in r["lines"]] == [None, None]
     assert r["lines"][1]["emotion"] == "happy" and r["lines"][1]["source"] == "Bye"
 
 
@@ -88,13 +88,64 @@ def test_full_episode_limits(client, run_jobs, media_dir, monkeypatch, count):
     jid = client.post(URL, json=data).json()["id"]
     run_jobs()
     job = client.get("/api/jobs/" + jid).json()
-    if count > 1000:
-        assert job["status"] == "failed" and "1001" in job["error"]
-        return
     assert job["status"] == "done", job["error"]
     lines = job["result"]["lines"]
     assert len(lines) == count and lines[-1]["source"] == f"Line {count - 1}"
     for line in lines:
+        assert line["voice"] is None
+        line["voice"] = "Piseth"
         line["text"] = "\u1780"
     episode = Episode(**data, title="Episode", online_voice=True, lines=lines)
     assert len(episode.lines) == count
+
+
+def test_movie_overlap_across_scene_boundary(tmp_path):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from app.assistant.anime import mix_scene
+
+    track = tmp_path / "mix"
+    track.write_bytes(b"")
+    scene = tmp_path / "scene"
+    np.full(48000 * 2, 0.25, dtype="<f4").tofile(scene)
+    for start in (0, 500):
+        mix_scene(track, scene, start, SimpleNamespace(check=lambda: None))
+    audio = np.fromfile(track, dtype="<f4").reshape(3, -1)
+    assert np.all(audio[0] == .25) and np.all(audio[1] == .5) and np.all(audio[2] == .25)
+
+
+def test_movie_schedule_three_hours():
+    from app.assistant.anime import Line, scene_ranges
+
+    lines = [Line(speaker=f"S{i % 20}", start=i * 5, end=i * 5 + 4, text="x") for i in range(2160)]
+    scenes = scene_ranges(lines)
+    assert len(scenes) == 360
+    assert [i for start, stop in scenes for i in range(start, stop)] == list(range(2160))
+    assert all(stop - start <= 20 and lines[stop - 1].start - lines[start].start < 30 for start, stop in scenes)
+
+
+def test_take_restart_identity(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.assistant import anime
+
+    calls = []
+
+    def speak(settings, spec, text, lang, path, check):
+        calls.append(text)
+        path.write_bytes(b"take")
+        return SimpleNamespace(path=path)
+
+    monkeypatch.setattr(anime.voices, "narrate", speak)
+    monkeypatch.setattr(anime, "media_info", lambda path: SimpleNamespace(has_audio=True, duration=1))
+    spec = anime.voices.VoiceSpec(engine="edge", edge_voice="one")
+    for voice, text in [("one", "a"), ("one", "a"), ("two", "a"), ("two", "b")]:
+        work = tmp_path / f"work-{len(list(tmp_path.iterdir()))}"
+        work.mkdir()
+        ctx = SimpleNamespace(dir=tmp_path, work=work, settings=None, check=lambda: None)
+        spec.edge_voice = voice
+        saved = anime.checkpoint_take(ctx, spec, text, work / "line-1.mp3")
+        assert saved.read_bytes() == b"take"
+    assert calls == ["a", "a", "b"]

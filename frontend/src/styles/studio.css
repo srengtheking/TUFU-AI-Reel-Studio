@@ -1716,3 +1716,21 @@
 .login-page form.card { width: min(100%, 24rem); padding: 1.75rem; gap: 1rem; }
 .top-actions .top-btn:has(.logout-label) { width: auto; padding-inline: .5rem; gap: .4rem; }
 @media (max-width: 900px) { .logout-label { display: none; } }
+
+/* Movie dubbing: one flat strip per scene, coloured by its state */
+.mv-timeline {
+  display: flex;
+  gap: 1px;
+  height: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.mv-timeline i {
+  flex: 1 1 0;
+  min-width: 1px;
+  background: var(--line);
+}
+.mv-timeline i.ok { background: var(--success); }
+.mv-timeline i.warn { background: var(--warning); }
+.mv-timeline i.bad { background: var(--error); }

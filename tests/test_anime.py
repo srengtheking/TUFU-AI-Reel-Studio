@@ -292,3 +292,40 @@ def test_local_preset_authorization(client, settings, media_dir, run_jobs, monke
             assert calls == [("km", "excited", True)]
         else:
             assert "consent" in job["error"] and not calls
+
+
+@pytest.mark.parametrize("seconds", [30, 300])
+def test_movie_tone_timeline(client, settings, tmp_path, run_jobs, seconds):
+    """Synthetic timing and channel routing only. No claim about performance quality."""
+    import numpy as np
+
+    src = tmp_path / "movie.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=s=320x240:r=5:d={seconds}",
+                    "-f", "lavfi", "-i", f"sine=f=220:d={seconds}", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(src)], check=True)
+    cast = []
+    for hz in (440, 660, 880):
+        take = tmp_path / f"tone-{hz}.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=f={hz}:d=1", str(take)], check=True)
+        cast.append(upload(client, take)["id"])
+    lines = [{"speaker": str(i % 3), "start": t, "end": t + 1.2, "recording": cast[i % 3],
+              "text": "\u1780", "emotion": ["whisper", "laugh", "shout"][i % 3]}
+             for i, t in enumerate([1, 3, 5, seconds - 7, seconds - 5, seconds - 3])]
+    response = client.post("/api/assistant/anime", json={"asset_id": upload(client, src)["id"], "authorized": True,
+                                                        "title": "Synthetic timeline", "container": "mp4", "lines": lines})
+    assert response.status_code == 201, response.text
+    run_jobs()
+    jid = response.json()["id"]
+    job = client.get(f"/api/jobs/{jid}").json()
+    assert job["status"] == "done", job["error"]
+    assert job["result"]["scene_count"] == 2
+    out = settings.jobs_dir / jid / "out" / "review.mp4"
+    assert frames(src) == frames(out)
+    for track in (0, 1):
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out), "-map", f"0:a:{track}", "-ar", "8000", "-ac", "1", "-f", "s16le", "-"])
+        samples = np.frombuffer(raw, dtype="<i2")
+        assert abs(len(samples) / 8000 - seconds) < .1
+        for line in lines:
+            start = line["start"] * 8000
+            peak = np.argmax(abs(np.fft.rfft(samples[start + 1600:start + 5600]))) * 2
+            expected = 220 if track else (440, 660, 880)[int(line["speaker"])]
+            assert abs(peak - expected) <= 2

@@ -13,8 +13,15 @@ from .media.ffmpeg import Cancelled
 from .repository import AssetRepo, JobRepo
 
 
+DUBBING_KINDS = ("anime_dub", "anime_auto", "translate", "dub_director", "dub_voices")
+
+
 class TimedOut(Cancelled):
     pass
+
+
+class DubbingPaused(Cancelled):
+    """Return the job to its existing queue slot until resumed."""
 
 
 class WorkerShutdown(Cancelled):
@@ -65,6 +72,9 @@ class JobContext:
             self._last_poll = now
             if self.repo.is_cancel_requested(self.id):
                 raise Cancelled("Cancelled by user")
+            if self.params.get("project_id") and self.job.get("kind") in DUBBING_KINDS:
+                if self.repo.dubbing_paused(self.id):
+                    raise DubbingPaused("Paused by user")
 
     def waiting(self, task: str, seconds: float) -> None:
         """Called while this job waits for another AI task: waiting is not working time, so the deadline moves along."""

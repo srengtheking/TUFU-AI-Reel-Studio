@@ -2,6 +2,7 @@ import { LuArrowRight, LuCaptions, LuClipboardPaste, LuFileUp, LuFilm, LuLanguag
 import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, isActive, loadLocal, saveLocal } from "../api.js";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
+import MovieProject from "../components/MovieProject.jsx";
 import LocalVideo from "../components/LocalVideo.jsx";
 import VideoLink from "../components/VideoLink.jsx";
 import { Button, Card, EmptyState, PageHead, Segmented, Steps } from "../components/kit.jsx";
@@ -32,7 +33,7 @@ export default function Translator() {
   const [demucs, setDemucs] = useState(null);
   useEffect(() => {
     api("/api/voices/presets").then(rows => setClones(rows.filter(p =>
-      p.engine === "voxcpm" && p.cloned && p.consent?.trim()))).catch(() => setClones([]));
+      p.engine === "voxcpm" && (p.cloned ? p.consent?.trim() : p.design?.trim())))).catch(() => setClones([]));
     api("/api/voice-cleaner/status").then(s => setDemucs(!!s.service?.demucs?.present)).catch(() => setDemucs(false));
   }, []);
   const models = status?.transcription_models || [];
@@ -109,10 +110,10 @@ export default function Translator() {
   const reset = async (patch) => {
     if (await keepEdits()) return;
     asked.current = null;
-    set({ analyze: null, draft: null, segments: [], edited: false, cues: [], job: null, ...patch });
+    set({ movie:null, analyze: null, draft: null, segments: [], edited: false, cues: [], job: null, ...patch });
   };
   // another video: a translation of its speech is void, a translated subtitle file still belongs to it
-  const choose = (patch) => (d.cues.length ? set({ job: null, region: null, ...patch }) : reset({ region: null, ...patch }));
+  const choose = (patch) => (d.cues.length ? set({ movie:null, job: null, region: null, ...patch }) : reset({ region: null, ...patch }));
   const readSubtitles = (f) =>
     f &&
     run(async () => {
@@ -128,15 +129,16 @@ export default function Translator() {
       const where = d.from === "reel" ? { job_id: reel.job_id, file: reel.file } : { asset_id: d.asset };
       const only = index !== null;
       const lines = only ? [d.segments[index]] : d.segments.filter(s => s.text.trim());
-      if (!backgroundOnly && !only && !measure && d.audio !== "subtitles" &&
-          lines.some(s => s.voiceKey === voiceKey && s.fit?.status === "too long") &&
-          !(await ask(t("tl_cut_warning"), {action:t("tl_render")}))) return;
+      const recordings = !backgroundOnly && d.audio !== "subtitles" && lines.some(s=>s.recording);
+      if (recordings && !(await ask(t("an_rights")))) return;
       const j = await api("/api/assistant/translate/render", {
         method: "POST",
         json: {
-          ...where, region: backgroundOnly ? null : d.region, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : lines.map(({start,end,text,source}) => ({start,end,text,source})),
+          ...where, authorized_recordings:recordings, project_id:d.movie?.id, audio_index:d.movie ? d.audio_index : 0, region: backgroundOnly ? null : d.region, target_lang: d.target, source_lang: d.source, model: d.model, segments: backgroundOnly ? [] : lines.map(
+            ({start,end,text,source,speaker,cast,cue_id,character_id,generation,character_generation,emotion,recording,delivery,rate}) =>
+              ({start,end,text,source,speaker,cue_id,character_id,generation,character_generation,emotion,delivery:delivery || null,rate:rate || 0,recording:recordings?recording:null,cast:d.audio === "subtitles" ? "" : cast})),
           fit_only: only || measure, measure_only: measure, khmer_only: d.target === "km" && d.khmerOnly, allow_slowdown: !!(d.burn && d.allowSlowdown), translation_model: d.translationModel || "",
-          next_start: only ? d.segments.slice(index+1).find(s => s.text.trim())?.start : undefined,
+          next_start: only ? d.segments.slice(index+1).find(s => s.text.trim() && (!d.movie || !d.segments[index].character_id || s.character_id === d.segments[index].character_id || s.start >= d.segments[index].end))?.start : undefined,
           audio: backgroundOnly ? "background" : d.audio, burn: !backgroundOnly && d.burn,
           preset_id: backgroundOnly || d.audio === "subtitles" ? "" : d.preset,
           separate_vocals: !measure && !backgroundOnly && d.audio === "dub" && d.separate,
@@ -149,12 +151,12 @@ export default function Translator() {
     });
   useEffect(() => {
     if (!made?.result?.fits?.length || made.status !== "done" || d.renderVoice !== voiceKey) return;
-    const fits = new Map(made.result.fits.map(f => [f.start, f]));
+    const fits = new Map(made.result.fits.map(f => [f.cue_id || f.start, f]));
     setD(prev => {
       if (prev.applied === made.id || prev.job !== made.id) return prev;
       return {...prev, applied:made.id, segments:prev.segments.map(s => {
-        const fit = fits.get(s.start);
-        if (!fit || fit.end !== s.end || fit.input !== s.text.trim().replace(/\s+/g, " ")) return s;
+        const fit = fits.get(s.cue_id || s.start);
+        if (!fit || (fit.cast || "") !== (s.cast || "") || fit.end !== s.end || fit.input !== s.text.trim().replace(/\s+/g, " ")) return s;
         return {...s, text:prev.measuring ? s.text : fit.text, fit, voiceKey};
       })};
     });
@@ -212,7 +214,9 @@ export default function Translator() {
   };
   const failed = [analysis, draft].find((j) => j?.status === "failed");
   const at = d.job && !d.measuring ? 3 : hasLines ? 2 : working || failed || src || d.cues.length ? 1 : 0;
-  const dubOff = status?.edge_tts_enabled === false && !d.preset;
+  const selected = new Set(d.segments.filter(s => s.text.trim() && !s.recording).map(s => s.cast || d.preset || ""));
+  const dubOff = status?.edge_tts_enabled === false && (selected.size ? [...selected].some(v => v.length !== 32) : !d.preset && !d.segments.some(s=>s.recording));
+  const missingCast = [...selected].some(v => v.length === 32 && !clones?.some(p => p.id === v));
   const missingClone = d.preset && !clones?.some(p => p.id === d.preset);
   const missingModel = d.transcriptionModel && !models.includes(d.transcriptionModel);
   const separating = d.audio === "dub" && d.separate;
@@ -222,7 +226,7 @@ export default function Translator() {
           <Field label={t("voice")}>
             <Select value={d.preset} onChange={preset => set({preset, ...(preset && d.audio === "subtitles" ? {audio:"dub"} : {})})}
               options={[{value:"", label:t("voice_edge")},
-                ...(clones || []).map(p => ({value:p.id, label:"VoxCPM2 · " + p.name + " (" + t("cloned_voice") + ")"})),
+                ...(clones || []).map(p => ({value:p.id, label:"VoxCPM2 · " + p.name + (p.cloned ? " (" + t("cloned_voice") + ")" : "")})),
                 ...(missingClone ? [{value:d.preset, label:t("unavailable")}] : [])]} />
           </Field>
           <a href="#/voices">{t("voice_presets")}</a>
@@ -240,6 +244,7 @@ export default function Translator() {
       <PageHead title={t("n_translator")} text={t("tl_intro")}>
         {(at > 0 || d.cues.length > 0) && <Button variant="ghost" onClick={() => reset({})}>{t("r_start_over")}</Button>}
       </PageHead>
+      <MovieProject draft={d} change={set} reveal={i => { go(review); seek(d.segments[i].start, d.segments[i].end); }} restore={patch=>{asked.current=null;setD({...START,...patch});}}/>
       <Card>
         <Steps label={t("progress")} steps={["tl_s1", "tl_s2", "tl_s3", "tl_s4"].map((k, i) => ({ id: k, label: t(k), state: step(i) }))} />
       </Card>
@@ -260,11 +265,11 @@ export default function Translator() {
         <Card title={t("tl_review")} icon={LuLanguages} actions={d.model && <small className="muted">{t("tl_by",{model:d.model})}</small>}>
           <p className="muted small">{t("tl_check")}</p>
             {(draft?.result?.notes || []).map((n) => <p key={n} className="warn small">{n}</p>)}
-            <TranslationReview playingLine={playingLine} d={d} names={names} src={src} set={set} seek={seek} voiceKey={voiceKey}
-              refit={src && !dubOff && !missingClone && !working && !isActive(made) ? i => render(false,i) : null} />
+            <TranslationReview clones={clones} playingLine={playingLine} d={d} names={names} src={src} set={set} seek={seek} voiceKey={voiceKey}
+              refit={src && !dubOff && !missingCast && !working && !isActive(made) ? i => render(false,i) : null} />
           {src && d.audio !== "subtitles" && <div className="tl-measure">
             <Button data-refit="" icon={LuTimer} variant="secondary" busy={busy} onClick={() => render(false, null, true)}
-              disabled={!src || !!working || isActive(made) || dubOff || !!missingClone || !d.segments.some(s => s.text.trim())}>
+              disabled={!src || !!working || isActive(made) || dubOff || missingCast || !d.segments.some(s => s.text.trim())}>
               {t("tl_measure")}
             </Button>
             <p className="small muted">{t("tl_measure_hint")}</p>
@@ -389,7 +394,7 @@ export default function Translator() {
           <Toggle checked={d.burn} onChange={(v) => set({ burn: v })} label={t("tl_burn")} />
           <p className="muted small">{t("tl_files")}</p>
           <Button icon={LuArrowRight} busy={busy} onClick={() => render()}
-            disabled={isActive(made) || !d.segments.some((s) => s.text.trim()) || !src || !!working || ((dubOff || !!missingClone) && d.audio !== "subtitles") || (separating && !demucs)}>
+            disabled={isActive(made) || !d.segments.some((s) => s.text.trim()) || !src || !!working || ((dubOff || missingCast) && d.audio !== "subtitles") || (separating && !demucs)}>
             {t("tl_render")}
           </Button>
           <Button variant="secondary" busy={busy} disabled={!src || !demucs || !!working || isActive(made)} onClick={() => render(true)}>
@@ -409,7 +414,7 @@ export default function Translator() {
 }
 
 const pageSize = 40;
-function TranslationReview({ playingLine, d, names, src, set, seek, voiceKey, refit }) {
+function TranslationReview({ clones, playingLine, d, names, src, set, seek, voiceKey, refit }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   // Keep matching line IDs stable during edits so a correction never removes the focused field.
@@ -526,6 +531,19 @@ function TranslationReview({ playingLine, d, names, src, set, seek, voiceKey, re
                     disabled={!refit || s.originalStart <= d.segments[i-1]?.start || s.originalStart >= d.segments[i+1]?.start}
                     onClick={() => nudge(i,s.originalStart-s.start)}>{t("tl_restore_time")}</Button>}
               </div>}
+              {d.audio !== "subtitles" && <div className="row gap wrap">
+                <Field label={t("an_speaker")}><input value={s.speaker || ""} maxLength={80} onChange={e => {
+                  const speaker = e.target.value;
+                  const cast = speaker.trim() ? d.segments.find(x => x.speaker?.trim() === speaker.trim())?.cast : "";
+                  set({ edited:true, segments:d.segments.map((x,j) => j === i ? {...x, speaker, cast:cast || "", fit:null} : x) });
+                }} /></Field>
+                {s.recording ? <audio controls preload="none" src={`/api/assets/${s.recording}/content`}/> : <Field label={t("an_voice")}><Select value={s.cast || ""} onChange={cast => {
+                  const name = s.speaker?.trim();
+                  set({ edited:true, segments:d.segments.map((x,j) => j === i || (name && x.speaker?.trim() === name)
+                    ? {...x, cast, fit:null} : x) });
+                }} options={[{value:"", label:t("voice")}, {value:"female", label:t("as_female")}, {value:"male", label:t("as_male")},
+                  ...(clones || []).map(p => ({value:p.id, label:"VoxCPM2 · " + p.name}))]} /></Field>}
+              </div>}
               <SpeechLine line={s} index={i} lang={d.target} voiceKey={voiceKey} dubbing={d.audio !== "subtitles"} refit={refit}
                 nextStart={d.segments.slice(i+1).find(x => x.text.trim())?.start}
                 update={patch => set({ edited:true, segments:d.segments.map((x,j) => j === i ? {...x,...patch} : x) })} />
@@ -611,7 +629,7 @@ function SpeechLine({ line, index, lang, voiceKey, dubbing, refit, update, nextS
   useEffect(() => {
     const result = job?.result?.fits?.[0];
     if (job?.status !== "done" || !result) return;
-    if (request.voiceKey === voiceKey && request.text === line.text && request.start === line.start && request.end === line.end && request.nextStart === nextStart)
+    if ((result.cast || "") === (line.cast || "") && request.voiceKey === voiceKey && request.text === line.text && request.start === line.start && request.end === line.end && request.nextStart === nextStart)
       update({text:result.text, fit:result, voiceKey});
     setRequest(null);
   }, [job?.id, job?.status]);

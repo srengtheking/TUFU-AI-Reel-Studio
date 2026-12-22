@@ -85,14 +85,19 @@ def test_refit_cache_rewrite_and_stream_copy(client, media_dir, settings, fake_t
         offset = round(start * 16000)
         assert max(map(abs, samples[offset-3200:offset-800])) < 100
         assert max(map(abs, samples[offset+800:offset+3200])) > 500
-    job = submit(segments=[dict(line, text="សួស្តី", end=.7), dict(line, start=.7, end=2, text="សួស្តី")])
-    assert len(rewrites) == 2 and len(calls) == 2
-    assert job["result"]["too_long"] == [1]
-    assert job["result"]["fits"][0]["length"] == pytest.approx(.2)
-    out = settings.jobs_dir / job["id"] / "out"
-    video = out / "video-km.mp4"
+    tight = [dict(rows[0], end=.7), dict(rows[2], start=.7, end=2)]
+    response = client.post("/api/assistant/translate/render", json=body | {"segments": tight})
+    assert response.status_code == 201
+    run_jobs()
+    blocked = client.get("/api/jobs/" + response.json()["id"]).json()
+    assert blocked["status"] == "failed" and "segment 1" in blocked["error"]
+    assert not list((settings.jobs_dir / blocked["id"] / "out").glob("*.mp4"))
+    cast = [dict(row, speaker=name, cast=choice) for row, name, choice in zip(rows, ["A", "B", "A"], ["male", "female", "male"], strict=True)]
+    fits = submit(segments=cast, fit_only=True, measure_only=True)["result"]["fits"]
+    assert [f["speaker"] for f in fits] == ["A", "B", "A"]
+    assert fits[0]["voice"] == fits[2]["voice"] != fits[1]["voice"]
+    video = caption.with_suffix(".mp4")
     assert media_info(video).duration == pytest.approx(media_info(source).duration, abs=.04)
-    assert "00:00:00,500 --> 00:00:00,700" in (out / "video-km.srt").read_text(encoding="utf8")
 
     def bitstream(path):
         return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-c", "copy", "-f", "hash", "-"])

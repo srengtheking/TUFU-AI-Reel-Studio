@@ -217,17 +217,23 @@ test("translator: select Whisper, authorized clone and separate the soundtrack",
   await page.goto("/#/translator");
   const model = page.locator("select").filter({has:page.locator('option[value="base"]')});
   await model.selectOption("base");
-  const presets = page.locator("select").filter({has:page.locator("option",{hasText:"Allowed"})});
+  const choices = page.locator("select").filter({has:page.locator("option",{hasText:"Allowed"})});
+  await expect(choices).toHaveCount(2);
+  await expect(choices.locator('option[value="' + "b".repeat(32) + '"]')).toHaveCount(0);
+  const presets = choices.filter({hasNot:page.locator('option[value="female"]')});
+  const lineCast = choices.filter({has:page.locator('option[value="female"]')});
+  await lineCast.selectOption(ID);
   await expect(presets.locator("option")).toHaveCount(2);
   await presets.selectOption(ID);
   await page.getByText("Separate background with installed Demucs", {exact:true}).click();
   await page.getByRole("button",{name:"Make the translated video"}).click();
   await expect.poll(()=>requests.length).toBe(1);
-  expect(requests[0]).toMatchObject({audio:"dub",preset_id:ID,separate_vocals:true});
+  expect(requests[0]).toMatchObject({audio:"dub",preset_id:ID,separate_vocals:true,segments:[{cast:ID}]});
   await page.getByRole("button",{name:/Music and effects track.*Demucs/}).click();
   await expect.poll(()=>requests.length).toBe(2);
   expect(requests[1]).toMatchObject({audio:"background",preset_id:"",segments:[],burn:false});
   await page.locator("#main button").filter({hasText:/Translate again|Translate anew|Translate from/}).first().click();
+  await page.getByRole("button",{name:"Discard corrections"}).click();
   await expect.poll(()=>requests.length).toBe(3);
   expect(requests[2].transcription_model).toBe("base");
 });
@@ -305,4 +311,95 @@ test("translator: a quota retry reuses the transcript and sends only the selecte
   await expect(page.locator(".tl-lines textarea")).toHaveValue("");
   await expect(page.locator(".tl-lines")).toContainText("Hello");
   expect(requests).toHaveLength(1);
+});
+
+
+test("movie casting reaches line 1001 and survives reload", async ({page}) => {
+  const lines = Array.from({length:1001}, (_, i) => ({
+    start:i*2, end:i*2+1, source:"Line "+i, text:"", speaker:"S"+(i%20), voice:null,
+  }));
+  await store(page, "tufu.draft.anime", {title:"Movie", lines, characterNotes:{}, volume:0.65, container:"mp4"});
+  await page.goto("/#/anime");
+  const casting = page.locator('select').filter({has:page.locator('option[value="Piseth"]')});
+  await expect(casting).toHaveCount(45);
+  await casting.first().selectOption("Piseth");
+  await expect(casting.nth(20)).toHaveValue("Piseth");
+  await page.reload();
+  const pages = page.locator("select").filter({has:page.locator('option[value="40"]', {hasText:"1001"})}).first();
+  await pages.selectOption("40");
+  await expect(page.locator("#cue-1000")).toBeVisible();
+  await expect(casting.last()).toHaveValue("Piseth");
+});
+
+test("movie project reopens in both editors with its story and stable casting", async ({page,request,baseURL}) => {
+  const clip = join(mkdtempSync(join(tmpdir(), "tufu-media-")), "holiday.mp4");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-f", "lavfi", "-i", "sine=f=300:d=2", "-t", "2", "-pix_fmt", "yuv420p", clip]);
+  const { readFileSync } = await import("node:fs");
+  const up = await request.post("/api/assets", { headers:{Origin:new URL(baseURL).origin}, multipart: { file: { name: "holiday.mp4", mimeType: "video/mp4", buffer: readFileSync(clip) } } });
+  expect(up.ok()).toBe(true);
+  const asset = await up.json();
+  await store(page,"tufu.draft.anime",{title:"Cast test",asset_id:asset.id,volume:.65,container:"mp4",characterNotes:{},
+    lines:[{speaker:"A",start:0,end:1,source:"One",text:"",voice:"Piseth"}]});
+  await page.goto("/#/anime");
+  await page.getByRole("button",{name:"Save project",exact:true}).click();
+  await page.getByText("Story and pronunciation",{exact:true}).click();
+  await page.getByLabel("Plot summary").fill("Return to the river");
+  const saved = page.waitForResponse(r=>r.url().includes("dubbing-projects/") && r.request().method()==="PUT");
+  await page.getByRole("button",{name:"Save project",exact:true}).click();
+  expect((await saved).ok()).toBeTruthy();
+  await page.getByText(/I have permission to process this video/).first().click();
+  const original = page.waitForResponse(r=>r.url().endsWith("/anime/original"));
+  await page.getByRole("button",{name:"Listen to original"}).click();
+  expect((await original).ok()).toBeTruthy();
+  await page.goto("/#/translator");
+  await page.getByLabel("Saved movies").selectOption({index:1});
+  await page.getByRole("button",{name:"Open",exact:true}).first().click();
+  await page.getByRole("dialog").getByRole("button").last().click();
+  await page.getByText("Story and pronunciation",{exact:true}).click();
+  await expect(page.getByLabel("Plot summary")).toHaveValue("Return to the river");
+});
+
+test("movie project: scene voices, delivery and casting work on a saved film", async ({page,request,baseURL}) => {
+  const dir = mkdtempSync(join(tmpdir(), "tufu-media-"));
+  const make = (name, ...args) => { execFileSync("ffmpeg", ["-v", "error", "-y", ...args, join(dir, name)]); return join(dir, name); };
+  const { readFileSync } = await import("node:fs");
+  const send = async (path, name, mimeType) => {
+    const up = await request.post("/api/assets", { headers:{Origin:new URL(baseURL).origin}, multipart: { file: { name, mimeType, buffer: readFileSync(path) } } });
+    expect(up.ok()).toBe(true);
+    return (await up.json()).id;
+  };
+  const video = await send(make("film.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-f", "lavfi", "-i", "sine=f=300:d=8", "-t", "8", "-pix_fmt", "yuv420p"), "film.mp4", "video/mp4");
+  const take = await send(make("take.wav", "-f", "lavfi", "-i", "sine=f=500:d=1"), "take.wav", "audio/wav");
+  await store(page,"tufu.draft.anime",{title:"Scene test",asset_id:video,volume:.65,container:"mp4",characterNotes:{},lines:[
+    {speaker:"Dara",start:0,end:2,source:"[sobbing] Wait for me",text:"រង់ចាំខ្ញុំ",voice:null,recording:take},
+    {speaker:"Sok",start:5,end:5.5,source:"Go",text:"ទៅ",voice:null,recording:take},
+    {speaker:"Dara",start:6,end:7,source:"Home",text:"ទៅផ្ទះ",voice:"Piseth"}]});
+  await page.goto("/#/anime");
+  await page.getByRole("button",{name:"Save project",exact:true}).click();
+  await page.getByText("Scenes, dialogue and voices",{exact:true}).click();
+  await expect(page.getByRole("button",{name:"Create missing voices"})).toBeDisabled();
+  await page.getByText("I have permission to use the voices and performances in this project").click();
+  await page.getByRole("button",{name:"Create missing voices"}).click();
+  const board = page.getByRole("region",{name:"Scenes, dialogue and voices"});
+  await expect(board.getByText("Too long for its time")).toBeVisible({timeout:60_000});
+  await expect(board.getByText("Voices ready")).toBeVisible();
+  // The third line needs an online voice, which this server does not have: it is reported, the others are kept.
+  await expect(page.getByText("Voices ready 1 / 3")).toBeVisible();
+
+  await page.getByText("Character registry",{exact:true}).click();
+  await expect(page.getByLabel("Character voice")).toHaveValue("Piseth");
+  await expect(page.getByText("This voice cannot use")).toHaveCount(0);
+  await page.getByLabel("Line emotion").selectOption("sad");
+  await expect(page.getByText("This voice cannot use: Line emotion")).toBeVisible();
+  await page.getByRole("button",{name:"Suggest from the original"}).click();
+  await expect(page.getByRole("button",{name:/Use suggestion · Crying/})).toBeVisible();
+  await page.getByRole("button",{name:/Use suggestion · Crying/}).click();
+  await expect(page.getByLabel("Crying")).toBeChecked();
+  await page.screenshot({path:join(tmpdir(),"tufu-movie-workspace.png"),fullPage:true});
+  await page.getByRole("button",{name:"Save project",exact:true}).click();
+  await expect(page.getByText("Changed since the last take 1")).toBeVisible();
+  await page.getByLabel("Character voice").selectOption("Sreymom");
+
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

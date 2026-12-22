@@ -1,4 +1,5 @@
 """Suggest speakers and prepare one explicitly authorized character reference at a time."""
+import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Self
@@ -17,8 +18,8 @@ from .anime import MAX_EPISODE_LINES, Asset
 
 
 class Turn(BaseModel):
-    start: float = Field(ge=0, le=7200)
-    end: float = Field(gt=0, le=7200)
+    start: float = Field(ge=0, le=10800)
+    end: float = Field(gt=0, le=10800)
     speaker: str = Field(default="", max_length=80)
 
 
@@ -47,8 +48,16 @@ class SourceVoices(BaseModel):
 
 
 def eligible(turns: list[Turn], character: str) -> list[int]:
-    return [i for i, t in enumerate(turns) if (not character or t.speaker == character)
-            and t.end - t.start >= 1 and not any(i != j and t.start < u.end and u.start < t.end for j, u in enumerate(turns))]
+    order = sorted(range(len(turns)), key=lambda i: turns[i].start)
+    latest = 0.0
+    selected = []
+    for pos, index in enumerate(order):
+        turn = turns[index]
+        clear = turn.start >= latest and (pos + 1 == len(order) or turn.end <= turns[order[pos + 1]].start)
+        if clear and turn.end - turn.start >= 1 and (not character or turn.speaker == character):
+            selected.append(index)
+        latest = max(latest, turn.end)
+    return sorted(selected)
 
 
 def pitch(x: np.ndarray) -> float | None:
@@ -69,7 +78,7 @@ def pitch(x: np.ndarray) -> float | None:
     return float(np.median(values)) if len(values) >= 4 else None
 
 
-def groups(ctx: JobContext, wav: Path, spans: list[dict], audio: np.ndarray) -> dict:
+def groups(ctx: JobContext, wav: Path, spans: list[dict]) -> dict:
     s = ctx.settings
     svc = client.status(s) if s.voice_cleaner_enabled and s.voice_speaker_selection_enabled else {}
     if (svc.get("speaker_model") or {}).get("present") and len(spans) >= 2:
@@ -79,16 +88,20 @@ def groups(ctx: JobContext, wav: Path, spans: list[dict], audio: np.ndarray) -> 
                 for a, b in zip(spans, result["segments"], strict=True)}}
     centers: list[float] = []
     labels = {}
-    for span in spans:
-        ctx.check()
-        hz = pitch(audio[round(span["start"] * measure.SR):round(span["end"] * measure.SR)])
-        if hz is None:
-            continue
-        closest = min(range(len(centers)), key=lambda j: abs(centers[j] - hz), default=None)
-        if closest is None or abs(np.log(hz / centers[closest])) > 0.22:
-            closest = len(centers)
-            centers.append(hz)
-        labels[str(span["index"])] = closest + 1
+    with wave.open(str(wav), "rb") as samples:
+        for span in spans:
+            ctx.check()
+            start = round(span["start"] * measure.SR)
+            samples.setpos(start)
+            data = samples.readframes(round(span["end"] * measure.SR) - start)
+            hz = pitch(np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768)
+            if hz is None:
+                continue
+            closest = min(range(len(centers)), key=lambda j: abs(centers[j] - hz), default=None)
+            if closest is None or abs(np.log(hz / centers[closest])) > 0.22:
+                closest = len(centers)
+                centers.append(hz)
+            labels[str(span["index"])] = closest + 1
     return {"method": "pitch", "labels": labels}
 
 
@@ -132,34 +145,33 @@ def run(ctx: JobContext, request: SourceVoices | None = None, *, emotions: bool 
         ctx.progress(5, "Reading selected audio track")
         ctx.ffmpeg(["-i", src, "-map", f"0:a:{req.audio_index}", "-ac", 1, "-ar", measure.SR, "-t", max(t.end for t in req.turns),
                     "-f", "s16le", raw])
-        clips, spans = [], []
+        spans = []
+        wav = wd / "turns.wav"
         pos = 0
-        with raw.open("rb") as f:
+        with raw.open("rb") as f, wave.open(str(wav), "wb") as out:
+            out.setparams((1, 2, measure.SR, 0, "NONE", "not compressed"))
             for i in indices:
                 ctx.check()
                 t = req.turns[i]
                 f.seek(2 * round(t.start * measure.SR))
                 n = round(min(t.end - t.start, 10 if req.character else 3) * measure.SR)
-                x = np.frombuffer(f.read(n * 2), dtype="<i2").astype(np.float32) / 32768
+                data = f.read(n * 2)
+                x = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768
                 if len(x) < measure.SR or measure.db(x) < -45 or np.count_nonzero(abs(x) >= .999) > 3:
                     continue
                 spans.append({"index": i, "start": pos / measure.SR, "end": (pos + len(x)) / measure.SR})
-                gap = np.zeros(measure.SR // 4, dtype=np.float32)
-                clips.extend((x, gap))
-                pos += len(x) + len(gap)
+                out.writeframesraw(data + bytes(2 * (measure.SR // 4)))
+                pos += len(x) + measure.SR // 4
                 if req.character and pos >= 60 * measure.SR:
                     break
-        if not clips:
+        if not spans:
             raise ProviderError("No usable speech at these times. Check the selected track and dialogue boundaries.")
-        audio = np.concatenate(clips)
-        wav = wd / "turns.wav"
-        pipeline.write_wav(audio, measure.SR, wav)
         ctx.progress(40, "Checking dialogue samples")
         if not req.character:
             if not emotions:
-                return [], groups(ctx, wav, spans, audio)
+                return [], groups(ctx, wav, spans)
             try:
-                result = groups(ctx, wav, spans, audio)
+                result = groups(ctx, wav, spans)
             except ProviderError:
                 result = {"method": "unavailable", "labels": {}}
             ctx.progress(65, "Estimating delivery")

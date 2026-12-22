@@ -1622,3 +1622,43 @@ during a running auto job all showed `alive: True` with `last_seen_s` ≤ 4.9; D
 - Not verified: Khmer by a native reader or listener, the same face over several shots, lip sync (no model for it), Wikipedia access from Docker, an agent day with the last
   picture change, Docker (Docker Desktop could not start). The real studio was not started and nothing was published.
 - Next action: NEXT_TASK.md, first entry.
+
+## Movie Dubbing V2 | 2026-12-21
+Baseline 07743bb matches GitHub HEAD. Plan in order
+1. Remove voice inference from numeric labels, add explicit character casting and bounded scene mixing.
+2. Share casting with Translator, persist scene state and context, validate recovery and provider limits.
+3. Exercise real long media, review Khmer performance with a native listener and verify exports.
+Baseline Windows sandbox denied pytest temporary directories. Outside sandbox, .\.venv\Scripts\python.exe -m pytest -q tests/test_anime.py tests/test_anime_auto.py tests/test_dub_translation.py tests/test_dub_fit.py --basetemp=".pytest_cache/test-$([guid]::NewGuid())" --tb=line passed 41 tests. .\.venv\Scripts\ruff.exe check app tests passed.
+
+### Movie dubbing V2 first implementation
+Translator now accepts per-line speaker and cast overrides, reuses matching voice engines, validates presets and blocks unresolved overruns. Anime leaves detected voices unset, accepts 5,000 lines and three-hour timestamps, bounds scene mixes and streams overlapping float audio. Speaker sampling writes PCM in increments. Same-job generated-take reuse is tested with simulated restart state. The API, both React editors, locales, tests and docs/ANIME_KHMER_DUBBING.md changed.
+
+Windows native verification on 2026-12-21
+- .\.venv\Scripts\python.exe -m pytest -q tests/test_episode_voices.py tests/test_anime.py tests/test_anime_auto.py tests/test_dub_translation.py tests/test_dub_fit.py --basetemp=".pytest_cache/test-$([guid]::NewGuid())" --tb=line passed 50 in 119.96 s, one FastAPI telemetry deprecation warning.
+- .\.venv\Scripts\ruff.exe check app tests passed. git diff --check passed with Windows line-ending warnings.
+- From frontend, npm.cmd test passed 24 and npm.cmd run build passed. Node required outside-sandbox execution after spawn EPERM.
+- npm.cmd run test:e2e passed 30 of 31. The clone test assumed only one selector. Updated to check both selectors and the discard dialog. First focused rerun passed 10/11 before the dialog was handled. Final npm.cmd run test:e2e -- --grep "movie casting|translator:|anime:" passed 11/11 in 19.3 s, including 1,001 lines and reload. Full browser suite not repeated after the fix.
+- Generated 30 s and 300 s MP4s with three tones verified frame equality, track durations and original/dubbed frequencies. Emotion strings are metadata only. Simulated 2,160-cue three-hour schedule with 20 labels, no long video render. No full repository test run.
+- Hardware under tests had about 1.5 GiB RAM free, RTX 2050 4 GiB, 12 logical CPUs and 98.5 GB disk free. No Docker, model starts, API charges or external publishing. Docker restart and live provider tests remain Claude-only. No authorized film, performance references or native review supplied for acceptance.
+- Next implement user-owned shared cast and story records across both editors. Remaining work in TASKS.md. Do not infer movie-length quality from these tests.
+
+## Movie Dubbing V2 phase 2
+Continue existing edits. Sequence owner-scoped storage and revision conflicts, shared casting and memory, recovery, local speaker analysis, editor integration and isolated tests. Keep live provider assessment separate.
+
+### Movie dubbing V2 phase 2 result, 2026-12-22 (uncommitted, on top of 07743bb and the earlier uncommitted work)
+Implemented
+- Migration 33: translation memory and one record per spoken line. The owner's database was at version 31 when read; 32 and 33 run at the next start of the studio.
+- Movie director (`app/assistant/movie_director.py`): story notes and missing Khmer from Gemini, scene by scene, with bounded context, saved after every batch, as proposals. Scene voices with retry for failed lines, one line or one character.
+- Delivery (`voice_director.py`): emotion, intensity, manner and pace. Edge only follows pace, recordings follow nothing; the editor names what is ignored.
+- A known character keeps ID, name and voice in a new analysis, also after a merge. Short interjections are bridged with low confidence and stay in review.
+- Translation batches get nearby lines instead of the whole transcript. The overrun stop applies to edited exports; one-click translation warns and marks for review as before.
+- Workspace in Translator and Anime: scene list, auditions, delivery editor, saved quality reports, English and Khmer.
+
+Software tests (all voices, Gemini answers and voice prints are simulated)
+- Full backend suite in three parallel parts: 820 passed, 1 skipped, 1 failed (`test_translate_reel_to_khmer_with_dub`). It started before the last edits. After the fix, 8 affected files (assistant, movie_director, movie_dubbing, dub_translation, anime_auto, episode_voices, anime, dub_fit) passed 125 of 125 on the final code. The other files were not repeated.
+- `npm.cmd test` 31 passed, `npm.cmd run build` passed, `npm.cmd run test:e2e` 34 of 34 passed in 8.0 min on the final code.
+- `ruff check app tests services scripts/dubbing_restart_check.py` and `git diff --check` clean.
+- `scripts\dubbing_restart_check.ps1` (isolated container, no network, no ports, no access to `data/`, tone voice, 24 lines, 6 scenes): killed while speaking, restarted while mixing. Both jobs ended `done`, 24 takes for 24 lines shared by both jobs, 6 mixes for 6 scenes, 56 s. The first run stopped at its report step (PowerShell treated log lines as errors); fixed and repeated.
+
+Dubbing quality: nothing measured. Not verified: live Gemini, VoxCPM2 and ECAPA with this code, voice likeness, whether emotion descriptions are followed in Khmer, a real film, a native Khmer listener, the real studio stack with this code.
+- Next action: with the owner's approval, one short licensed scene end to end (rebuild `tufu-voiceclean`, live Gemini, consented voice), judged by a native listener. Then the 30-minute and two-hour benchmarks in TASKS.md.

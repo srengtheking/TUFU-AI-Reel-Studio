@@ -325,6 +325,10 @@ TOOLS = re.compile(
 def permitted(role: str, method: str, path: str) -> bool:
     if role == "super_admin":
         return True
+    if role in ("admin", "creator") and method in ("GET", "POST", "PUT") and re.fullmatch(
+        r"/api/assistant/dubbing-projects(?:/[a-f0-9]{32}(?:/jobs/[a-f0-9]{32}/(?:pause|resume|retry)|/scenes|/delivery|/reports|/director|/voices)?)?", path
+    ):
+        return True
     if method in ("GET", "HEAD"):
         if READ.fullmatch(path):
             return True

@@ -943,6 +943,30 @@ MIGRATIONS: list[str] = [
     CREATE INDEX jobs_studio_user ON jobs(studio_user_id);
     CREATE INDEX publish_studio_user ON publish_jobs(studio_user_id)
     """,
+    """
+    CREATE TABLE dub_projects (
+        id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES studio_users(id), title TEXT NOT NULL,
+        revision INTEGER NOT NULL, updated REAL NOT NULL, document TEXT NOT NULL
+    );
+    CREATE INDEX dub_owner ON dub_projects(owner, updated);
+    CREATE TABLE dub_checkpoints (
+        project TEXT NOT NULL REFERENCES dub_projects(id), stage TEXT NOT NULL, digest TEXT NOT NULL,
+        payload TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(project, stage, digest)
+    );
+    CREATE INDEX dub_job_history ON jobs(studio_user_id, kind, created_at)
+    """,
+    """
+    CREATE TABLE dub_translations (
+        project TEXT NOT NULL REFERENCES dub_projects(id), source_key TEXT NOT NULL, character TEXT NOT NULL,
+        source TEXT NOT NULL, target TEXT NOT NULL, origin TEXT NOT NULL, updated REAL NOT NULL,
+        PRIMARY KEY(project, source_key, character)
+    );
+    CREATE TABLE dub_takes (
+        project TEXT NOT NULL REFERENCES dub_projects(id), cue TEXT NOT NULL, input TEXT NOT NULL,
+        seconds REAL NOT NULL, speed REAL NOT NULL, problem TEXT NOT NULL, detail TEXT NOT NULL, job TEXT NOT NULL,
+        updated REAL NOT NULL, PRIMARY KEY(project, cue)
+    )
+    """,
 ]
 
 

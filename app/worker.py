@@ -18,7 +18,7 @@ import uuid
 from pydantic import ValidationError
 
 from .config import Settings, get_settings
-from .context import JobContext, TimedOut, WorkerShutdown
+from .context import DubbingPaused, JobContext, TimedOut, WorkerShutdown
 from . import heavy, storage
 from .videogen import QuotaPaused
 from .realvideo.production import NeedsOwner
@@ -169,6 +169,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .assistant.anime import render
 
         return render(ctx)
+    if kind in ("dub_director", "dub_voices"):
+        from .assistant import movie_director
+
+        return (movie_director.run_director if kind == "dub_director" else movie_director.run_voices)(ctx)
     if kind == "translate_draft":
         from .assistant.translate import run_draft
 
@@ -311,6 +315,9 @@ class Worker:
             self.repo.finish(job["id"], outputs, result)
             shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
             log.info("job %s done: %s", job["id"], outputs)
+        except DubbingPaused:
+            shutil.rmtree(ctx.work, ignore_errors=True)
+            self.repo.pause(job["id"], self.repo.HOLD_UNTIL, "Paused by user")
         except WorkerShutdown:
             self.repo.requeue(job["id"])
             shutil.rmtree(ctx.work, ignore_errors=True)

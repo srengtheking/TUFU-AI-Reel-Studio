@@ -13,10 +13,11 @@ from fastapi.responses import FileResponse, Response
 from pydantic import AfterValidator, BaseModel, Field, StrictBool, model_validator
 
 from .api import _asset_file, job_out
-from .assistant import line_review
+from .assistant import line_review, movie_director, movie_dubbing
 from .assistant.anime import Episode, Extract, LinePreview, line_voice
 from .assistant.anime_auto import AutoDialogue
 from .assistant.episode_voices import SourceVoices
+from .assistant.voice_director import Delivery
 from .assistant import chat, comments, common, cover, growth, hook, metadata, paid, review, rights, trends
 from . import khmer_quality, languages
 from .config import get_settings
@@ -25,6 +26,8 @@ from .providers import ProviderError
 from .repository import JobRepo
 
 router = APIRouter()
+router.include_router(movie_director.router)
+router.include_router(movie_dubbing.router)
 JOB = r"^[0-9a-f]{32}$"
 
 
@@ -39,6 +42,9 @@ class DialogueCue(BaseModel):
 
 
 class DialogueRequest(BaseModel):
+    project_id: movie_dubbing.Id | None = None
+    share_memory: StrictBool = False
+    start: float = Field(default=0, ge=0, le=10800)
     consent: StrictBool
     lines: list[DialogueCue] = Field(min_length=1, max_length=12)
     context: str = Field(default="", max_length=1800)
@@ -54,7 +60,11 @@ def anime_dialogue(b: DialogueRequest) -> dict:
     if not khmer_quality.can_judge(settings):
         raise HTTPException(503, "Configure Gemini for Khmer dialogue")
     try:
-        texts, issues = khmer_quality.polish_lines(settings, [x.model_dump(exclude_none=True) for x in b.lines], b.context, translate=True)
+        inputs = [x.model_dump(exclude_none=True) for x in b.lines]
+        history = b.context
+        if b.project_id and b.share_memory:
+            history = movie_dubbing.director(movie_dubbing.load_memory(settings, b.project_id), inputs, b.start, history)
+        texts, issues = khmer_quality.polish_lines(settings, inputs, history, translate=True)
     except ProviderError as exc:
         raise HTTPException(503, "Gemini dialogue generation or review failed") from exc
     if issues or any(not re.search("[ក-អ]", t) or wrong_letters(t, "km") or len(t) > 500 for t in texts):
@@ -75,6 +85,7 @@ def anime_auto(b: AutoDialogue) -> dict:
     asset = AssetRepo(settings).get(b.asset_id)
     if not asset or asset["kind"] != "video" or not asset["has_audio"]:
         raise HTTPException(400, "Choose a video with audio")
+    movie_dubbing.require_project(settings, b.project_id, b.asset_id, b.audio_index)
     return job_out(JobRepo(settings).create("anime_auto", b.model_dump(), title="Detect episode dialogue"))
 
 
@@ -130,7 +141,13 @@ def anime_preview(b: LinePreview) -> FileResponse:
     settings = get_settings()
     try:
         spec = line_voice(settings, line, b.online_voice)
-        path = voices.preview(settings, spec, line.text, "km")
+        text = line.text
+        if b.project_id:
+            movie = movie_dubbing.load_memory(settings, b.project_id)
+            if b.compare_asset and b.compare_asset != movie.asset_id:
+                raise HTTPException(409, "Select the movie source")
+            text = movie_dubbing.pronunciation(text, movie.glossary)
+        path = voices.preview(settings, spec, text, "km")
         duration = media_info(path).duration
     except ProviderError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -162,6 +179,7 @@ def anime_dub(b: Episode) -> dict:
             raise HTTPException(400, f"Missing {kind} asset")
     if any(not (line.recording or line.preset) for line in b.lines) and not settings.edge_tts_enabled:
         raise HTTPException(400, "Edge TTS disabled. Supply recordings for all lines.")
+    movie_dubbing.require_project(settings, b.project_id, b.asset_id, b.audio_index)
     return job_out(JobRepo(settings).create("anime_dub", b.model_dump(), title="Khmer dub · " + b.title))
 
 
@@ -546,6 +564,16 @@ def translate_draft(b: TranslateDraftIn) -> dict:
 
 
 class SegmentIn(CueIn):
+    recording: movie_dubbing.Id | None = None
+    cue_id: movie_dubbing.Id | None = None
+    character_id: movie_dubbing.Id | None = None
+    generation: int = Field(default=0, ge=0)
+    character_generation: int = Field(default=0, ge=0)
+    emotion: str = Field(default="", max_length=80)
+    delivery: Delivery | None = None
+    rate: int = Field(default=0, ge=-30, le=30)
+    speaker: str = Field(default="", max_length=80)
+    cast: str = Field(default="", pattern=r"^(female|male|[0-9a-f]{32})?$")
     source: str = Field(default="", max_length=2000)
 
 
@@ -566,6 +594,8 @@ class TextRegion(BaseModel):
 class TranslateRenderIn(BaseModel):
     """Render a reviewed translation over a finished reel or an uploaded video."""
 
+    authorized_recordings: StrictBool = False
+
     target_lang: LangCode
     khmer_only: StrictBool = False
     allow_slowdown: StrictBool = False
@@ -574,6 +604,8 @@ class TranslateRenderIn(BaseModel):
     next_start: float | None = Field(default=None, ge=0, le=36000)
     translation_model: str = Field(default="", pattern=r"^(gemini-[a-zA-Z0-9.-]{1,64})?$")
     region: TextRegion | None = None
+    project_id: movie_dubbing.Id | None = None
+    audio_index: int = Field(default=0, ge=0, le=63)
     segments: list[SegmentIn] = Field(max_length=5000)
     job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
     file: str = Field(default="", pattern=r"^([\w.-]{1,120}\.mp4)?$")
@@ -617,14 +649,29 @@ def translate_render(b: TranslateRenderIn) -> dict:
     s = get_settings()
     if any(x.end <= x.start for x in b.segments):
         raise HTTPException(400, "Every line needs an end time after its start time")
-    if b.preset_id:
+    if b.project_id and b.job_id:
+        raise HTTPException(400, "Movie projects use a library video")
+    movie_dubbing.require_project(s, b.project_id, b.asset_id, b.audio_index)
+    if any(row.recording for row in b.segments):
+        if not b.project_id or not b.authorized_recordings:
+            raise HTTPException(403, "Confirm rights to the movie performances")
+        assets = AssetRepo(s)
+        for key in {x.recording for x in b.segments if x.recording}:
+            if not key or (assets.get(key) or {}).get("kind") != "audio":
+                raise HTTPException(422, "Missing recording")
+    choices = {row.cast or b.preset_id for row in b.segments if row.text.strip() and not row.recording}
+    presets = {v for v in choices if len(v) == 32}
+    if presets:
         from .assistant import translate
 
+        if b.audio not in ("dub", "replace"):
+            raise HTTPException(400, "Choose a dubbed audio mode for a cloned voice")
         try:
-            translate.clone_voice(s, b.preset_id, b.target_lang)
+            for preset in presets:
+                translate.clone_voice(s, preset, b.target_lang)
         except ProviderError as exc:
             raise _err(exc) from exc
-    elif b.audio in ("dub", "replace") and not s.edge_tts_enabled:
+    if choices - presets and b.audio in ("dub", "replace") and not s.edge_tts_enabled:
         raise HTTPException(400, "Enable Edge TTS or choose an authorized local clone")
     if b.job_id and b.file:
         try:

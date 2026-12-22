@@ -113,7 +113,7 @@ test("video editor: build, edit, undo and export", async ({ page, request }) => 
 test("translator: a subtitle file is read", async ({ page }) => {
   await page.goto("/#/translator");
   await page.getByRole("tab", { name: "Finished reel" }).or(page.getByText("Finished reel", { exact: true })).first().click();
-  await page.locator("main select").first().selectOption({ index: 1 });
+  await page.getByRole("combobox",{name:"Target language"}).selectOption("km");
   await page.locator('input[type=file][accept*="srt"]').setInputFiles(file("subs.srt"));
   await expect(page.getByText(/2 subtitle lines read|\(2 lines\)/).first()).toBeVisible();
 });

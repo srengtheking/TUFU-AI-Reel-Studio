@@ -13,8 +13,9 @@ from ..media.ffmpeg import FFmpegError, media_info
 from ..providers import ProviderError, transcribe
 from ..voiceclean import client
 from ..voiceclean.autoclone import SIMILARITY_REF
-from .anime import MAX_TEMPO, Episode, Line, line_voice
+from .anime import MAX_TEMPO, Episode, Line, checkpoint_take, line_voice
 from .line_review import OriginalCue, review
+from .movie_dubbing import checkpoint, fingerprint, render_memory, spoken as movie_spoken
 from .translate import wrong_letters
 
 MAX_REWRITES = 3
@@ -108,14 +109,19 @@ def _listen(ctx: JobContext, rows: list[dict], chosen: dict[int, Take]) -> None:
         take = chosen[row["number"]]
         if take.problem or not take.path or take.seconds > 30:
             continue
-        try:
-            ctx.ffmpeg(["-i", take.path, "-vn", "-ac", 1, "-ar", 16000, "-c:a", "pcm_s16le", wav])
-            result = transcribe.transcribe(settings, wav, "km", check=ctx.check, use_dictionary=False)
-        except (FFmpegError, ProviderError):
-            break
-        heard = " ".join(s["text"] for s in result["segments"])[:1000]
-        row["heard"] = heard
-        row["whisper"] = result.get("model")
+        key = fingerprint(str(take.path), take.path.stat().st_mtime_ns, settings.whisper_model_km, settings.whisper_model)
+        record = checkpoint(ctx, "listen", key)
+        if record is None:
+            try:
+                ctx.ffmpeg(["-i", take.path, "-vn", "-ac", 1, "-ar", 16000, "-c:a", "pcm_s16le", wav])
+                result = transcribe.transcribe(settings, wav, "km", check=ctx.check, use_dictionary=False)
+            except (FFmpegError, ProviderError):
+                break
+            heard = " ".join(s["text"] for s in result["segments"])[:1000]
+            record = {"heard": heard, "whisper": result.get("model")}
+            checkpoint(ctx, "listen", key, record)
+        row.update(record)
+        heard = record["heard"]
         match = SequenceMatcher(None, _compact(row["spoken"]), _compact(heard), autojunk=False).ratio()
         row["text_match"] = round(match, 3)
         if match < .7:
@@ -125,16 +131,19 @@ def _listen(ctx: JobContext, rows: list[dict], chosen: dict[int, Take]) -> None:
 def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple[Path, float]]) -> tuple[dict[int, tuple[Path, float]], dict]:
     """Keep editor numbering even when cues are out of order. Mutate only this job's validated episode copy."""
     lines = dict(enumerate(ep.lines, 1))
+    asked = {i: x.model_copy() for i, x in lines.items()}
     vocab = lexicon.entries(ctx.settings, "km")
     status = client.status(ctx.settings) if ctx.settings.voice_cleaner_enabled and any(x.preset for x in ep.lines) else {}
-    solo = {i for i, x in lines.items() if 1 <= x.end - x.start <= 30
-            and not any(i != j and x.start < y.end and y.start < x.end for j, y in lines.items())}
+    from .episode_voices import Turn, eligible
+
+    windows = [Turn(start=x.start, end=x.end) for x in ep.lines]
+    solo = {i + 1 for i in eligible(windows, "") if windows[i].end - windows[i].start <= 30}
     specs: dict[int, voices.VoiceSpec] = {}
     for i, x in lines.items():
         ctx.progress(10 * (i - 1) / len(lines), f"Checking delivery {i}/{len(lines)}")
         if x.recording:
             continue
-        if x.preset and not x.emotion.strip() and i in solo and (status.get("emotion_model") or {}).get("present"):
+        if x.preset and not x.emotion.strip() and not x.delivery and i in solo and (status.get("emotion_model") or {}).get("present"):
             label = _source(ctx, src, ep, x).get("X-Delivery")
             if label and label != "unknown":
                 x.emotion = label
@@ -165,7 +174,7 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
                 take.seed = spec.seed
                 try:
                     target = ctx.work / f"quality-{i}-{attempt}.mp3"
-                    take.path = voices.narrate(ctx.settings, spec, take.text, "km", target, ctx.check).path
+                    take.path = checkpoint_take(ctx, spec, take.text, target, line)
                 except (ProviderError, FFmpegError):
                     take.problem = "synthesis"
             try:
@@ -191,6 +200,11 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
     rows = []
     for i, x in lines.items():
         take = chosen[i]
+        if ep.project_id and not x.recording and take.text == x.text:
+            from .movie_director import record_take
+
+            # The scene list compares with the saved line, not with an emotion estimated during this check.
+            record_take(ctx, asked[i], render_memory(ctx)["terms"], take.seconds, "" if take.problem == "long" else take.problem)
         flags = [take.problem] if take.problem else []
         if take.cosine is not None and take.cosine < SIMILARITY_REF:
             flags.append("similarity")
@@ -198,7 +212,7 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
             flags.append("rewritten")
         if khmer_quality.rules(take.text)["issues"]:
             flags.append("wording")
-        spoken = take.text if x.recording else lexicon.to_spoken(take.text, vocab)[0]
+        spoken = take.text if x.recording else lexicon.to_spoken(movie_spoken(ctx, take.text), vocab)[0]
         rows.append({"number": i, "speaker": x.speaker, "emotion": x.emotion, "original": x.text, "text": take.text, "spoken": spoken,
                      "flags": flags, "selected": attempts[i].index(take) + 1, "attempts": [t.summary() for t in attempts[i]]})
         x.text = take.text

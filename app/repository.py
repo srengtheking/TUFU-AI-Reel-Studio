@@ -212,6 +212,11 @@ class JobRepo:
                 )
         return self.get(jid)
 
+    def dubbing_paused(self, jid: str) -> bool:
+        with session(self.s) as c:
+            row = c.execute("SELECT not_before FROM jobs WHERE id=?", (jid,)).fetchone()
+            return bool(row and row[0] == self.HOLD_UNTIL)
+
     def is_cancel_requested(self, jid: str) -> bool:
         with session(self.s) as c:
             row = c.execute(

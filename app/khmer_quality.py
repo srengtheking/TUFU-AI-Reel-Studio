@@ -184,7 +184,8 @@ def polish_lines(settings: Settings, lines: list[dict], story: str = "", *, tran
                       "Fit each duration in seconds. Use previous dialogue only as context. Use character_notes for relationship, "
                       "pronouns and register. Respect the emotion without adding dialogue. When a draft is supplied, rewrite it "
                       "more briefly in conversational Khmer. Aim for the length ratio seconds / measured_seconds when available. "
-                      "Preserve intent, names, numbers, negations and plot facts. Never cut a word to save time.\n"
+                      "Preserve intent, names, numbers, negations and plot facts. Never cut a word to save time. An earlier_translation is how the "
+                      "same character said the same words before: keep it when it fits this moment.\n"
                       + dialogue_guide(settings, "\n".join(lines[i]["source"] + "\n" + lines[i]["who"] for i in part))
                       + common.untrusted("PREVIOUS DIALOGUE", story, 1800) + "\n" + common.untrusted("LINES", table, len(table)))
         else:

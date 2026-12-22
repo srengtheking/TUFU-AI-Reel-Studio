@@ -383,6 +383,7 @@ def vad(b: VadIn) -> dict:
 
 
 class SpeakersIn(PathIn):
+    include_embeddings: bool = False
     segments: list[dict]
     threshold: float | None = Field(
         default=None, ge=0.05, le=1.5
@@ -473,6 +474,9 @@ def speakers(b: SpeakersIn) -> dict:
         for lab in labels:
             order.setdefault(lab, len(order))
         out = [{**sg, "speaker": order[lab]} for sg, lab in zip(b.segments, labels)]
+        if b.include_embeddings and enc is not None:
+            for index, vector in zip(idx, feats, strict=True):
+                out[index]["embedding"] = vector.tolist()
         for k, hz in pitch.items():
             out[k]["pitch_hz"] = hz
         return {

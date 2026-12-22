@@ -12,12 +12,19 @@ from ..providers import ProviderError, transcribe
 from . import episode_voices
 from .anime import MAX_EPISODE_LINES, Extract
 from .translate import wrong_letters
+from .movie_dubbing import checkpoint, director, fingerprint, load_memory
+
+
+EDGE = {"male": "Piseth", "female": "Sreymom"}  # voice names chosen by the owner in the other editor
 
 
 class AutoDialogue(Extract):
+    project_id: episode_voices.Asset | None = None
     audio_index: int = Field(default=0, ge=0, le=63)
     translate: StrictBool = False
     speech_only: StrictBool = False
+    continuous: StrictBool = False
+    share_memory: StrictBool = False
 
 
 def _subtitles(ctx: JobContext, src: Path, streams: list[dict], language: str) -> list[dict]:
@@ -46,11 +53,21 @@ def _translate(ctx: JobContext, lines: list[dict]) -> None:
     settings = replace(ctx.settings, khmer_local_fallback=False)
     if not khmer_quality.can_judge(settings):
         return
+    params = getattr(ctx, "params", {})
+    movie = load_memory(settings, params["project_id"]) if params.get("share_memory") and params.get("project_id") else None
     for offset in range(0, len(lines), 12):
         ctx.progress(57 + 42 * offset / len(lines), f"Drafting Khmer {offset + 1}/{len(lines)}")
         batch = lines[offset:offset + 12]
         inputs = [{"source": x["source"], "who": x["speaker"], "seconds": x["end"] - x["start"], "emotion": x["emotion"]} for x in batch]
         history = "\n".join(f"{x['speaker']}: {x['text']}" for x in lines[max(0, offset - 4):offset] if x["text"])
+        if movie:
+            history = director(movie, inputs, batch[0]["start"], history)
+        key = fingerprint("km-v1", inputs, history, offset)
+        previous = checkpoint(ctx, "translation", key)
+        if previous:
+            for row, text in zip(batch, previous["texts"], strict=True):
+                row["text"] = text
+            continue
         try:
             texts, issues = khmer_quality.polish_lines(settings, inputs, history, translate=True)
         except ProviderError:
@@ -61,6 +78,8 @@ def _translate(ctx: JobContext, lines: list[dict]) -> None:
         for i, text in enumerate(texts):
             if i not in rejected and len(text) <= 500 and any("ក" <= c <= "អ" for c in text) and not wrong_letters(text, "km"):
                 batch[i]["text"] = text
+        if all(x["text"] for x in batch):
+            checkpoint(ctx, "translation", key, {"texts": [x["text"] for x in batch]})
 
 
 def run(ctx: JobContext) -> tuple[list[str], dict]:
@@ -73,12 +92,14 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     if req.audio_index >= len(audio):
         raise ProviderError("Choose an available audio track")
     duration = media_info(src).duration
-    if duration > 7200:
-        raise ProviderError("Select an episode up to two hours long")
+    if duration > 10800:
+        raise ProviderError("Select an episode up to three hours long")
     language = audio[req.audio_index].get("tags", {}).get("language", "")
     ctx.progress(2, "Reading episode subtitles")
-    cues = [] if req.speech_only else _subtitles(ctx, src, streams, language)
-    source = "subtitles" if cues else "whisper"
+    source_key = fingerprint("source-v1", req.asset_id, req.audio_index, req.speech_only, ctx.settings.whisper_model)
+    stored = checkpoint(ctx, "transcript", source_key)
+    cues = stored["cues"] if stored else [] if req.speech_only else _subtitles(ctx, src, streams, language)
+    source = stored["source"] if stored else "subtitles" if cues else "whisper"
     if not cues:
         ctx.progress(6, "Transcribing selected audio")
         wav = ctx.work / "speech.wav"
@@ -99,24 +120,37 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError("No dialogue found. Check the selected audio track or supply subtitles.")
     if len(lines) > MAX_EPISODE_LINES:
         raise ProviderError(f"Found {len(lines)} lines. Split the video into sections of up to {MAX_EPISODE_LINES} lines.")
+    if not stored:
+        checkpoint(ctx, "transcript", source_key, {"cues": cues, "source": source})
     lines.sort(key=lambda x: x["start"])
     request = episode_voices.SourceVoices(asset_id=req.asset_id, authorized=True, audio_index=req.audio_index,
                                           turns=[episode_voices.Turn(start=x["start"], end=x["end"]) for x in lines])
     try:
         with ctx.stage(38, 56):
-            _, result = episode_voices.run(ctx, request, emotions=True)
+            if req.continuous:
+                from .movie_speakers import scan
+                result = scan(ctx, src, req.audio_index, duration, lines)
+            else:
+                _, result = episode_voices.run(ctx, request, emotions=True)
     except (ProviderError, FFmpegError):
         result = {"method": "unavailable", "labels": {}}
     uncertain = []
     for i, line in enumerate(lines):
         label = result["labels"].get(str(i))
-        if not label:
+        if not label or line.get("review"):
             uncertain.append(i + 1)
         line["speaker"] = f"S{label}" if label else f"?{i + 1}"
-        line["voice"] = "Piseth" if label and label % 2 == 0 else "Sreymom"
+        if req.continuous and req.project_id and label:
+            line.update(analysis_id=ctx.id, group=label)
+        line["voice"] = None
+        if known := result.get("known", {}).get(label):
+            # The owner cast this character earlier. A new analysis keeps the name and the assigned voice.
+            line.update(speaker=known["name"], character_id=known["id"])
+            chosen = known["voice"]
+            line.update({"preset": chosen} if len(chosen) == 32 else {"voice": EDGE.get(chosen, chosen or None)})
         line["emotion"] = result.get("emotions", {}).get(i, "")
     if req.translate:
         _translate(ctx, lines)
     return [], {"lines": lines, "source": source, "method": result["method"], "uncertain": uncertain,
                 "missing": sum(not x["text"] for x in lines), "title": Path(asset["original_name"]).stem[:120],
-                "requires_review": True}
+                "known_characters": sorted({x["name"] for x in result.get("known", {}).values()}), "requires_review": True}

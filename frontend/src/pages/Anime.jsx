@@ -3,14 +3,16 @@ import { api, isActive, loadLocal, saveLocal } from "../api.js";
 import { Button, Card, PageHead } from "../components/kit.jsx";
 import { AssetPicker, ErrorBox, Field, Progress, Toggle, useAssets } from "../components/ui.jsx";
 import { JobPanel, useJob } from "../components/JobPanel.jsx";
+import MovieProject from "../components/MovieProject.jsx";
+import QualityReport from "../components/QualityReport.jsx";
 import EpisodeVoices from "../components/EpisodeVoices.jsx";
 import LocalVideo from "../components/LocalVideo.jsx";
 import VideoLink from "../components/VideoLink.jsx";
 import { useI18n } from "../i18n.jsx";
 import { ask } from "../lib/confirm.jsx";
-import { checkLines, takeKey } from "../lib/episode.js";
+import { checkLines, takeKey, characterVoices, assignVoice } from "../lib/episode.js";
 
-const maxLines = 1000;
+const maxLines = 5000;
 const pageSize = 25;
 const key = "tufu.draft.anime";
 const blank = (start) => ({ start, end: start + 3, speaker: "", source: "", text: "", voice: "Sreymom", rate: 0 });
@@ -49,6 +51,7 @@ export default function Anime() {
   const [original, setOriginal] = useState(null);
   const [suggestion, suggest] = useState(null);
   const characters = [...new Set(d.lines.map(x => x.speaker?.trim()).filter(Boolean))];
+  const cast = characterVoices(d.lines);
   const notes = speaker => d.characterNotes?.["@" + speaker?.trim()] || "";
   const cueKey = (line, i) => JSON.stringify([d.asset_id, d.audio_index || 0, i, line.start, line.end]);
   const [loading, setLoading] = useState(null);
@@ -96,7 +99,7 @@ export default function Anime() {
     setPreview(null);
     try {
       const res = await api("/api/assistant/anime/preview", {
-        method: "POST", json: { authorized, online_voice: online, line,
+        method: "POST", json: { authorized, online_voice: online, line, project_id:d.movie?.id,
           ...(compare ? { compare_asset: d.asset_id, audio_index: d.audio_index || 0 } : {}) },
       });
       const blob = await res.blob();
@@ -144,7 +147,7 @@ export default function Anime() {
     }
     if (("asset_id" in patch && patch.asset_id !== d.asset_id) ||
         ("audio_index" in patch && patch.audio_index !== (d.audio_index || 0))) {
-      patch = { ...patch, autoJob: null, voiceJob: null, lines: (patch.lines || d.lines).map(unlink) };
+      patch = { ...patch, movie:null, autoJob: null, voiceJob: null, lines: (patch.lines || d.lines).map(unlink) };
     }
     update({ ...d, job: null, awaitDraft: false, ...patch });
   }
@@ -161,10 +164,11 @@ export default function Anime() {
     if ((d.lines.length > 1 || d.lines.some(x => x.source || x.text || x.speaker || x.preset || x.recording || x.emotion))
         && !(await ask(t("an_replace")))) return;
     if (translate && !(await ask(t("ad_share")))) return;
+    if (translate && d.movie?.id && !(await ask(t("mv_share")))) return;
     wait(true);
     fail(null);
     try {
-      const json = { asset_id: d.asset_id, audio_index: d.audio_index || 0, authorized, translate, speech_only: speechOnly };
+      const json = { continuous:!!d.movie?.id, share_memory:translate && !!d.movie?.id, project_id:d.movie?.id, asset_id: d.asset_id, audio_index: d.audio_index || 0, authorized, translate, speech_only: speechOnly };
       const job = await api("/api/assistant/anime/auto", { method: "POST", json });
       update(current => ({ ...current, autoJob: job.id, awaitDraft: true }));
     } catch (e) {
@@ -177,6 +181,7 @@ export default function Anime() {
   async function translateDialogue(shorten = null) {
     const indices = shorten === null ? pending : [shorten];
     if (!indices.length || !(await ask(t(shorten === null ? "an_share" : "an_share_short")))) return;
+    if (d.movie?.id && !(await ask(t("mv_share")))) return;
     wait(true);
     suggest(null);
     fail(null);
@@ -184,11 +189,11 @@ export default function Anime() {
       const lines = indices.map(i => {
         const x = d.lines[i];
         return { source: x.source?.trim() || x.text, who: x.speaker || "", emotion: x.emotion || "", seconds: x.end - x.start,
-          character_notes: notes(x.speaker), ...(shorten === null ? {} : { draft: x.text, measured_seconds: rows[i].seconds }) };
+          character_notes: notes(x.speaker).slice(0,240), ...(shorten === null ? {} : { draft: x.text, measured_seconds: rows[i].seconds }) };
       });
       const context = d.lines.slice(0, indices[0]).filter(x => x.text?.trim()).slice(-4)
         .map(x => (x.speaker || "") + ": " + x.text).join("\n").slice(-1800);
-      const { texts } = await api("/api/assistant/anime/dialogue", { method: "POST", json: { consent: true, lines, context } });
+      const { texts } = await api("/api/assistant/anime/dialogue", { method: "POST", json: { consent: true, lines, context, project_id:d.movie?.id, share_memory:!!d.movie?.id, start:d.lines[indices[0]].start } });
       if (shorten !== null) {
         suggest({ line: d.lines[shorten], text: texts[0] });
         return;
@@ -224,9 +229,9 @@ export default function Anime() {
     wait(true);
     fail(null);
     try {
-      const character_notes = quality && shorten ? Object.fromEntries(characters.map(name => [name, notes(name)])) : {};
+      const character_notes = quality && shorten ? Object.fromEntries(characters.map(name => [name, notes(name).slice(0,240)])) : {};
       const json = inspect ? { asset_id: d.asset_id, authorized } : {
-        ...d, authorized, online_voice: online, quality, allow_shortening: quality && shorten, character_notes,
+        ...d, project_id:d.movie?.id, authorized, online_voice: online, quality, allow_shortening: quality && shorten, character_notes,
       };
       const result = await api("/api/assistant/anime" + (inspect ? "/tracks" : ""), { method: "POST", json });
       set(inspect ? { inspection: result.id } : { job: result.id });
@@ -240,6 +245,10 @@ export default function Anime() {
     <PageHead title={t("n_anime")} text={t("an_intro")}>
       <a className="button ghost" href="#/watch">{t("n_watch")}</a>
     </PageHead>
+    <MovieProject draft={d} anime change={set} reveal={jumpTo} restore={patch=>{
+      update({...initial,...patch}); setPage(0); confirm(false); consent(false); enableQuality(false);
+      setPreview(null); setOriginal(null); suggest(null);
+    }}/>
     {detecting && <Card title={t("ad_title")}>
       <Progress value={detection?.progress || 0} label={t("ad_title")} />
       <p role="status">{detection?.message || t("queued")}</p>
@@ -288,7 +297,14 @@ export default function Anime() {
         addPreset={p => setPresets(old => [...old, p])} />}
       {characters.length > 0 && <Card title={t("an_characters")}>
         <p>{t("an_notes")}</p>
-        {characters.map(name => <Field key={name} label={name}><input maxLength={240} value={notes(name)}
+        {[...cast].map(([name, voice]) => <Field key={"voice-" + name} label={name + " · " + t("an_voice")}>
+          <select value={voice} onChange={e => set({ lines: assignVoice(d.lines, name, e.target.value) })}>
+            <option disabled value="">{t("an_voice")}</option>
+            <option value="Sreymom">Edge · Sreymom</option><option value="Piseth">Edge · Piseth</option>
+            {presets.filter(p => p.engine === "voxcpm").map(p => <option key={p.id} value={p.id}>VoxCPM2 · {p.name}</option>)}
+          </select>
+        </Field>)}
+        {characters.filter(name => !name.startsWith("?")).map(name => <Field key={name} label={name}><input maxLength={240} value={notes(name)}
           onChange={e => set({ characterNotes: { ...d.characterNotes, ["@" + name]: e.target.value } })} /></Field>)}
       </Card>}
       <Button disabled={!pending.length} onClick={() => translateDialogue()}>{t("an_translate")} ({pending.length})</Button>
@@ -310,6 +326,12 @@ export default function Anime() {
         const i = offset + index;
         return <Card key={i} title={`#${i + 1} · ${line.speaker}`}>
         {line.speaker?.startsWith("?") && <p>{t("ad_unknown")}</p>}
+        {!!line.turns?.length && <details><summary>{t("mv_review")} · {Math.round(100*(line.confidence || 0))}%</summary>
+          {line.turns.map((x,j)=><p key={j}>{x.start}s – {x.end}s · {x.label ? "S"+x.label : "?"} · {x.pitch_hz || "—"} Hz · {x.level_db} dB · {x.emotion}
+            {" · "}{t("mv_pace")} {x.pace ?? "—"}/s · {t("mv_gap")} {x.pause ?? "—"}s
+            {x.style && line.preset && !line.recording && <Button variant="ghost"
+              onClick={()=>edit(i,{emotion:x.style})}>{t("mv_apply")} · {x.style}</Button>}</p>)}
+        </details>}
         <div id={"cue-" + i} tabIndex={-1}>
           {rows[i].errors.length > 0 && <p>{t("an_fix")} · {rows[i].errors.map(k => t(k)).join(", ")}</p>}
           {rows[i].overlap && <p>{t("an_overlap")}</p>}
@@ -323,10 +345,11 @@ export default function Anime() {
               : <input value={line[k]} onChange={e => edit(i, { [k]: e.target.value })} />}
           </Field>)}
           <Field label={t("an_voice")}>
-            <select value={line.recording ? "recording" : line.preset || line.voice} onChange={e => {
+            <select value={line.recording ? "recording" : line.preset || line.voice || ""} onChange={e => {
               const v = e.target.value;
               edit(i, { recording: null, preset: v.length === 32 ? v : null, voice: v === "Piseth" ? v : "Sreymom" });
             }}>
+              <option value="" disabled>{t("an_voice")}</option>
               {line.recording && <option value="recording">{byId[line.recording]?.original_name || t("an_record")}</option>}
               <option value="Sreymom">Edge · Sreymom</option><option value="Piseth">Edge · Piseth</option>
               {presets.filter(p => p.engine === "voxcpm").map(p => <option key={p.id} value={p.id}>VoxCPM2 · {p.name}</option>)}
@@ -416,40 +439,4 @@ export default function Anime() {
         pick(null);
       }} />}
   </div>;
-}
-
-function QualityReport({ report, url, jumpTo }) {
-  const { t } = useI18n();
-  const labels = {
-    silent: t("aq_silent"), long: t("aq_long"), synthesis: t("aq_synthesis"), unreadable: t("aq_unreadable"),
-    rewritten: t("aq_rewritten"), similarity: t("aq_similarity"), wording: t("aq_wording"), pronunciation: t("aq_pronunciation"),
-  };
-  const [onlyIssues, filter] = useState(false);
-  return <Card title={t("aq_title")}>
-    <p role="status">{report.blocked ? t("aq_blocked") : t("aq_listen")}</p>
-    <div className="row gap wrap">
-      <span>{t("aq_retries")} {report.retried}</span>
-      <span>{t("an_fix")} {report.blocked}</span>
-      <a href={url} download>quality.json</a>
-    </div>
-    <p>{t("aq_limits")}</p>
-    <Toggle checked={onlyIssues} onChange={filter} label={t("aq_filter")} />
-    {report.lines.filter(r => !onlyIssues || r.flags.length || r.attempts.length > 1).map(r =>
-      <details key={r.number}>
-        <summary>#{r.number} · {r.speaker} · {t("aq_take")} {r.selected}/{r.attempts.length}
-          {r.flags.map(f => " · " + (labels[f] || f)).join("")}</summary>
-        <p>{t("an_km")} · {r.text}</p>
-        {r.emotion && <p>{t("an_emotion")} · {r.emotion}</p>}
-        {r.spoken !== r.text && <p>{t("aq_spoken")} · {r.spoken}</p>}
-        <p>{t("aq_heard")} · {r.heard || t("aq_unchecked")}</p>
-        {r.attempts.map((take, index) => <p key={index}>
-          {t("aq_take")} {index + 1} · {take.seconds}s · {take.speed}×
-          {take.cosine != null && <> · {t("an_cosine")} {take.cosine}</>}
-          {take.problem && <> · {labels[take.problem] || take.problem}</>} · {take.text}
-        </p>)}
-        <Button small variant="secondary" onClick={() => jumpTo(r.number - 1)}>
-          {t("aq_jump")} #{r.number}
-        </Button>
-      </details>)}
-  </Card>;
 }

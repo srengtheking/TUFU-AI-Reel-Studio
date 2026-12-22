@@ -1,0 +1,422 @@
+"""Movie direction with simulated providers. These tests prove bookkeeping, never Khmer quality or voice likeness."""
+
+import json
+from uuid import uuid4
+
+import pytest
+
+from app.db import session
+from conftest import upload
+from tests.test_movie_dubbing import URL, movie
+
+KM = "យើងទៅផ្ទះ"
+
+
+@pytest.fixture()
+def cloud(monkeypatch):
+    """Pretend Gemini is configured. A test must replace every call it expects."""
+    from app import khmer_quality
+    from app.providers import llm
+
+    monkeypatch.setattr(khmer_quality, "can_judge", lambda s: True)
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: pytest.fail("unexpected request"))
+
+
+def save(client, doc, pid=None):
+    reply = client.put(f"{URL}/{pid}", json=doc) if pid else client.post(URL, json=doc)
+    assert reply.status_code == 200, reply.text
+    return reply.json()["id"]
+
+
+def reopen(client, pid):
+    return client.get(f"{URL}/{pid}").json()["movie"]
+
+
+def start(client, run_jobs, pid, action, **body):
+    reply = client.post(f"{URL}/{pid}/{action}", json=body)
+    assert reply.status_code == 201, reply.text
+    run_jobs()
+    return client.get("/api/jobs/" + reply.json()["id"]).json()
+
+
+def test_long_film_is_translated_without_resending_it(client, media_dir, run_jobs, monkeypatch, cloud):
+    from app import khmer_quality
+
+    doc = movie(client, media_dir, 2100)
+    doc["scenes"] = [{"id": uuid4().hex, "start": i * 420, "summary": f"Part {i}"} for i in range(10)]
+    for i, line in enumerate(doc["lines"]):
+        line.update(text="", source=f"Sentence number {i} of the film")
+    pid = save(client, doc)
+    sent = []
+
+    def polish(s, inputs, story="", translate=False):
+        assert len(inputs) <= 12 and len(story) <= 1800
+        sent.append(json.dumps(inputs) + story)
+        return [KM] * len(inputs), []
+
+    monkeypatch.setattr(khmer_quality, "polish_lines", polish)
+    job = start(client, run_jobs, pid, "director", task="translate", consent=True)
+    assert job["status"] == "done", job["error"]
+    assert len(job["result"]["texts"]) == 2100 and not job["result"]["failed"]
+    for i in (0, 1050, 2099):
+        assert sum(f"Sentence number {i} of" in x for x in sent) == 1
+    assert max(map(len, sent)) < 6000
+    first = len(sent)
+    # The answers were not saved in the document, so a second run finds them in the project's memory.
+    again = start(client, run_jobs, pid, "director", task="translate", consent=True)
+    assert again["result"]["reused"] == 2100 and len(sent) == first
+
+
+def test_failed_scene_is_retried_alone(client, media_dir, run_jobs, monkeypatch, cloud):
+    from app import khmer_quality
+    from app.providers import ProviderError
+
+    doc = movie(client, media_dir, 3)
+    doc["scenes"] = [{"id": uuid4().hex, "start": i * 2, "summary": ""} for i in range(3)]
+    for i, line in enumerate(doc["lines"]):
+        line.update(text="", source=f"Go {i}")
+    pid = save(client, doc)
+    asked, broken = [], [True]
+
+    def polish(s, inputs, story="", translate=False):
+        asked.append(inputs[0]["source"])
+        if inputs[0]["source"] == "Go 1" and broken[0]:
+            raise ProviderError("temporary")
+        return [KM], []
+
+    monkeypatch.setattr(khmer_quality, "polish_lines", polish)
+    result = start(client, run_jobs, pid, "director", task="translate", consent=True)["result"]
+    assert set(result["texts"]) == {doc["lines"][0]["id"], doc["lines"][2]["id"]}
+    assert result["failed"][0]["scene"] == doc["scenes"][1]["id"]
+    broken[0] = False
+    asked.clear()
+    result = start(client, run_jobs, pid, "director", task="translate", consent=True, scenes=[doc["scenes"][1]["id"]])["result"]
+    assert asked == ["Go 1"] and list(result["texts"]) == [doc["lines"][1]["id"]]
+
+
+def test_short_answers_are_never_reused_unasked(client, media_dir, run_jobs, monkeypatch, cloud):
+    from app import khmer_quality
+
+    doc = movie(client, media_dir, 2)
+    doc["lines"][1]["character"] = doc["lines"][0]["character"]
+    doc["lines"][0].update(source="Right.", text=KM)
+    doc["lines"][1].update(source="right", text="")
+    pid = save(client, doc)
+    seen = []
+    monkeypatch.setattr(khmer_quality, "polish_lines", lambda s, x, *a, **k: (seen.extend(x), (["បាទ"], []))[1])
+    result = start(client, run_jobs, pid, "director", task="translate", consent=True)["result"]
+    assert result["reused"] == 0 and list(result["texts"].values()) == ["បាទ"]
+    assert seen[0]["earlier_translation"] == KM
+
+
+def test_story_notes_persist_and_continue_after_a_stop(client, media_dir, run_jobs, monkeypatch, cloud, settings):
+    from app.providers import ProviderError, llm
+
+    doc = movie(client, media_dir, 18)
+    doc["plot"] = "My own plot"
+    doc["scenes"] = [{"id": uuid4().hex, "start": i * 6, "summary": ""} for i in range(6)]
+    for i, line in enumerate(doc["lines"]):
+        line["source"] = f"{i} " + "word " * 290
+    pid = save(client, doc)
+    prompts, limit = [], [2]
+
+    def generate(s, prompt, schema, **kw):
+        if len(prompts) == limit[0]:
+            raise ProviderError("offline")
+        prompts.append(prompt)
+        n = len(prompts)
+        return {"plot": f"plot {n}", "genre": "drama", "tone": "", "characters": [{"name": "Person 0", "relationships": f"older {n}"}, {"name": "Nobody"}],
+                "scenes": [{"n": i, "summary": f"scene {i}"} for i in range(1, 7) if f"[SCENE {i}]" in prompt] + [{"n": 99, "summary": "x"}]}
+
+    monkeypatch.setattr(llm, "generate_json", generate)
+    job = start(client, run_jobs, pid, "director", task="story", consent=True)
+    if job["status"] == "done":
+        pytest.fail("the simulated stop did not happen")
+    kept = len(prompts)
+    limit[0] = 99
+    assert client.post(f"{URL}/{pid}/jobs/{job['id']}/retry").status_code == 200
+    run_jobs()
+    job = client.get("/api/jobs/" + job["id"]).json()
+    result = job["result"]
+    assert job["status"] == "done" and len(prompts) == result["parts"] > kept
+    assert "plot 2" in prompts[2] and "\n" + doc["lines"][0]["source"][:40] not in prompts[2]
+    assert len(result["scenes"]) == 6 and result["scenes"][doc["scenes"][5]["id"]] == "scene 6"
+    assert list(result["characters"]) == [doc["characters"][0]["id"]]
+    assert reopen(client, pid)["plot"] == "My own plot"  # a proposal, never an edit
+
+
+def test_direction_needs_consent_and_gemini(client, media_dir):
+    pid = save(client, movie(client, media_dir, 1))
+    assert client.post(f"{URL}/{pid}/director", json={"task": "story", "consent": False}).status_code == 403
+    assert client.post(f"{URL}/{pid}/director", json={"task": "story", "consent": True}).status_code == 503
+
+
+def test_scene_voices_continue_and_only_missing_work_is_repeated(client, media_dir, run_jobs, monkeypatch, fake_tts):
+    from app.providers import ProviderError, tts
+
+    doc = movie(client, media_dir, 4)
+    doc["scenes"].append({"id": uuid4().hex, "start": 4, "summary": ""})
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM + "កខគឃ"[i], start=i * 2, end=i * 2 + 1.9)
+    pid = save(client, doc)
+    spoken, broken = [], [True]
+
+    def speak(settings, text, lang, voice, rate, path):
+        if text.endswith("ខ") and broken[0]:
+            raise ProviderError("voice offline")
+        spoken.append((text[-1], voice))
+        return fake_tts(settings, text, lang, voice, rate, path)
+
+    monkeypatch.setattr(tts, "synthesize", speak)
+    assert client.post(f"{URL}/{pid}/voices", json={"authorized": False}).status_code == 403
+    job = start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)
+    assert job["status"] == "done", job["error"]
+    assert job["result"]["ready"] == 3 and job["result"]["problems"][0]["cue"] == doc["lines"][1]["id"]
+    board = client.get(f"{URL}/{pid}/scenes").json()["scenes"]
+    assert [x["state"] for x in board] == ["failed", "ready"] and board[0]["problems"][0]["detail"] == "voice offline"
+
+    broken[0] = False
+    spoken.clear()
+    start(client, run_jobs, pid, "voices", authorized=True, online_voice=True, failed_only=True)
+    assert [x[0] for x in spoken] == ["ខ"]
+    assert {x["state"] for x in client.get(f"{URL}/{pid}/scenes").json()["scenes"]} == {"ready"}
+
+    # Changing one voice makes only that character's take outdated.
+    doc = reopen(client, pid)
+    doc["characters"][0]["voice"] = "Sreymom"
+    save(client, doc, pid)
+    assert client.get(f"{URL}/{pid}/scenes").json()["scenes"][0]["counts"] == {"outdated": 1, "ready": 1}
+    spoken.clear()
+    start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)
+    assert [x[0] for x in spoken] == ["ក"] and "Sreymom" in spoken[0][1]
+
+    # Both editors render from the same takes.
+    spoken.clear()
+    cast = {c["id"]: c for c in doc["characters"]}
+    rows = [{"cue_id": x["id"], "character_id": x["character"], "speaker": cast[x["character"]]["name"], "text": x["text"], "source": x["source"],
+             "start": x["start"], "end": x["end"], "voice": cast[x["character"]]["voice"]} for x in doc["lines"]]
+    reply = client.post("/api/assistant/anime", json={"project_id": pid, "title": "Film", "asset_id": doc["asset_id"], "authorized": True,
+                                                       "online_voice": True, "quality": True, "lines": rows})
+    run_jobs()
+    job = client.get("/api/jobs/" + reply.json()["id"]).json()
+    assert job["status"] == "done", job["error"]
+    segments = [{k: v for k, v in x.items() if k != "voice"} | {"cast": "female" if x["voice"] == "Sreymom" else "male"} for x in rows]
+    reply = client.post("/api/assistant/translate/render", json={"project_id": pid, "asset_id": doc["asset_id"], "target_lang": "km", "audio": "replace",
+                                                                 "burn": False, "segments": segments})
+    run_jobs()
+    job = client.get("/api/jobs/" + reply.json()["id"]).json()
+    assert job["status"] == "done", job["error"]
+    assert spoken == []
+    reports = client.get(f"{URL}/{pid}/reports").json()
+    assert len(reports) == 1 and len(reports[0]["report"]["lines"]) == 4
+
+
+def test_one_character_keeps_one_voice_and_regenerates_alone(client, media_dir, run_jobs, monkeypatch, fake_tts):
+    from app.providers import tts
+
+    doc = movie(client, media_dir, 4)
+    for i, line in enumerate(doc["lines"]):
+        line.update(character=doc["characters"][i % 2]["id"], text=KM + "កខគឃ"[i], start=i * 3, end=i * 3 + 2)
+    doc["characters"][1]["voice"] = "Sreymom"
+    pid = save(client, doc)
+    spoken = []
+    monkeypatch.setattr(tts, "synthesize", lambda s, text, lang, voice, rate, path: (spoken.append((text[-1], voice)), fake_tts(s, text, lang, voice, rate, path))[1])
+    start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)
+    voices = dict(spoken)
+    assert voices["ក"] == voices["គ"] != voices["ខ"] == voices["ឃ"]
+    doc = reopen(client, pid)
+    doc["characters"][1]["generation"] = 1
+    save(client, doc, pid)
+    spoken.clear()
+    start(client, run_jobs, pid, "voices", authorized=True, online_voice=True, character=doc["characters"][1]["id"])
+    assert [x[0] for x in spoken] == ["ខ", "ឃ"]
+
+
+def test_voice_job_survives_a_lost_worker(client, media_dir, run_jobs, monkeypatch, fake_tts, settings):
+    from app.context import WorkerShutdown
+    from app.providers import tts
+    from app.repository import JobRepo
+
+    doc = movie(client, media_dir, 3)
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM + "កខគ"[i], start=i * 3, end=i * 3 + 2)
+    pid = save(client, doc)
+    spoken = []
+
+    def speak(s, text, lang, voice, rate, path):
+        if len(spoken) == 2 and not getattr(tts, "restarted", False):
+            raise WorkerShutdown("restart")
+        spoken.append(text[-1])
+        return fake_tts(s, text, lang, voice, rate, path)
+
+    monkeypatch.setattr(tts, "synthesize", speak)
+    jid = client.post(f"{URL}/{pid}/voices", json={"authorized": True, "online_voice": True}).json()["id"]
+    run_jobs(1)
+    repo = JobRepo(settings)
+    assert repo.get(jid)["status"] == "queued"
+    assert repo.claim_next("killed-container")["id"] == jid  # claimed, then the process disappears without a word
+    with session(settings) as db:
+        db.execute("UPDATE jobs SET heartbeat_at=0 WHERE id=?", (jid,))
+    monkeypatch.setattr(tts, "restarted", True, raising=False)
+    run_jobs()
+    assert repo.get(jid)["status"] == "done" and spoken == ["ក", "ខ", "គ"]
+
+
+def test_a_new_analysis_keeps_known_characters(client, media_dir, run_jobs, monkeypatch, settings):
+    """The cast is recognised in another analysis, also after a merge, and a stranger stays a stranger."""
+    from app.assistant import anime_auto, movie_speakers
+
+    doc = movie(client, media_dir, 1)
+    pid = save(client, doc)
+    order = [[0, 1, 2, 3]]
+    monkeypatch.setattr(anime_auto, "_subtitles", lambda *a: [{"start": i * 2, "end": i * 2 + 2, "text": f"Line {i}"} for i in range(4)])
+    monkeypatch.setattr(movie_speakers.client, "status", lambda *a: {"speaker_model": {"present": True, "threshold": 0.45}})
+    monkeypatch.setattr(movie_speakers, "_emotions", lambda *a: {})
+    monkeypatch.setattr(movie_speakers, "windows", lambda audio: [{"index": i, "start": i * 2, "end": i * 2 + 2} for i in range(4)])
+    monkeypatch.setattr(movie_speakers.Ecapa, "features",
+                        lambda self, ctx, wav, audio, spans: [dict(x, embedding=[float(j == order[0][i]) for j in range(6)]) for i, x in enumerate(spans)])
+
+    def detect():
+        reply = client.post("/api/assistant/anime/auto", json={"asset_id": doc["asset_id"], "authorized": True, "project_id": pid, "continuous": True})
+        run_jobs()
+        job = client.get("/api/jobs/" + reply.json()["id"]).json()
+        assert job["status"] == "done", job["error"]
+        return job["result"]
+
+    first = detect()["lines"]
+    assert [x["speaker"] for x in first] == ["S1", "S2", "S3", "S4"] and all(x["voice"] is None for x in first)
+    aid = first[0]["analysis_id"]
+    hero = {"name": "Hero", "id": uuid4().hex, "voice": "Piseth", "links": [{"analysis_id": aid, "group": 1}, {"analysis_id": aid, "group": 3}]}
+    friend = {"name": "Friend", "id": uuid4().hex, "voice": "Sreymom", "analysis_id": aid, "group": 2}
+    saved = reopen(client, pid)
+    saved["characters"] += [hero, friend]
+    save(client, saved, pid)
+
+    order[0] = [5, 2, 1, 0]
+    with session(settings) as db:
+        db.execute("DELETE FROM dub_checkpoints WHERE stage='turn'")  # another recording of the same voices
+    lines = detect()["lines"]
+    assert [x["speaker"] for x in lines][1:] == ["Hero", "Friend", "Hero"] and lines[0]["speaker"].startswith("S")
+    assert [x["voice"] for x in lines] == [None, "Piseth", "Sreymom", "Piseth"]
+    assert lines[1]["character_id"] == lines[3]["character_id"] == hero["id"]
+
+    stolen = reopen(client, pid)
+    stolen["characters"][-1]["links"] = [{"analysis_id": aid, "group": 1}]
+    assert client.put(f"{URL}/{pid}", json=stolen).status_code == 422
+
+
+def test_registry_profiles_and_interjections():
+    from app.assistant.movie_speakers import Registry, bridge
+
+    registry = Registry("ecapa")
+    registry.seed([1.0, 0.0, 0.0], "a")
+    registry.seed([0.0, 1.0, 0.0], "a")
+    assert registry.match({"embedding": [0.0, 1.0, 0.0]})[0] == 1  # both voices belong to one merged character
+    assert registry.match({"embedding": [0.0, 0.0, 1.0]})[0] == 3
+    for _ in range(20):
+        registry.match({"embedding": [0.0, 0.2, 1.0]})
+    assert registry.centers[2][1] > 0.1 and abs((registry.centers[2] ** 2).sum() - 1) < 1e-9
+    turns = [{"start": 0, "end": 2, "label": 1, "confidence": 0.9}, {"start": 2.1, "end": 2.5, "label": None, "confidence": 0.0},
+             {"start": 2.6, "end": 4, "label": 1, "confidence": 0.9}, {"start": 4.1, "end": 4.4, "label": None, "confidence": 0.0},
+             {"start": 4.5, "end": 6, "label": 2, "confidence": 0.9}]
+    bridge(turns)
+    assert turns[1]["label"] == 1 and turns[1]["confidence"] == 0.5 and turns[3]["label"] is None
+
+
+def test_delivery_uses_only_real_controls():
+    from app.assistant.voice_director import Delivery, control, estimate
+
+    angry = Delivery(emotion="angry", intensity=0.9, styles=["shouting"], pace=15)
+    clone = control(angry, "voxcpm", "tired")
+    assert clone.emotion == "tired, very angry, forceful, shouting, projected voice, speaking quickly" and clone.ignored == ()
+    edge = control(angry, "edge", "tired", 20)
+    assert edge.rate == 30 and set(edge.ignored) == {"emotion", "intensity", "styles"}
+    assert control(angry, "recording").ignored == ("emotion", "intensity", "styles", "pace")
+    assert control(None, "edge", "x", 5).rate == 5
+
+    def line(name, source, level, emotion=""):
+        return {"id": name, "character": "c", "source": source, "turns": [{"start": 0, "end": 1, "level_db": level, "emotion": emotion, "pace": 4.0, "style": ""}]}
+
+    found = estimate([line("a", "[sobbing] Go", -30), line("b", "Go", -30), line("c", "Go", -30), line("d", "Go", -15, "angry"), line("e", "(laughs)", -30)])
+    assert found["a"]["delivery"]["styles"] == ["crying"] and found["e"]["delivery"]["styles"] == ["laughing"]
+    assert found["d"]["delivery"]["emotion"] == "angry" and found["d"]["delivery"]["styles"] == ["shouting"] and found["d"]["delivery"]["intensity"] > 0.9
+    assert "b" not in found  # nothing measured and nothing written: no suggestion
+
+
+def test_delivery_changes_only_that_take_and_is_saved(client, media_dir, run_jobs, monkeypatch, fake_tts):
+    from app.providers import tts
+
+    doc = movie(client, media_dir, 2)
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM + "កខ"[i], start=i * 3, end=i * 3 + 2)
+    pid = save(client, doc)
+    rates = []
+    monkeypatch.setattr(tts, "synthesize", lambda s, text, lang, voice, rate, path: (rates.append(rate), fake_tts(s, text, lang, voice, rate, path))[1])
+    start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)
+    doc = reopen(client, pid)
+    doc["lines"][0]["delivery"] = {"emotion": "sad", "intensity": 0.4, "styles": ["crying"], "pace": -10}
+    save(client, doc, pid)
+    assert reopen(client, pid)["lines"][0]["delivery"]["styles"] == ["crying"]
+    start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)
+    assert rates == [0, 0, -10]
+    doc["lines"][0]["delivery"]["emotion"] = "in love"
+    doc["revision"] = 2
+    assert client.put(f"{URL}/{pid}", json=doc).status_code == 422
+
+
+def test_cloned_voice_is_refused_when_consent_disappears(client, media_dir, run_jobs, monkeypatch, settings):
+    """Consent is read again for every take, not remembered from the day the project was saved."""
+    from app import voices
+    from app.providers import voxcpm
+
+    reference = upload(client, media_dir / "voice.mp3")["id"]
+    preset = client.post("/api/voices/presets", json={"name": "Actor", "engine": "voxcpm", "ref_asset_id": reference,
+                                                       "consent": True, "consent_statement": "Recorded permission from the actor for this film"})
+    assert preset.status_code in (200, 201), preset.text
+    doc = movie(client, media_dir, 1)
+    doc["lines"][0]["text"] = KM
+    doc["characters"][0]["voice"] = preset.json()["id"]
+    pid = save(client, doc)
+    with session(settings) as db:
+        db.execute("UPDATE voice_presets SET consent=''")
+    monkeypatch.setattr(voxcpm, "status", lambda s, **k: {"model_present": True})
+    monkeypatch.setattr(voices, "narrate", lambda *a, **k: pytest.fail("a voice was cloned without consent"))
+    job = start(client, run_jobs, pid, "voices", authorized=True)
+    assert job["result"]["ready"] == 0 and "consent" in job["result"]["problems"][0]["detail"]
+    assert client.put(f"{URL}/{pid}", json=reopen(client, pid)).status_code == 422
+
+
+def test_project_details_are_private(client, media_dir):
+    from fastapi.testclient import TestClient
+
+    from tests.test_subscriptions import HEADERS, call, identity
+
+    pid = save(client, movie(client, media_dir, 1))
+    second = TestClient(client.app, base_url="https://testserver", headers=HEADERS)
+    data = identity()
+    assert call(second, "auth/register", **data).status_code == 200
+    assert call(second, "auth/login", **data).status_code == 200
+    for path in ("scenes", "delivery", "reports"):
+        assert client.get(f"{URL}/{pid}/{path}").status_code == 200
+        assert second.get(f"{URL}/{pid}/{path}").status_code == 404
+    assert second.post(f"{URL}/{pid}/voices", json={"authorized": True}).status_code == 404
+    assert second.post(f"{URL}/{pid}/director", json={"task": "story", "consent": True}).status_code == 404
+
+
+def test_translator_sends_nearby_lines_only(settings, monkeypatch):
+    from app import khmer_quality
+    from app.assistant.translate import khmer_subtitles
+    from app.providers import gemini
+
+    prompts = []
+
+    def answer(s, model, prompt, system):
+        prompts.append(prompt)
+        return "\n".join([KM] * 20)
+
+    monkeypatch.setattr(gemini, "subtitle_text", answer)
+    monkeypatch.setattr(khmer_quality, "improve", lambda s, text, **k: {"text": text, "status": "ok"})
+    rows = [{"start": i, "end": i + 1, "text": f"Sentence-{i}."} for i in range(200)]
+    assert len(khmer_subtitles(settings, rows, None)[0]) == 200
+    assert len(prompts) == 10 and max(p.count("Sentence-") for p in prompts) <= 38
+    assert '"Sentence-100."' in prompts[5] and "Sentence-0." not in prompts[5] and KM in prompts[5]

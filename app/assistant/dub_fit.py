@@ -149,10 +149,11 @@ def _shorter(ctx: JobContext, text: str, source: str, budget: int) -> str:
 
 
 class Speaker:
-    def __init__(self, ctx: JobContext, voice: str, clone: voices.VoiceSpec | None):
+    def __init__(self, ctx: JobContext, voice: str, clone: voices.VoiceSpec | None, rate: int | None = None):
         self.ctx, self.voice, self.clone = ctx, voice, clone
         self.lang = ctx.params["target_lang"]
-        self.rate = int(ctx.params.get("rate") or 0)
+        self.rate = int(ctx.params.get("rate") or 0) if rate is None else rate
+        self.cue: dict = {}
         self.quota_error = ""
         identity = _key(ctx.job.get("studio_user_id"), self.lang, voice, self.rate, ctx.params.get("preset_id"), clone)
         self.root = ctx.settings.cache_dir / "translator" / identity
@@ -165,11 +166,28 @@ class Speaker:
 
     def measure(self, text: str, index: int, attempt: int) -> tuple[Path, float]:
         ctx = self.ctx
-        spoken = lexicon.spoken_for(ctx.settings, text, self.lang)[0]
+        from .movie_dubbing import spoken as movie_spoken
+
+        reading = movie_spoken(ctx, text)
+        spoken = lexicon.spoken_for(ctx.settings, reading, self.lang)[0]
         if self.lang == "km" and ctx.params.get("khmer_only") and has_latin(spoken):
             raise ProviderError(f"Segment {index + 1} still has English letters. Translate again or enter their Khmer pronunciation.")
         suffix = ".wav" if self.clone else ".mp3"
-        cached = self.root / (_key(text, spoken) + suffix)
+        if ctx.params.get("project_id"):
+            # Both editors and the scene voices share one set of project takes.
+            from .anime import Line, checkpoint_take
+
+            cue = self.cue
+            line = Line.model_construct(cue_id=cue.get("cue_id"), character_id=cue.get("character_id"), generation=cue.get("generation") or 0,
+                                        character_generation=cue.get("character_generation") or 0)
+            spec = self.clone or voices.VoiceSpec("edge", self.voice, self.rate)
+            saved = checkpoint_take(ctx, spec, text, ctx.work / f"speech-{index}-{attempt}{suffix}", line, self.lang)
+            info = media_info(saved)
+            if not info.has_audio or not math.isfinite(info.duration) or info.duration <= 0:
+                raise ProviderError(f"Cannot measure speech for segment {index + 1}. Try another voice.")
+            return trim_edges(saved, info.duration, ctx.check)
+        token = _key(text, spoken)
+        cached = self.root / (token + suffix)
         if cached.is_file():
             try:
                 info = media_info(cached)
@@ -179,7 +197,7 @@ class Speaker:
                 pass
         path = ctx.work / f"speech-{index}-{attempt}{suffix}"
         if self.clone:
-            result = voices.narrate(ctx.settings, self.clone, text, self.lang, path, ctx.check)
+            result = voices.narrate(ctx.settings, self.clone, reading, self.lang, path, ctx.check)
         else:
             result = tts.synthesize(ctx.settings, spoken, self.lang, self.voice, self.rate, path)
         info = media_info(result.path)
@@ -198,6 +216,12 @@ class Speaker:
             raise ProviderError(f"Check segment {index + 1}. Its start must precede its end, the next start and the video end.")
         text = original = row["text"]
         progress("Generating or loading speech and measuring with ffprobe")
+        if self.cue.get("recording"):
+            path = ctx.asset_path(self.cue["recording"], "audio")[1]
+            duration = media_info(path).duration
+            fit = plan(duration, slot, available)
+            return path, {"start": row["start"], "end": row["end"], "input": original, "text": text, "slot": slot,
+                          "duration": duration, "speed": fit.speed, "length": fit.length, "status": fit.status, "cps": 0}
         path, duration = self.measure(text, index, 0)
         # Use a short pause for Khmer before accelerating. Keep every onset fixed.
         if self.lang == "km":
