@@ -2,18 +2,22 @@
 import json
 import math
 import re
+import shutil
 import unicodedata
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .. import khmer_quality, lexicon, voices
 from ..context import JobContext
+from ..db import session
+from ..heavy import heavy
 from ..media.ffmpeg import FFmpegError, media_info
 from ..providers import ProviderError, transcribe
 from ..voiceclean import client
 from ..voiceclean.autoclone import SIMILARITY_REF
-from .anime import MAX_TEMPO, Episode, Line, checkpoint_take, line_voice
+from .anime import MAX_TEMPO, Episode, Line, anchored, checkpoint_take, line_voice
 from .line_review import OriginalCue, review
 from .movie_dubbing import checkpoint, fingerprint, render_memory, spoken as movie_spoken
 from .translate import wrong_letters
@@ -50,9 +54,9 @@ def _shorter(ctx: JobContext, ep: Episode, line: Line, first: Take) -> str:
     if not khmer_quality.can_judge(settings):
         return ""
     cue = {"source": line.source.strip() or line.text, "draft": line.text, "who": line.speaker, "emotion": line.emotion,
-           "seconds": line.end - line.start, "measured_seconds": first.seconds, "character_notes": ep.character_notes.get(line.speaker.strip(), "")}
+           "seconds": line.seconds, "measured_seconds": first.seconds, "character_notes": ep.character_notes.get(line.speaker.strip(), "")}
     try:
-        texts, issues = khmer_quality.polish_lines(settings, [cue], translate=True)
+        texts, issues = khmer_quality.polish_lines(settings, [cue], translate=True, names=khmer_quality.film_names(render_memory(ctx)["terms"]) if ep.project_id else ())
     except ProviderError:
         return ""
     text = texts[0]
@@ -68,7 +72,7 @@ def _measure(ctx: JobContext, take: Take, line: Line) -> None:
         take.problem = "synthesis"
         return
     take.seconds = media_info(take.path).duration
-    take.speed = max(1.0, take.seconds / (line.end - line.start))
+    take.speed = max(1.0, take.seconds / line.seconds)
     if take.speed > MAX_TEMPO:
         take.problem = "long"
         return
@@ -97,6 +101,40 @@ def _source(ctx: JobContext, src: Path, ep: Episode, line: Line, take: Path | No
         return review(ctx.settings, src, cue, take)[1]
     except (FFmpegError, ProviderError):
         return {}
+
+
+def _identity(ctx: JobContext, ref: Path, take: Path) -> float | None:
+    """Likeness of a take to the character's own authorized reference, never to the film's actor: that is another person."""
+    root = ctx.settings.data_dir / "voiceclean"
+    root.mkdir(exist_ok=True)
+    try:
+        with TemporaryDirectory(dir=root) as directory:
+            paths = {}
+            for name, source in (("a", ref), ("b", take)):
+                paths[name] = client.rel(ctx.settings, Path(shutil.copyfile(source, Path(directory) / (name + source.suffix))))
+            with heavy(ctx.settings, "Compare character voice", check=ctx.check, uses="voiceclean"):
+                score = float(client.call(ctx.settings, "/similarity", paths)["cosine"])
+    except (OSError, ProviderError, KeyError, TypeError, ValueError):
+        return None
+    return round(score, 3) if math.isfinite(score) and -1 <= score <= 1 else None
+
+
+def missing_dialogue(ctx: JobContext, lines: list[Line]) -> list[dict]:
+    """Speech of the last analysis that no line covers: never transcribed, or removed since. The owner decides what belongs in the dub."""
+    pid = getattr(ctx, "params", {}).get("project_id")
+    if not pid:
+        return []
+    with session(ctx.settings) as db:
+        row = db.execute("SELECT payload FROM dub_checkpoints WHERE project=? AND stage='transcript' ORDER BY updated DESC LIMIT 1", (pid,)).fetchone()
+    if not row:
+        return []
+    record = json.loads(row[0])
+    spans = [(c["start"], c["end"], c.get("text", "")) for c in record.get("cues") or []] + [(a, b, "") for a, b in record.get("unheard") or []]
+    found = []
+    for start, end, text in sorted(spans):
+        if not any(min(x.end, end) - max(x.start, start) > 0.1 for x in lines):
+            found.append({"start": round(start, 2), "end": round(end, 2), "text": " ".join(text.split())[:300]})
+    return found
 
 
 def _listen(ctx: JobContext, rows: list[dict], chosen: dict[int, Take]) -> None:
@@ -147,7 +185,8 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
             label = _source(ctx, src, ep, x).get("X-Delivery")
             if label and label != "unknown":
                 x.emotion = label
-        specs[i] = line_voice(ctx.settings, x, ep.online_voice)
+        # Before any second attempt: another seed may change the take, never the person.
+        specs[i] = anchored(ctx.settings, line_voice(ctx.settings, x, ep.online_voice), ctx.check)
 
     attempts: dict[int, list[Take]] = {i: [] for i in lines}
     pending = list(lines)
@@ -186,11 +225,9 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
         for pos, i in enumerate(pending):
             ctx.progress(35 + 35 * attempt + 10 * pos / len(pending), f"Comparing line {i}")
             take = attempts[i][-1]
-            if (i in solo and i in specs and specs[i].ref_path and not take.problem and 1 <= take.seconds <= 30
+            if (i in specs and specs[i].ref_path and not take.problem and 1 <= take.seconds <= 30
                     and (status.get("speaker_model") or {}).get("present")):
-                score = _source(ctx, src, ep, lines[i], take.path).get("X-Speaker-Cosine")
-                if score is not None:
-                    take.cosine = float(score)
+                take.cosine = _identity(ctx, specs[i].ref_path, take.path)
         pending = [i for i in pending if i in specs and (attempts[i][-1].problem or
                    (attempts[i][-1].cosine is not None and attempts[i][-1].cosine < SIMILARITY_REF))]
         if not pending:
@@ -210,7 +247,7 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
             flags.append("similarity")
         if take.text != x.text:
             flags.append("rewritten")
-        if khmer_quality.rules(take.text)["issues"]:
+        if khmer_quality.rules(take.text, khmer_quality.film_names(render_memory(ctx)["terms"]) if ep.project_id else ())["issues"]:
             flags.append("wording")
         spoken = take.text if x.recording else lexicon.to_spoken(movie_spoken(ctx, take.text), vocab)[0]
         rows.append({"number": i, "speaker": x.speaker, "emotion": x.emotion, "original": x.text, "text": take.text, "spoken": spoken,
@@ -219,6 +256,6 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
     _listen(ctx, rows, chosen)
     ready = {i: (t.path, t.seconds) for i, t in chosen.items() if t.path and not t.problem}
     report = {"requires_review": True, "blocked": len(lines) - len(ready), "retried": sum(len(a) > 1 for a in attempts.values()),
-              "rewrite_requests": rewrites, "lines": rows}
+              "rewrite_requests": rewrites, "missing": missing_dialogue(ctx, ep.lines)[:200], "lines": rows}
     (ctx.out / "quality.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return ready, report

@@ -236,6 +236,15 @@ def _tmp_wav(b64: str | None, tmpdir: str, name: str) -> str | None:
     return str(p)
 
 
+def _release_cache() -> None:
+    """Give unused blocks back after every line. Kept blocks grew to 4.9 GB on a 4 GB card, and Windows then moved part of the
+    model to shared memory: 3.6 s instead of 1 s per step."""
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
 @app.post("/synthesize")
 def synthesize(req: SynthRequest) -> Response:
     import numpy as np
@@ -300,6 +309,7 @@ def synthesize(req: SynthRequest) -> Response:
         _state["error"] = f"{type(e).__name__}: {str(e)[:300]}"
         raise HTTPException(500, _state["error"]) from e
     finally:
+        _release_cache()
         _state["busy"] = False
         _state["last_used"] = time.time()
         _lock.release()

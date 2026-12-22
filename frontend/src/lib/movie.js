@@ -266,13 +266,22 @@ export function applyDirection(movie, result) {
     count++;
     return next;
   };
+  if (result.task === "review") return { count: 0, movie };
+  // New names and film terms get one spelling for the whole film. A spelling the owner has saved stays.
+  const glossary = { ...movie.glossary };
+  const saved = new Set(Object.keys(glossary).map((k) => k.toLowerCase()));
+  for (const [name, khmer] of Object.entries(result.glossary || {}))
+    if (!saved.has(name.toLowerCase())) {
+      glossary[name] = khmer;
+      count++;
+    }
   if (result.task === "translate") {
     const lines = movie.lines.map((x) =>
       result.texts[x.id] ? { ...x, text: fill(x.text, result.texts[x.id]) } : x,
     );
-    return { count, movie: { ...movie, lines } };
+    return { count, movie: { ...movie, glossary, lines } };
   }
-  const next = { ...movie };
+  const next = { ...movie, glossary };
   for (const key of ["plot", "genre", "tone"])
     next[key] = fill(movie[key], result[key]);
   next.scenes = movie.scenes.map((x) => ({
@@ -283,11 +292,30 @@ export function applyDirection(movie, result) {
     const notes = result.characters[c.id];
     if (!notes) return c;
     const row = { ...c };
-    for (const key of ["personality", "relationships", "style"])
+    for (const key of ["personality", "relationships", "style", "pronouns"])
       row[key] = fill(c[key], notes[key]);
     return row;
   });
   return { count, movie: next };
+}
+
+/** Findings of the film review that still belong to the present text, in film order. */
+export function openFindings(movie, result) {
+  if (result?.task !== "review") return [];
+  return movie.lines
+    .filter((x) => result.issues[x.id]?.text === x.text)
+    .map((x) => ({ ...result.issues[x.id], id: x.id, start: x.start, source: x.source }))
+    .sort((a, b) => a.start - b.start);
+}
+
+/** Take over one correction. Only this line changes, so only its voice take becomes outdated. */
+export function correctLine(movie, finding) {
+  return {
+    ...movie,
+    lines: movie.lines.map((x) =>
+      x.id === finding.id && x.text === finding.text && finding.better ? { ...x, text: finding.better } : x,
+    ),
+  };
 }
 
 export function splitCharacter(movie, cueId, name) {

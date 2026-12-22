@@ -373,7 +373,8 @@ test("movie project: scene voices, delivery and casting work on a saved film", a
   await store(page,"tufu.draft.anime",{title:"Scene test",asset_id:video,volume:.65,container:"mp4",characterNotes:{},lines:[
     {speaker:"Dara",start:0,end:2,source:"[sobbing] Wait for me",text:"រង់ចាំខ្ញុំ",voice:null,recording:take},
     {speaker:"Sok",start:5,end:5.5,source:"Go",text:"ទៅ",voice:null,recording:take},
-    {speaker:"Dara",start:6,end:7,source:"Home",text:"ទៅផ្ទះ",voice:"Piseth"}]});
+    // Follows at once: the line before it has no pause to run into, so its take stays too long.
+    {speaker:"Dara",start:5.6,end:7,source:"Home",text:"ទៅផ្ទះ",voice:"Piseth"}]});
   await page.goto("/#/anime");
   await page.getByRole("button",{name:"Save project",exact:true}).click();
   await page.getByText("Scenes, dialogue and voices",{exact:true}).click();
@@ -399,6 +400,23 @@ test("movie project: scene voices, delivery and casting work on a saved film", a
   await page.getByRole("button",{name:"Save project",exact:true}).click();
   await expect(page.getByText("Changed since the last take 1")).toBeVisible();
   await page.getByLabel("Character voice").selectOption("Sreymom");
+
+  // The second opinion proposes. A person takes over one correction, and only that line changes.
+  const jid = "f".repeat(32);
+  let line;
+  await page.route("**/dubbing-projects/*/director", async (route) => {
+    const doc = await (await page.request.get(route.request().url().replace("/director",""))).json();
+    line = doc.movie.lines.find((x) => x.text === "ទៅ");
+    await route.fulfill({json:{id:jid}});
+  });
+  await page.route(`**/api/jobs/${jid}*`, (route) => route.fulfill({json:{id:jid,kind:"dub_director",status:"done",progress:100,result:{
+    task:"review",checked:3,failed:[],issues:{[line.id]:{text:"ទៅ",kind:"unnatural",severity:"minor",why:"Too short for an order",better:"តោះទៅ"}}}}}));
+  await page.getByRole("button",{name:"Review the Khmer"}).click();
+  await page.getByRole("dialog").getByRole("button").last().click();
+  await expect(page.getByText("3 lines reviewed, 1 remarks open")).toBeVisible();
+  await expect(page.getByText("Too short for an order")).toBeVisible();
+  await page.getByRole("button",{name:"Use correction"}).click();
+  await expect(page.getByText("3 lines reviewed, 0 remarks open")).toBeVisible();
 
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

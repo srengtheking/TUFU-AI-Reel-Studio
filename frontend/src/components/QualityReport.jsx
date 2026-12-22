@@ -2,40 +2,103 @@ import { useState } from "react";
 import { useI18n } from "../i18n.jsx";
 import { Button, Card } from "./kit.jsx";
 import { Toggle } from "./ui.jsx";
+import { fmtTime } from "../api.js";
 
 /** Measured takes of one render. Shown after the render and later from the saved project. */
 export default function QualityReport({ report, url, jumpTo }) {
   const { t } = useI18n();
   const labels = {
-    silent: t("aq_silent"), long: t("aq_long"), synthesis: t("aq_synthesis"), unreadable: t("aq_unreadable"),
-    rewritten: t("aq_rewritten"), similarity: t("aq_similarity"), wording: t("aq_wording"), pronunciation: t("aq_pronunciation"),
+    silent: t("aq_silent"),
+    long: t("aq_long"),
+    synthesis: t("aq_synthesis"),
+    unreadable: t("aq_unreadable"),
+    rewritten: t("aq_rewritten"),
+    similarity: t("aq_similarity"),
+    wording: t("aq_wording"),
+    pronunciation: t("aq_pronunciation"),
   };
   const [onlyIssues, filter] = useState(false);
-  return <Card title={t("aq_title")}>
-    <p role="status">{report.blocked ? t("aq_blocked") : t("aq_listen")}</p>
-    <div className="row gap wrap">
-      <span>{t("aq_retries")} {report.retried}</span>
-      <span>{t("an_fix")} {report.blocked}</span>
-      {url && <a href={url} download>quality.json</a>}
-    </div>
-    <p>{t("aq_limits")}</p>
-    <Toggle checked={onlyIssues} onChange={filter} label={t("aq_filter")} />
-    {report.lines.filter(r => !onlyIssues || r.flags.length || r.attempts.length > 1).map(r =>
-      <details key={r.number}>
-        <summary>#{r.number} · {r.speaker} · {t("aq_take")} {r.selected}/{r.attempts.length}
-          {r.flags.map(f => " · " + (labels[f] || f)).join("")}</summary>
-        <p>{t("an_km")} · {r.text}</p>
-        {r.emotion && <p>{t("an_emotion")} · {r.emotion}</p>}
-        {r.spoken !== r.text && <p>{t("aq_spoken")} · {r.spoken}</p>}
-        <p>{t("aq_heard")} · {r.heard || t("aq_unchecked")}</p>
-        {r.attempts.map((take, index) => <p key={index}>
-          {t("aq_take")} {index + 1} · {take.seconds}s · {take.speed}×
-          {take.cosine != null && <> · {t("an_cosine")} {take.cosine}</>}
-          {take.problem && <> · {labels[take.problem] || take.problem}</>} · {take.text}
-        </p>)}
-        <Button small variant="secondary" onClick={() => jumpTo(r.number - 1)}>
-          {t("aq_jump")} #{r.number}
-        </Button>
-      </details>)}
-  </Card>;
+  return (
+    <Card title={t("aq_title")}>
+      <p role="status">{report.blocked ? t("aq_blocked") : t("aq_listen")}</p>
+      <div className="row gap wrap">
+        <span>
+          {t("aq_retries")} {report.retried}
+        </span>
+        <span>
+          {t("an_fix")} {report.blocked}
+        </span>
+        {url && (
+          <a href={url} download>
+            quality.json
+          </a>
+        )}
+      </div>
+      <p>{t("aq_limits")}</p>
+      {report.missing?.length > 0 && (
+        <details>
+          <summary className="warn">
+            {t("aq_missing", { n: report.missing.length })}
+          </summary>
+          <p className="small">{t("aq_missing_help")}</p>
+          <ul>
+            {report.missing.map((x) => (
+              <li key={x.start}>
+                {fmtTime(x.start)} - {fmtTime(x.end)}
+                {x.text && " · " + x.text}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <Toggle checked={onlyIssues} onChange={filter} label={t("aq_filter")} />
+      {report.lines
+        .filter((r) => !onlyIssues || r.flags.length || r.attempts.length > 1)
+        .map((r) => (
+          <details key={r.number}>
+            <summary>
+              #{r.number} · {r.speaker} · {t("aq_take")} {r.selected}/
+              {r.attempts.length}
+              {r.flags.map((f) => " · " + (labels[f] || f)).join("")}
+            </summary>
+            <p>
+              {t("an_km")} · {r.text}
+            </p>
+            {r.emotion && (
+              <p>
+                {t("an_emotion")} · {r.emotion}
+              </p>
+            )}
+            {r.spoken !== r.text && (
+              <p>
+                {t("aq_spoken")} · {r.spoken}
+              </p>
+            )}
+            <p>
+              {t("aq_heard")} · {r.heard || t("aq_unchecked")}
+            </p>
+            {r.attempts.map((take, index) => (
+              <p key={index}>
+                {t("aq_take")} {index + 1} · {take.seconds}s · {take.speed}×
+                {take.cosine != null && (
+                  <>
+                    {" "}
+                    · {t("an_cosine")} {take.cosine}
+                  </>
+                )}
+                {take.problem && <> · {labels[take.problem] || take.problem}</>}{" "}
+                · {take.text}
+              </p>
+            ))}
+            <Button
+              small
+              variant="secondary"
+              onClick={() => jumpTo(r.number - 1)}
+            >
+              {t("aq_jump")} #{r.number}
+            </Button>
+          </details>
+        ))}
+    </Card>
+  );
 }

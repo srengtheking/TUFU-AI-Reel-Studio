@@ -1662,3 +1662,26 @@ Software tests (all voices, Gemini answers and voice prints are simulated)
 
 Dubbing quality: nothing measured. Not verified: live Gemini, VoxCPM2 and ECAPA with this code, voice likeness, whether emotion descriptions are followed in Khmer, a real film, a native Khmer listener, the real studio stack with this code.
 - Next action: with the owner's approval, one short licensed scene end to end (rebuild `tufu-voiceclean`, live Gemini, consented voice), judged by a native listener. Then the 30-minute and two-hour benchmarks in TASKS.md.
+
+### Movie dubbing phase 3, 2026-12-22 (uncommitted, on top of 2208073)
+All measurements and limits: docs/DUBBING_ACCEPTANCE.md. Real media: *Elephants Dream* (10:54, two actors). Everything ran in a separate Compose project (`tufu-phase3`, port 8098, copy of the database, publishing off).
+
+Preparation
+- Backup `backups/phase3-20261222/`: 6,085 files, 7.34 GB, hashes equal. It contains `secret.key`: keep it private. Models and caches are not in it.
+- Migration 31 to 33 rehearsed on a copy: 0.09 s, integrity ok, no counts changed. The owner's database is still at 31 and upgrades at the next start of the studio.
+- Earlier images kept as `tufu-reel-studio:rollback-phase3` and `tufu-voiceclean:rollback-phase3`.
+
+Changed after real defects
+- Speakers: whole-film grouping on separated dialogue (126 voices for two actors became 7).
+- Khmer: film names no longer refuse a line (72 of 86 lines became 86), one refused line is corrected alone, notes on pronouns, new film review with single corrections, shorter proposals for long lines.
+- Voices: designed voices stay one person, silence cut, one speech level, babbling takes repeated at most twice, likeness measured against the character's own reference, GPU cache freed after each line.
+- Sound: separation is exact to the sample (was 21 ms late).
+- Report: speech without a Khmer line, Gemini requests and tokens per job.
+
+Tests on the final code
+- Backend in three parallel parts: 837 passed, 1 skipped, 0 failed. ruff and `git diff --check` clean.
+- Frontend: 33 unit tests passed, build passed, Browser suite: 33 of 34 passed; the failing one expected a line to be too long that the new timing rule lets fit. Its film was changed (assertions kept) and that test passed alone; the whole browser suite was not repeated. Studio and voice cleaner images rebuilt with the final code; the real studio was not started.
+- Real run: review film of the whole 10:54 with 75 of 86 lines. Worker killed during real speech and continued.
+
+Not verified: Khmer by a native listener, three or more characters, overlapping speech, crying, laughing and fighting, 30 minutes, two hours, a reference in another language, a restart of Docker Desktop, the real studio stack with this code.
+- Next action: the owner supplies the inputs listed in TASKS.md, phase 3.

@@ -41,7 +41,7 @@ def test_auto_whisper_and_draft(client, run_jobs, media_dir, monkeypatch, outage
         assert emotions and not request.character and not request.consent
         return [], {"method": "ecapa", "labels": {"0": 1, "1": 2}, "emotions": {1: "happy"}}
 
-    def draft(settings, inputs, history, translate):
+    def draft(settings, inputs, history, translate, **kw):
         assert not settings.khmer_local_fallback and translate and inputs[1]["emotion"] == "happy"
         if outage:
             raise ProviderError("Unavailable")
@@ -127,6 +127,8 @@ def test_movie_schedule_three_hours():
 
 
 def test_take_restart_identity(tmp_path, monkeypatch):
+    import shutil
+    from pathlib import Path
     from types import SimpleNamespace
 
     from app.assistant import anime
@@ -139,6 +141,7 @@ def test_take_restart_identity(tmp_path, monkeypatch):
         return SimpleNamespace(path=path)
 
     monkeypatch.setattr(anime.voices, "narrate", speak)
+    monkeypatch.setattr(anime, "tidy", lambda take, target, check: Path(shutil.copyfile(take, target)))
     monkeypatch.setattr(anime, "media_info", lambda path: SimpleNamespace(has_audio=True, duration=1))
     spec = anime.voices.VoiceSpec(engine="edge", edge_voice="one")
     for voice, text in [("one", "a"), ("one", "a"), ("two", "a"), ("two", "b")]:

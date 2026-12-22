@@ -384,6 +384,7 @@ def vad(b: VadIn) -> dict:
 
 class SpeakersIn(PathIn):
     include_embeddings: bool = False
+    min_seconds: float = Field(default=1.0, ge=0.2, le=3.0)  # shorter pieces take the nearest label
     segments: list[dict]
     threshold: float | None = Field(
         default=None, ge=0.05, le=1.5
@@ -417,7 +418,7 @@ def speakers(b: SpeakersIn) -> dict:
         feats, idx, pitch = [], [], {}
         for i, sg in enumerate(b.segments):
             x = audio[int(sg["start"] * 16000) : int(sg["end"] * 16000)]
-            if len(x) < 16000:
+            if len(x) < b.min_seconds * 16000:
                 continue
             f0 = librosa.yin(
                 x, fmin=60, fmax=400, sr=16000, frame_length=1024, hop_length=320

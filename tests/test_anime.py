@@ -1,7 +1,9 @@
 import subprocess
+from dataclasses import replace
 
 import pytest
 
+from app import voices
 from app.media.ffmpeg import probe
 from app.providers import tts, voxcpm
 from app.publish.service import PublishError, video_path
@@ -29,7 +31,7 @@ def test_translator_separated_duration(settings, tmp_path, monkeypatch):
     monkeypatch.setattr(anime, "heavy", lambda *a, **kw: nullcontext())
     monkeypatch.setattr(anime.client, "status", lambda s: {"demucs": {"present": True}})
     monkeypatch.setattr(anime.client, "rel", lambda s, path: path)
-    monkeypatch.setattr(anime.client, "call", lambda s, route, paths: copyfile(paths["path"], paths["rest"]))
+    monkeypatch.setattr(anime.client, "call", lambda s, route, paths: [copyfile(paths["path"], paths[k]) for k in ("rest", "vocals")])
     ctx = SimpleNamespace(settings=settings, work=tmp_path, check=lambda: None, progress=lambda *a: None, ffmpeg=run)
     bed = translate._background(ctx, src, 32)
     assert media_info(bed).duration == pytest.approx(32, abs=0.01)
@@ -37,6 +39,7 @@ def test_translator_separated_duration(settings, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("rewrite", [False, True])
 def test_quality_retry_and_captions(client, settings, media_dir, run_jobs, monkeypatch, rewrite):
+    from app.assistant import anime
     from app.assistant import dub_quality as qc
 
     video = upload(client, media_dir / "long.mp4")["id"]
@@ -51,13 +54,18 @@ def test_quality_retry_and_captions(client, settings, media_dir, run_jobs, monke
     calls = []
     requests = []
 
-    def polish(s, lines, translate):
+    def polish(s, lines, translate, **kw):
         assert translate and not s.khmer_local_fallback
         requests.append(lines)
         return ["សួស្តី។"], []
 
+    people = set()
+
     def synth(s, text, lang, path, **kw):
+        if text == anime.ANCHOR:
+            return tts.TTSResult(media_dir / "music.wav", 3)
         calls.append((text, kw["seed"], kw["emotion"]))
+        people.add(kw["ref"])
         if len(calls) == 3:
             subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=0.8", str(path)], check=True)
             return tts.TTSResult(path, .8)
@@ -78,6 +86,7 @@ def test_quality_retry_and_captions(client, settings, media_dir, run_jobs, monke
     report = client.get(job["downloads"]["quality.json"]).json()
     assert job["result"]["rendered"] and report["requires_review"] and report["retried"] == 1
     assert len(calls) == 3 and len(requests) == int(rewrite)
+    assert len(people) == 1  # the second attempt has another seed and the same person
     assert calls[0][1] != calls[2][1] and [x[2] for x in calls] == ["happy", "angry", "happy"]
     first = report["lines"][0]
     assert first["selected"] == 2 and "pronunciation" in first["flags"]
@@ -119,14 +128,23 @@ def test_quality_keeps_better_clone_and_rejects_silence(client, media_dir, setti
     monkeypatch.setattr(voxcpm, "status", lambda s: {"model_present": True})
     monkeypatch.setattr(voxcpm, "synthesize", lambda *a, **k: tts.TTSResult(media_dir / "music.wav", 3))
     monkeypatch.setattr(qc.client, "status", lambda s: {"speaker_model": {"present": True}})
-    scores = iter(["0.18", "0.12"])
-    monkeypatch.setattr(qc, "_source", lambda *a: {"X-Speaker-Cosine": next(scores)})
+    scores, compared = iter([0.18, 0.12]), []
+
+    def call(s, route, body):
+        assert route == "/similarity"
+        compared.append((settings.data_dir / body["a"]).read_bytes())
+        return {"cosine": next(scores)}
+
+    monkeypatch.setattr(qc.client, "call", call)
     jid = client.post("/api/assistant/anime", json=body).json()["id"]
     run_jobs()
     result = client.get("/api/jobs/" + jid).json()["result"]
     assert not result["rendered"] and result["quality"]["retried"] == 1
     clone, recording = result["quality"]["lines"]
     assert clone["selected"] == 1 and "similarity" in clone["flags"]
+    # Compared with the authorized reference of this voice, not with the actor in the film.
+    reference = voices.resolve(settings, provider="edge", lang="km", preset_id=preset["id"], voice="km-KH-PisethNeural").ref_path
+    assert compared == [reference.read_bytes()] * 2
     assert len(recording["attempts"]) == 1 and "silent" in recording["flags"]
 
 
@@ -178,6 +196,7 @@ def test_line_preview(client, settings, media_dir, monkeypatch):
         return media_dir / "music.wav"
 
     monkeypatch.setattr(voices, "preview", preview)
+    monkeypatch.setattr("app.api_assistant.anchored", lambda s, spec: spec)
     url = "/api/assistant/anime/preview"
     line = {"speaker": "A", "start": 1, "end": 2, "text": "សួស្តី", "emotion": "happy"}
     body = {"line": line, "authorized": True}
@@ -187,7 +206,7 @@ def test_line_preview(client, settings, media_dir, monkeypatch):
     assert not calls
     preset = VoicePresetRepo(settings).add({"name": "design", "engine": "voxcpm", "lang": "km", "design": "warm"})
     res = client.post(url, json=body | {"line": line | {"preset": preset["id"]}})
-    assert res.status_code == 200 and res.content == (media_dir / "music.wav").read_bytes()
+    assert res.status_code == 200 and res.content.startswith(b"RIFF")
     assert float(res.headers["X-Audio-Seconds"]) > 1
     assert calls == [("voxcpm", "happy", line["text"], "km")]
 
@@ -329,3 +348,124 @@ def test_movie_tone_timeline(client, settings, tmp_path, run_jobs, seconds):
             peak = np.argmax(abs(np.fft.rfft(samples[start + 1600:start + 5600]))) * 2
             expected = 220 if track else (440, 660, 880)[int(line["speaker"])]
             assert abs(peak - expected) <= 2
+
+
+def test_separated_background_is_sample_exact_and_reused(client, media_dir, settings, tmp_path, monkeypatch):
+    """A click every 10 s in a compressed soundtrack must stay where it is, also behind a chunk border."""
+    from contextlib import nullcontext
+    from shutil import copyfile
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from app.assistant import anime
+    from tests.test_movie_director import movie, save
+
+    def run(args):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], cwd=tmp_path, check=True)
+
+    def samples(path):
+        raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "44100", "-f", "s16le", "-"])
+        return np.frombuffer(raw, dtype="<i2").astype(np.float64)
+
+    src = tmp_path / "film.mp4"
+    run(["-f", "lavfi", "-i", "color=s=64x64:r=5:d=65", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(6283*t)*lt(mod(t+5,10),0.05)':s=48000:d=65", "-c:a", "aac", "-shortest", src])
+    calls = []
+
+    def call(s, route, paths):
+        calls.append(route)
+        return [copyfile(paths["path"], paths[k]) for k in ("rest", "vocals")]
+
+    monkeypatch.setattr(anime, "heavy", lambda *a, **kw: nullcontext())
+    monkeypatch.setattr(anime.client, "status", lambda s: {"demucs": {"present": True}})
+    monkeypatch.setattr(anime.client, "rel", lambda s, path: path)
+    monkeypatch.setattr(anime.client, "call", call)
+    records = {}
+    monkeypatch.setattr(anime, "checkpoint", lambda ctx, stage, key, data=None: records.setdefault(key, data) if data else records.get(key))
+    pid = save(client, movie(client, media_dir, 1))
+    ctx = SimpleNamespace(settings=settings, work=tmp_path, params={"project_id": pid}, check=lambda: None, progress=lambda *a: None, ffmpeg=run)
+    voice = tmp_path / "voice.wav"
+    bed, truth = samples(anime.separate(ctx, src, 65, 0, voice)), samples(src)
+    for second in (5, 35, 55):  # one click per chunk
+        part = slice(second * 44100 - 4000, second * 44100 + 6000)
+        shift = int(np.argmax(np.correlate(bed[part], truth[part], "full"))) - 9999
+        assert abs(shift) <= 2, (second, shift)
+    assert len(calls) == 3 and voice.is_file()
+    anime.separate(ctx, src, 65, 0)
+    assert len(calls) == 3  # the final mix uses the work of the analysis
+
+
+def test_takes_lose_their_silence_and_share_one_level(tmp_path):
+
+    from app.assistant.anime import SPEECH_DB, tidy
+    from app.media.ffmpeg import media_info
+    from app.voiceclean import measure
+
+    def run(args):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True)
+
+    for name, volume in (("loud.mp3", 0.35), ("quiet.wav", 0.04)):
+        run(["-f", "lavfi", "-i", f"aevalsrc='{volume}*sin(1500*t)*between(t,0.3,1.3)':s=24000:d=2.1", tmp_path / name])
+        out = tidy(tmp_path / name, tmp_path / ("tidy-" + name))
+        assert media_info(out).duration == pytest.approx(1.12, abs=0.06)
+        sound = measure.load(out)
+        assert measure.db(sound[3200:12800]) == pytest.approx(SPEECH_DB, abs=1.5)
+    run(["-f", "lavfi", "-i", "anullsrc=d=1", tmp_path / "silent.wav"])
+    assert tidy(tmp_path / "silent.wav", tmp_path / "x.wav") == tmp_path / "silent.wav"
+
+
+def test_designed_voice_is_one_person_for_all_lines(settings, media_dir, monkeypatch):
+    from app.assistant import anime
+    from app.providers import tts
+
+    made = []
+
+    def narrate(s, spec, text, lang, path, check=None):
+        made.append(spec)
+        path.write_bytes((media_dir / "music.wav").read_bytes())
+        return tts.TTSResult(path, 3)
+
+    monkeypatch.setattr(anime.voices, "narrate", narrate)
+    woman = voices.VoiceSpec("voxcpm", design="A young woman", emotion="angry", seed=4)
+    first, second = anime.anchored(settings, woman), anime.anchored(settings, replace(woman, emotion="sad"))
+    assert first.ref_path == second.ref_path and first.ref_path.is_file() and len(made) == 1
+    assert made[0].emotion == "" and (first.design, second.emotion) == ("", "sad")
+    assert anime.anchored(settings, replace(woman, design="An old man")).ref_path != first.ref_path
+    clone = voices.VoiceSpec("voxcpm", ref_path=media_dir / "music.wav", consent="yes")
+    assert anime.anchored(settings, clone) is clone and len(made) == 2
+
+
+def test_a_line_may_use_the_pause_behind_it_but_not_the_next_line():
+    from app.assistant.anime import Line, give_room
+
+    lines = [Line(speaker="A", start=a, end=b, text="ក") for a, b in ((4, 5), (0, 1), (1.3, 2), (1.8, 3), (9, 9.2))]
+    give_room(lines, 20)
+    assert [round(x.seconds, 2) for x in lines] == [1.5, 1.2, 0.7, 1.7, 1.5]
+    give_room(lines, 9.3)
+    assert round(lines[4].seconds, 2) == 0.3
+    assert "room" not in lines[0].model_dump()
+
+
+def test_a_babbling_take_is_repeated_then_reported(settings, media_dir, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.assistant import anime
+    from app.providers import ProviderError, tts
+
+    seeds, good = [], [3]
+
+    def narrate(s, spec, text, lang, path, check=None):
+        seeds.append(spec.seed)
+        seconds = 1 if len(seeds) == good[0] else 9
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=d={seconds}", str(path)], check=True)
+        return tts.TTSResult(path, seconds)
+
+    monkeypatch.setattr(anime.voices, "narrate", narrate)
+    ctx = SimpleNamespace(settings=settings, dir=tmp_path, work=tmp_path, check=lambda: None)
+    spec = voices.VoiceSpec("voxcpm", ref_path=media_dir / "music.wav", consent="yes", seed=2)
+    saved = anime.checkpoint_take(ctx, spec, "ហត់ឬ?", tmp_path / "line-0.wav")
+    assert probe(saved)["format"]["duration"].startswith("1.") and len(set(seeds)) == 3
+    good[0] = 0
+    with pytest.raises(ProviderError, match="did not stop"):
+        anime.checkpoint_take(ctx, spec, "ទេ!", tmp_path / "line-1.wav")
+    assert len(seeds) == 6

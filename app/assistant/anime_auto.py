@@ -10,7 +10,7 @@ from ..media import captions
 from ..media.ffmpeg import FFmpegError, media_info, probe
 from ..providers import ProviderError, transcribe
 from . import episode_voices
-from .anime import MAX_EPISODE_LINES, Extract
+from .anime import MAX_EPISODE_LINES, Extract, separate
 from .translate import wrong_letters
 from .movie_dubbing import checkpoint, director, fingerprint, load_memory
 
@@ -55,6 +55,7 @@ def _translate(ctx: JobContext, lines: list[dict]) -> None:
         return
     params = getattr(ctx, "params", {})
     movie = load_memory(settings, params["project_id"]) if params.get("share_memory") and params.get("project_id") else None
+    names = khmer_quality.film_names(movie.glossary) if movie else ()
     for offset in range(0, len(lines), 12):
         ctx.progress(57 + 42 * offset / len(lines), f"Drafting Khmer {offset + 1}/{len(lines)}")
         batch = lines[offset:offset + 12]
@@ -62,24 +63,52 @@ def _translate(ctx: JobContext, lines: list[dict]) -> None:
         history = "\n".join(f"{x['speaker']}: {x['text']}" for x in lines[max(0, offset - 4):offset] if x["text"])
         if movie:
             history = director(movie, inputs, batch[0]["start"], history)
-        key = fingerprint("km-v1", inputs, history, offset)
+        key = fingerprint("km-v3", inputs, history, offset)
         previous = checkpoint(ctx, "translation", key)
         if previous:
             for row, text in zip(batch, previous["texts"], strict=True):
                 row["text"] = text
             continue
         try:
-            texts, issues = khmer_quality.polish_lines(settings, inputs, history, translate=True)
+            texts, issues = khmer_quality.polish_lines(settings, inputs, history, translate=True, names=names)
         except ProviderError:
             break  # Keep the local transcript and any completed batches.
         rejected = {issue["line"] for issue in issues}
-        if len(texts) != len(batch) or not all(texts):
-            continue  # polish_lines skips its judge when a batch is incomplete
+        if len(texts) != len(batch):
+            continue
         for i, text in enumerate(texts):
             if i not in rejected and len(text) <= 500 and any("ក" <= c <= "អ" for c in text) and not wrong_letters(text, "km"):
                 batch[i]["text"] = text
         if all(x["text"] for x in batch):
             checkpoint(ctx, "translation", key, {"texts": [x["text"] for x in batch]})
+
+
+def join_short(lines: list[dict]) -> list[dict]:
+    """"Emo?" and "Emo!" of one speaker are one breath for a dubbing voice. Different or unknown speakers are never joined."""
+    out: list[dict] = []
+    for line in lines:
+        last = out[-1] if out else None
+        if (last and line.get("group") and line.get("group") == last.get("group") and not last.get("overlap") and not line.get("overlap")
+                and 0 <= line["start"] - last["end"] <= 0.5 and line["end"] - last["start"] <= 6
+                and min(line["end"] - line["start"], last["end"] - last["start"]) < 1 and len(last["source"]) + len(line["source"]) < 120):
+            last.update(end=line["end"], source=f"{last['source']} {line['source']}", turns=[*last["turns"], *line["turns"]][:32],
+                        confidence=min(last["confidence"], line["confidence"]), review=last["review"] or line["review"],
+                        emotion=last["emotion"] if last["end"] - last["start"] >= line["end"] - line["start"] else line["emotion"])
+        else:
+            out.append(line)
+    return out
+
+
+def _dialogue_voice(ctx: JobContext, src: Path, duration: float, track: int) -> Path | None:
+    """The film's dialogue without music, when the local separation model is installed. The final mix reuses this work."""
+    if not ctx.settings.voice_cleaner_enabled:
+        return None
+    voice = ctx.work / "voice.wav"
+    try:
+        separate(ctx, src, duration, track, voice, (0, 100))
+    except (ProviderError, FFmpegError):
+        return None
+    return voice
 
 
 def run(ctx: JobContext) -> tuple[list[str], dict]:
@@ -96,18 +125,36 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError("Select an episode up to three hours long")
     language = audio[req.audio_index].get("tags", {}).get("language", "")
     ctx.progress(2, "Reading episode subtitles")
-    source_key = fingerprint("source-v1", req.asset_id, req.audio_index, req.speech_only, ctx.settings.whisper_model)
+    source_key = fingerprint("source-v1", req.asset_id, req.audio_index, req.speech_only, ctx.settings.whisper_model, *(["words-v2"] if req.continuous else []))
     stored = checkpoint(ctx, "transcript", source_key)
     cues = stored["cues"] if stored else [] if req.speech_only else _subtitles(ctx, src, streams, language)
     source = stored["source"] if stored else "subtitles" if cues else "whisper"
+    voice = None
+    if req.continuous and req.project_id:
+        with ctx.stage(3, 24):
+            voice = _dialogue_voice(ctx, src, duration, req.audio_index)
+    unheard: list[list[float]] = stored.get("unheard", []) if stored else []
     if not cues:
-        ctx.progress(6, "Transcribing selected audio")
+        ctx.progress(24 if voice else 6, "Transcribing selected audio")
         wav = ctx.work / "speech.wav"
         ctx.ffmpeg(["-i", src, "-map", f"0:a:{req.audio_index}", "-vn", "-ac", 1, "-ar", 16000, "-c:a", "pcm_s16le", wav])
-        transcript = transcribe.transcribe(replace(ctx.settings, whisper_allow_download=False), wav, None,
-                                           progress=lambda p: ctx.progress(7 + 30 * p, "Transcribing dialogue"), check=ctx.check,
-                                           use_dictionary=False)
-        cues = transcript["segments"]
+        local = replace(ctx.settings, whisper_allow_download=False)
+        first = 25 if voice else 7
+
+        def heard(p: float) -> None:
+            ctx.progress(first + (37 - first) * p, "Transcribing dialogue")
+
+        if req.continuous:
+            def saved(key: str, record: dict | None) -> dict | None:
+                return checkpoint(ctx, "dialogue", fingerprint("v1", source_key, key), record)
+
+            transcript = transcribe.dialogue(local, wav, voice, None, heard, ctx.check, saved)
+            cues = transcript["segments"]
+            # Speech without words: a missed line, or a voice-like sound. The owner listens; nothing is invented.
+            unheard = [s for s in transcript["speech"] if s[1] - s[0] >= 0.6 and not any(c["start"] < s[1] and c["end"] > s[0] for c in cues)]
+        else:
+            transcript = transcribe.transcribe(local, wav, None, progress=heard, check=ctx.check, use_dictionary=False, subtitle_timing=True)
+            cues = transcript["segments"]
     lines = []
     for cue in cues:
         text = " ".join(cue["text"].split())
@@ -121,7 +168,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     if len(lines) > MAX_EPISODE_LINES:
         raise ProviderError(f"Found {len(lines)} lines. Split the video into sections of up to {MAX_EPISODE_LINES} lines.")
     if not stored:
-        checkpoint(ctx, "transcript", source_key, {"cues": cues, "source": source})
+        checkpoint(ctx, "transcript", source_key, {"cues": cues, "source": source, "unheard": unheard})
     lines.sort(key=lambda x: x["start"])
     request = episode_voices.SourceVoices(asset_id=req.asset_id, authorized=True, audio_index=req.audio_index,
                                           turns=[episode_voices.Turn(start=x["start"], end=x["end"]) for x in lines])
@@ -129,16 +176,13 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         with ctx.stage(38, 56):
             if req.continuous:
                 from .movie_speakers import scan
-                result = scan(ctx, src, req.audio_index, duration, lines)
+                result = scan(ctx, src, req.audio_index, duration, lines, voice)
             else:
                 _, result = episode_voices.run(ctx, request, emotions=True)
     except (ProviderError, FFmpegError):
         result = {"method": "unavailable", "labels": {}}
-    uncertain = []
     for i, line in enumerate(lines):
         label = result["labels"].get(str(i))
-        if not label or line.get("review"):
-            uncertain.append(i + 1)
         line["speaker"] = f"S{label}" if label else f"?{i + 1}"
         if req.continuous and req.project_id and label:
             line.update(analysis_id=ctx.id, group=label)
@@ -149,8 +193,14 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             chosen = known["voice"]
             line.update({"preset": chosen} if len(chosen) == 32 else {"voice": EDGE.get(chosen, chosen or None)})
         line["emotion"] = result.get("emotions", {}).get(i, "")
+    if req.continuous and source == "whisper":
+        lines = join_short(lines)
+    for i, line in enumerate(lines, 1):
+        if line["speaker"].startswith("?"):
+            line["speaker"] = f"?{i}"
+    uncertain = [i for i, x in enumerate(lines, 1) if x["speaker"].startswith("?") or x.get("review")]
     if req.translate:
         _translate(ctx, lines)
     return [], {"lines": lines, "source": source, "method": result["method"], "uncertain": uncertain,
                 "missing": sum(not x["text"] for x in lines), "title": Path(asset["original_name"]).stem[:120],
-                "known_characters": sorted({x["name"] for x in result.get("known", {}).values()}), "requires_review": True}
+                "known_characters": sorted({x["name"] for x in result.get("known", {}).values()}), "requires_review": True, "unheard": unheard[:200], "separated": bool(voice), "voices": result.get("voices")}

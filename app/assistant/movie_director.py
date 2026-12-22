@@ -7,6 +7,7 @@ Nothing here edits the project document: results are proposals the owner applies
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import replace
 from typing import Literal
@@ -22,7 +23,7 @@ from ..media.ffmpeg import FFmpegError, media_info
 from ..providers import ProviderError, gemini, voxcpm
 from ..repository import JobRepo
 from . import common, voice_director
-from .anime import MAX_TEMPO, Line, checkpoint_take, line_voice
+from .anime import MAX_TEMPO, Line, checkpoint_take, give_room, line_voice
 from .movie_dubbing import (
     Character,
     Cue,
@@ -49,7 +50,7 @@ SCENE_CHARS = 5000
 class DirectorIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    task: Literal["story", "translate"]
+    task: Literal["story", "translate", "review"]
     consent: StrictBool
     scenes: list[Id] = Field(default_factory=list, max_length=5000)
     cues: list[Id] = Field(default_factory=list, max_length=5000)
@@ -110,6 +111,13 @@ def as_line(cue: Cue, actor: Character) -> Line:
     )  # type: ignore[arg-type]
 
 
+def times(movie: Movie) -> dict[str, float]:
+    """Seconds each line may take, with the pause behind it (anime.give_room). The same for the scene list, the takes and the render."""
+    lines = [Line.model_construct(cue_id=c.id, start=c.start, end=c.end, room=0.0) for c in movie.lines]
+    give_room(lines)
+    return {str(x.cue_id): x.seconds for x in lines}
+
+
 def take_input(line: Line, glossary: dict[str, str]) -> str:
     """Everything that makes a finished take outdated when it changes."""
     terms = sorted((k, v) for k, v in glossary.items() if k in line.text)
@@ -137,7 +145,7 @@ def record_take(
     pid = ctx.params.get("project_id")
     if not pid or not line.cue_id:
         return
-    speed = max(1.0, seconds / (line.end - line.start))
+    speed = max(1.0, seconds / line.seconds)
     with session(ctx.settings) as db:
         db.execute(
             "INSERT OR REPLACE INTO dub_takes VALUES(?,?,?,?,?,?,?,?,?)",
@@ -163,6 +171,7 @@ def cue_states(settings: Settings, pid: str, movie: Movie) -> dict[str, dict]:
             for row in db.execute("SELECT * FROM dub_takes WHERE project=?", (pid,))
         }
     actors = {c.id: c for c in movie.characters}
+    allowed = times(movie)
     states = {}
     for cue in movie.lines:
         actor, take = actors[cue.character], takes.get(cue.id)
@@ -181,7 +190,7 @@ def cue_states(settings: Settings, pid: str, movie: Movie) -> dict[str, dict]:
                     state="failed", problem=take["problem"], detail=take["detail"]
                 )
             else:
-                speed = max(1.0, take["seconds"] / (cue.end - cue.start))
+                speed = max(1.0, take["seconds"] / allowed[cue.id])
                 info.update(
                     state="failed" if speed > MAX_TEMPO else "ready",
                     seconds=round(take["seconds"], 2),
@@ -310,7 +319,7 @@ def start_director(pid: Id, b: DirectorIn) -> dict:
         raise HTTPException(403, "Confirm sharing dialogue with Gemini")
     s = get_settings()
     movie = load_memory(s, pid)
-    if b.task == "translate" and movie.target != "km":
+    if b.task != "story" and movie.target != "km":
         raise HTTPException(
             422, "Movie direction writes Khmer. Use Translator for other languages."
         )
@@ -318,9 +327,7 @@ def start_director(pid: Id, b: DirectorIn) -> dict:
         _cloud(s)
     except ProviderError as exc:
         raise HTTPException(503, str(exc)) from exc
-    title = (
-        "Story notes · " if b.task == "story" else "Khmer dialogue · "
-    ) + movie.title
+    title = {"story": "Story notes · ", "translate": "Khmer dialogue · ", "review": "Khmer review · "}[b.task] + movie.title
     return job_out(
         JobRepo(s).create(
             "dub_director",
@@ -353,12 +360,12 @@ def run_director(ctx: JobContext) -> tuple[list[str], dict]:
     require_project(ctx.settings, ctx.params["project_id"], ctx.params["asset_id"])
     if not ctx.params.get("consent"):
         raise ProviderError("Confirm sharing dialogue with Gemini")
-    return (_story if ctx.params["task"] == "story" else _translate)(ctx)
+    return {"story": _story, "translate": _translate, "review": _review}[ctx.params["task"]](ctx)
 
 
 STORY_SCHEMA = {
     "type": "object",
-    "required": ["plot", "genre", "tone", "scenes", "characters"],
+    "required": ["plot", "genre", "tone", "scenes", "characters", "names"],
     "properties": {
         "plot": {"type": "string"},
         "genre": {"type": "string"},
@@ -378,20 +385,30 @@ STORY_SCHEMA = {
                 "required": ["name"],
                 "properties": {
                     k: {"type": "string"}
-                    for k in ("name", "personality", "relationships", "style")
+                    for k in ("name", "personality", "relationships", "style", "pronouns")
                 },
+            },
+        },
+        "names": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["source", "khmer"],
+                "properties": {"source": {"type": "string"}, "khmer": {"type": "string"}},
             },
         },
     },
 }
-NOTES = ("personality", "relationships", "style")
+NOTES = ("personality", "relationships", "style", "pronouns")
+OWNER_NOTES = ("identity", "relationships", "pronouns", "style")
 
 
 def _story(ctx: JobContext) -> tuple[list[str], dict]:
     """Read the dialogue once, in order. Only a short recap travels from one part of the film to the next."""
     from ..providers import llm, ollama
 
-    s = ollama.km_settings(_cloud(ctx.settings))
+    # English notes with single Khmer words are not Khmer prose: the check for broken Khmer would ask three models for one answer.
+    s = replace(ollama.km_settings(_cloud(ctx.settings)), text_khmer=False)
     movie = load_memory(ctx.settings, ctx.params["project_id"])
     names = {c.id: c.name for c in movie.characters}
     blocks = []
@@ -417,11 +434,17 @@ def _story(ctx: JobContext) -> tuple[list[str], dict]:
     recap: dict = {"plot": "", "genre": "", "tone": ""}
     summaries: dict[str, str] = {}
     people: dict[str, dict] = {}
+    spellings: dict[str, str] = {}
+    cast = "\n".join(
+        f"{c.name}: " + " | ".join(f"{k}: {getattr(c, k)[:160]}" for k in OWNER_NOTES if getattr(c, k))
+        for c in movie.characters
+        if any(getattr(c, k) for k in OWNER_NOTES)
+    )[:4000]
     for i, part in enumerate(parts):
         ctx.check()
         ctx.progress(2 + 96 * i / len(parts), f"Reading the story {i + 1}/{len(parts)}")
         text = "\n\n".join(f"[SCENE {n}]\n{body}" for n, _, body in part)
-        key = fingerprint("story-v1", recap, text)
+        key = fingerprint("story-v2", recap, text, cast, movie.glossary)
         answer = checkpoint(ctx, "story", key)
         if answer is None:
             answer = llm.generate_json(
@@ -432,7 +455,15 @@ def _story(ctx: JobContext) -> tuple[list[str], dict]:
                     "scenes: one entry per scene number, at most 250 characters, with the situation and the mood. "
                     "characters: only what the dialogue shows. relationships: who the others are to this person, age and rank when stated, "
                     "because Khmer pronouns depend on it. Leave a field empty when the dialogue does not say it. "
-                    "Never conclude a gender from a label such as S1.\n\n"
+                    "Never conclude a gender from a label such as S1. "
+                    "pronouns: for every character, how this person says I and you to each main other person, in Khmer script, for example "
+                    "\"to Dara: ខ្ញុំ / លោក\". Follow the owner's notes, age, rank and closeness. When the relationship changes during the film, give both "
+                    "forms and say from which moment. Use neutral forms when age or rank is unknown. "
+                    "names: every person, place and invented term in the dialogue with one Khmer spelling that is easy to say aloud. Keep the spellings "
+                    "of the glossary.\n\n"
+                    + (common.untrusted("OWNER'S NOTES", cast, 4000) + "\n" if cast else "")
+                    + common.untrusted("GLOSSARY", json.dumps(movie.glossary | spellings, ensure_ascii=False), 3000)
+                    + "\n"
                     + common.untrusted(
                         "EARLIER RECAP", json.dumps(recap, ensure_ascii=False), 1800
                     )
@@ -468,8 +499,15 @@ def _story(ctx: JobContext) -> tuple[list[str], dict]:
                         if str(row.get(k) or "").strip()
                     }
                 )
+        for row in answer.get("names") or []:
+            if isinstance(row, dict):
+                name, km = str(row.get("source") or "").strip(), str(row.get("khmer") or "").strip()
+                if 1 < len(name) <= 80 and name in text and usable(km) and len(km) <= 80:
+                    spellings.setdefault(name, km)
+    known = {k.casefold() for k in movie.glossary}
     ids = {c.name: c.id for c in movie.characters}
     return [], {
+        "glossary": {k: v for k, v in spellings.items() if k.casefold() not in known},
         "task": "story",
         **recap,
         "scenes": summaries,
@@ -499,6 +537,7 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
                 "SELECT * FROM dub_translations WHERE project=?", (pid,)
             )
         }
+    known = dict(movie.glossary)  # also collects the spellings found on the way
     texts: dict[str, str] = {}
     done = {c.id: c.text for c in movie.lines if c.text.strip()}
     reused = 0
@@ -523,6 +562,7 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
     ordered = sorted(movie.lines, key=lambda x: x.start)
     position = {c.id: i for i, c in enumerate(ordered)}
     failed: list[dict] = []
+    corrected = 0
     stopped = ""
     strikes = 0
     for number, (scene, batch) in enumerate(batches):
@@ -547,23 +587,40 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
         ]
         before = ordered[max(0, position[batch[0].id] - 4) : position[batch[0].id]]
         history = director(
-            movie,
+            movie.model_copy(update={"glossary": known}),
             inputs,
             batch[0].start,
             "\n".join(
                 f"{names[c.character]}: {done[c.id]}" for c in before if c.id in done
             ),
         )
-        key = fingerprint("km-v2", inputs, history, [(c.id, c.text) for c in batch])
+        key = fingerprint("km-v3", inputs, history, [(c.id, c.text) for c in batch])
         answer = checkpoint(ctx, "translation", key)
         if answer is None:
             for cue, row in zip(batch, inputs, strict=True):
                 if old := memory.get((source_key(cue.source), cue.character)):
                     row["earlier_translation"] = old
             try:
+                spellings: dict[str, str] = {}
                 got, issues = khmer_quality.polish_lines(
-                    s, inputs, history, translate=True
+                    s, inputs, history, translate=True, names=khmer_quality.film_names(known), spellings=spellings
                 )
+                good_names = khmer_quality.film_names(known | spellings)
+                refused = {x["line"]: x for x in issues}
+                again = [i for i in range(len(batch)) if i in refused or not usable(got[i])]
+                if again and len(got) == len(batch):
+                    # Only the refused lines are written once more, with the reason. The rest of the scene stays as it is.
+                    second = [
+                        inputs[i]
+                        | {"draft": str(refused.get(i, {}).get("draft") or got[i]), "problem": f"{refused[i]['why']}: {refused[i]['quote'][:120]}" if i in refused else "missing"}
+                        for i in again
+                    ]
+                    better, issues = khmer_quality.polish_lines(s, second, history, translate=True, names=good_names, spellings=spellings)
+                    still = {x["line"] for x in issues}
+                    issues = [x | {"line": again[x["line"]]} for x in issues]
+                    for k, i in enumerate(again):
+                        got[i] = better[k] if k not in still else ""
+                    corrected += len(again) - len(still)
             except gemini.QuotaExceeded as exc:
                 stopped = str(exc)
                 failed.append(
@@ -588,10 +645,14 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
                 "texts": [
                     t if i not in flagged and usable(t) else ""
                     for i, t in enumerate(got)
-                ]
+                ],
+                "names": spellings,
             }
             if all(answer["texts"]):
                 checkpoint(ctx, "translation", key, answer)
+        for name, km in answer.get("names", {}).items():
+            if name.casefold() not in {k.casefold() for k in known}:
+                known[name] = km
         good = [(c, t) for c, t in zip(batch, answer["texts"], strict=True) if t]
         for cue, text in good:
             texts[cue.id] = done[cue.id] = text
@@ -609,11 +670,151 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
             )
     return [], {
         "task": "translate",
+        "glossary": {k: v for k, v in known.items() if k not in movie.glossary},
+        "corrected": corrected,
         "texts": texts,
         "reused": reused,
         "failed": failed,
         "requires_review": True,
     }
+
+
+REVIEW_KINDS = ("wrong_meaning", "missing_meaning", "unnatural", "pronoun", "name", "tone", "spelling")
+REVIEW_SCHEMA = {
+    "type": "object",
+    "required": ["issues"],
+    "properties": {
+        "issues": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "kind", "severity", "why", "better"],
+                "properties": {
+                    "id": {"type": "integer"},
+                    "kind": {"type": "string", "enum": list(REVIEW_KINDS)},
+                    "severity": {"type": "string", "enum": ["error", "minor"]},
+                    "why": {"type": "string"},
+                    "better": {"type": "string"},
+                },
+            },
+        }
+    },
+}
+
+
+def _review(ctx: JobContext) -> tuple[list[str], dict]:
+    """The judge model reads the finished Khmer with its source, scene by scene. It proposes single corrections and changes nothing."""
+    from ..providers import llm, ollama
+
+    s = replace(ollama.km_settings(_cloud(ctx.settings)), text_judge=True)
+    movie = load_memory(ctx.settings, ctx.params["project_id"])
+    names = {c.id: c.name for c in movie.characters}
+    spelled = khmer_quality.film_names(movie.glossary)
+    wanted, scenes = set(ctx.params.get("cues") or []), set(ctx.params.get("scenes") or [])
+    batches = []
+    for scene, cues in scene_groups(movie):
+        todo = [
+            c
+            for c in cues
+            if c.source.strip() and c.text.strip() and (not scenes or scene.id in scenes) and (not wanted or c.id in wanted)
+        ]
+        batches += [(scene, todo[i : i + 20]) for i in range(0, len(todo), 20)]
+    if not batches:
+        raise ProviderError("There are no Khmer lines with source dialogue to review.")
+    found: dict[str, dict] = {}
+    failed: list[dict] = []
+    checked = 0
+    before = ""
+    for number, (scene, batch) in enumerate(batches):
+        ctx.check()
+        ctx.progress(2 + 96 * number / len(batches), f"Khmer review · part {number + 1}/{len(batches)}")
+        rows: list[dict] = [{"id": i, "who": names[c.character], "source": c.source[:1000], "khmer": c.text, "seconds": round(c.end - c.start, 1)} for i, c in enumerate(batch)]
+        people = [dict(source=x["source"], who=x["who"]) for x in rows]
+        context = director(movie, people, batch[0].start, before)
+        notes = "\n".join(dict.fromkeys(f"{x['who']}: {x['character_notes']}" for x in people if x.get("character_notes")))
+        before = "\n".join(f"{x['who']}: {x['khmer']}" for x in rows[-4:])
+        key = fingerprint("review-v1", rows, context, notes)
+        answer = checkpoint(ctx, "review", key)
+        if answer is None:
+            try:
+                answer = llm.generate_json(
+                    s,
+                    "You are a strict Cambodian dubbing director. Compare each Khmer line with its source line and report only lines that a Cambodian "
+                    "audience would notice: wrong_meaning, missing_meaning (a fact, name, number or negation is lost), unnatural (translated word for word, "
+                    "bookish in everyday talk), pronoun (does not fit the notes, age, closeness or the moment), name (another spelling than in the notes), "
+                    "tone (the emotion is lost), spelling. Read short lines in their scene: \"Let's go\" said to a companion is not \"go home\". "
+                    "better: the whole corrected line in Khmer, not longer than needed for its seconds. severity error = wrong or senseless, minor = awkward. "
+                    "why: one short English sentence. An empty list is a good answer.\n\n"
+                    + common.untrusted("STORY AND NAMES", context, 1800)
+                    + "\n"
+                    + (common.untrusted("CHARACTERS", notes, 4000) + "\n" if notes else "")
+                    + common.untrusted("LINES", json.dumps(rows, ensure_ascii=False), 24000),
+                    REVIEW_SCHEMA,
+                    system=common.GUARD,
+                    temperature=0.1,
+                )
+            except ProviderError as exc:
+                failed.append({"scene": scene.id, "cues": [c.id for c in batch], "error": str(exc)[:300]})
+                if isinstance(exc, gemini.QuotaExceeded) or len(failed) >= 3:
+                    failed += [{"scene": sc.id, "cues": [c.id for c in rest], "error": "Not reviewed"} for sc, rest in batches[number + 1 :]]
+                    break
+                continue
+            checkpoint(ctx, "review", key, {"issues": answer.get("issues") or []})
+        checked += len(batch)
+        for x in answer.get("issues") or []:
+            if not isinstance(x, dict) or type(x.get("id")) is not int or not 0 <= x["id"] < len(batch) or x.get("kind") not in REVIEW_KINDS:
+                continue
+            cue, better = batch[x["id"]], str(x.get("better") or "").strip()
+            if better == cue.text.strip():
+                continue
+            if not usable(better) or any(i["severity"] == "error" for i in khmer_quality.rules(better, spelled)["issues"]):
+                better = ""  # the finding stays, its correction is not good Khmer either
+            found[cue.id] = {
+                "text": cue.text,
+                "kind": x["kind"],
+                "severity": "error" if x.get("severity") == "error" else "minor",
+                "why": str(x.get("why") or "")[:300],
+                "better": better,
+            }
+    asked = {c.id for _, batch in batches for c in batch}
+    states = cue_states(ctx.settings, ctx.params["project_id"], movie)
+    long = [c for c in movie.lines if c.id in asked and states[c.id].get("problem") == "long" and not c.recording and c.id not in {q for f in failed for q in f["cues"]}]
+    for i in range(0, len(long), BATCH):
+        ctx.check()
+        ctx.progress(98, f"Shorter lines · {i + 1}/{len(long)}")
+        _shorten(ctx, movie, long[i : i + BATCH], states, names, found)
+    return [], {"task": "review", "issues": found, "checked": checked, "failed": failed, "requires_review": True}
+
+
+def _shorten(ctx: JobContext, movie: Movie, cues: list[Cue], states: dict[str, dict], names: dict[str, str], found: dict[str, dict]) -> None:
+    """Propose a shorter line where the finished take does not fit its time. Lines that fit are never touched."""
+    from ..providers import ollama
+
+    rows: list[dict] = []
+    allowed = times(movie)
+    for c in cues:
+        earlier = found.get(c.id) or {}
+        rows.append({
+            "source": c.source[:1000], "draft": earlier.get("better") or c.text, "who": names[c.character], "emotion": c.emotion,
+            "seconds": round(allowed[c.id], 2), "measured_seconds": states[c.id]["seconds"],
+            "problem": f"The spoken line needs {states[c.id]['speed']:.2f} times the available time. Say the same with fewer syllables.",
+        })
+    history = director(movie, rows, cues[0].start, "")
+    key = fingerprint("shorter-v1", rows, history)
+    answer = checkpoint(ctx, "review", key)
+    if answer is None:
+        try:
+            texts, issues = khmer_quality.polish_lines(
+                ollama.km_settings(_cloud(ctx.settings)), rows, history, translate=True, names=khmer_quality.film_names(movie.glossary)
+            )
+        except ProviderError:
+            return  # the lines stay marked as too long
+        refused = {x["line"] for x in issues}
+        answer = checkpoint(ctx, "review", key, {"texts": ["" if i in refused else t for i, t in enumerate(texts)]})
+    for c, text in zip(cues, (answer or {}).get("texts", [])):
+        if usable(text) and len("".join(text.split())) < len("".join(c.text.split())) and re.findall(r"\d+", c.text) == re.findall(r"\d+", text):
+            found[c.id] = {"text": c.text, "kind": "long", "severity": "error", "better": text,
+                           "why": f"The take needs {states[c.id]['seconds']:.1f} s, the line has {allowed[c.id]:.1f} s."}
 
 
 def tone(cue: Cue) -> str:
@@ -640,6 +841,7 @@ def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError("Confirm permission for the performances")
     movie = load_memory(ctx.settings, pid)
     states = cue_states(ctx.settings, pid, movie)
+    allowed = times(movie)
     actors = {c.id: c for c in movie.characters}
     wanted, scenes = set(p.get("cues") or []), set(p.get("scenes") or [])
     work = [
@@ -675,6 +877,7 @@ def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
             )
             continue
         line = as_line(cue, actors[cue.character])
+        line.room = allowed[cue.id] - (cue.end - cue.start)
         try:
             if line.recording:
                 path = ctx.asset_path(line.recording, "audio")[1]
@@ -688,7 +891,7 @@ def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
         except (ProviderError, FFmpegError) as exc:
             problem, detail = "synthesis", str(exc)
             streak += 1
-        if not problem and seconds / (line.end - line.start) > MAX_TEMPO:
+        if not problem and seconds / line.seconds > MAX_TEMPO:
             problem = "long"
         record_take(
             ctx,

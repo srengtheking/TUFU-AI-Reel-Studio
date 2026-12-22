@@ -49,7 +49,7 @@ def test_long_film_is_translated_without_resending_it(client, media_dir, run_job
     pid = save(client, doc)
     sent = []
 
-    def polish(s, inputs, story="", translate=False):
+    def polish(s, inputs, story="", translate=False, **kw):
         assert len(inputs) <= 12 and len(story) <= 1800
         sent.append(json.dumps(inputs) + story)
         return [KM] * len(inputs), []
@@ -78,7 +78,7 @@ def test_failed_scene_is_retried_alone(client, media_dir, run_jobs, monkeypatch,
     pid = save(client, doc)
     asked, broken = [], [True]
 
-    def polish(s, inputs, story="", translate=False):
+    def polish(s, inputs, story="", translate=False, **kw):
         asked.append(inputs[0]["source"])
         if inputs[0]["source"] == "Go 1" and broken[0]:
             raise ProviderError("temporary")
@@ -272,7 +272,7 @@ def test_a_new_analysis_keeps_known_characters(client, media_dir, run_jobs, monk
     monkeypatch.setattr(anime_auto, "_subtitles", lambda *a: [{"start": i * 2, "end": i * 2 + 2, "text": f"Line {i}"} for i in range(4)])
     monkeypatch.setattr(movie_speakers.client, "status", lambda *a: {"speaker_model": {"present": True, "threshold": 0.45}})
     monkeypatch.setattr(movie_speakers, "_emotions", lambda *a: {})
-    monkeypatch.setattr(movie_speakers, "windows", lambda audio: [{"index": i, "start": i * 2, "end": i * 2 + 2} for i in range(4)])
+    monkeypatch.setattr(movie_speakers, "windows", lambda audio, lines: [{"index": i, "start": i * 2, "end": i * 2 + 2} for i in range(4)])
     monkeypatch.setattr(movie_speakers.Ecapa, "features",
                         lambda self, ctx, wav, audio, spans: [dict(x, embedding=[float(j == order[0][i]) for j in range(6)]) for i, x in enumerate(spans)])
 
@@ -306,16 +306,12 @@ def test_a_new_analysis_keeps_known_characters(client, media_dir, run_jobs, monk
 
 
 def test_registry_profiles_and_interjections():
-    from app.assistant.movie_speakers import Registry, bridge
+    from app.assistant.diarize import cluster
+    from app.assistant.movie_speakers import bridge
 
-    registry = Registry("ecapa")
-    registry.seed([1.0, 0.0, 0.0], "a")
-    registry.seed([0.0, 1.0, 0.0], "a")
-    assert registry.match({"embedding": [0.0, 1.0, 0.0]})[0] == 1  # both voices belong to one merged character
-    assert registry.match({"embedding": [0.0, 0.0, 1.0]})[0] == 3
-    for _ in range(20):
-        registry.match({"embedding": [0.0, 0.2, 1.0]})
-    assert registry.centers[2][1] > 0.1 and abs((registry.centers[2] ** 2).sum() - 1) < 1e-9
+    known = [([1.0, 0.0, 0.0], "a"), ([0.0, 1.0, 0.0], "a")]
+    found = cluster([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [5.0] * 3, known)
+    assert found["labels"] == [1, 1, 2] and found["owners"] == ["a", None]  # both voices belong to one merged character
     turns = [{"start": 0, "end": 2, "label": 1, "confidence": 0.9}, {"start": 2.1, "end": 2.5, "label": None, "confidence": 0.0},
              {"start": 2.6, "end": 4, "label": 1, "confidence": 0.9}, {"start": 4.1, "end": 4.4, "label": None, "confidence": 0.0},
              {"start": 4.5, "end": 6, "label": 2, "confidence": 0.9}]
@@ -420,3 +416,94 @@ def test_translator_sends_nearby_lines_only(settings, monkeypatch):
     assert len(khmer_subtitles(settings, rows, None)[0]) == 200
     assert len(prompts) == 10 and max(p.count("Sentence-") for p in prompts) <= 38
     assert '"Sentence-100."' in prompts[5] and "Sentence-0." not in prompts[5] and KM in prompts[5]
+
+
+def test_only_the_refused_line_is_written_again_and_names_are_kept(client, media_dir, run_jobs, monkeypatch, cloud):
+    from app import khmer_quality
+
+    doc = movie(client, media_dir, 3)
+    doc["scenes"] = [{"id": uuid4().hex, "start": 0, "summary": ""}]
+    doc["glossary"] = {"Emo": "អ៊ីម៉ូ"}
+    for i, line in enumerate(doc["lines"]):
+        line.update(text="", source=f"Go {i}, Proog")
+    pid = save(client, doc)
+    asked = []
+
+    def polish(s, inputs, story="", translate=False, names=(), spellings=None):
+        asked.append(inputs)
+        if len(asked) == 1:
+            assert names == ("អ៊ីម៉ូ",)
+            spellings.update(Proog="ព្រូក", Emo="another")
+            return [KM, "", KM], [{"line": 1, "why": "Wrong meaning", "quote": "x", "draft": "ទៅ", "severity": "error"}]
+        assert "ព្រូក" in names
+        return ["បាទ"], []
+
+    monkeypatch.setattr(khmer_quality, "polish_lines", polish)
+    result = start(client, run_jobs, pid, "director", task="translate", consent=True)["result"]
+    assert [result["texts"][x["id"]] for x in doc["lines"]] == [KM, "បាទ", KM] and result["corrected"] == 1
+    assert len(asked) == 2 and [x["draft"] for x in asked[1]] == ["ទៅ"] and asked[1][0]["problem"].startswith("Wrong meaning")
+    assert result["glossary"] == {"Proog": "ព្រូក"}  # the owner's spelling of Emo is not replaced
+
+
+def test_film_review_proposes_and_never_edits(client, media_dir, run_jobs, monkeypatch, cloud):
+    from app.providers import llm
+
+    doc = movie(client, media_dir, 3)
+    doc["scenes"] = [{"id": uuid4().hex, "start": 0, "summary": ""}]
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM, source=f"Let us go {i}")
+    pid = save(client, doc)
+    calls = []
+
+    def judge(s, prompt, schema, **kw):
+        assert s.text_judge  # another model than the translator
+        calls.append(prompt)
+        row = {"severity": "error", "why": "Not home"}
+        return {"issues": [row | {"id": 0, "kind": "wrong_meaning", "better": "តោះទៅ"}, row | {"id": 1, "kind": "tone", "better": "ปราสาท"},
+                           row | {"id": 2, "kind": "tone", "better": KM}, row | {"id": 9, "kind": "tone", "better": "ក"}, "noise"]}
+
+    monkeypatch.setattr(llm, "generate_json", judge)
+    result = start(client, run_jobs, pid, "director", task="review", consent=True)["result"]
+    first, second, _ = (x["id"] for x in doc["lines"])
+    assert set(result["issues"]) == {first, second} and result["checked"] == 3
+    assert result["issues"][first]["better"] == "តោះទៅ" and result["issues"][second]["better"] == ""  # Thai letters are never offered
+    assert [x["text"] for x in reopen(client, pid)["lines"]] == [KM] * 3
+    start(client, run_jobs, pid, "director", task="review", consent=True)
+    assert len(calls) == 1  # the finished part is not paid for twice
+
+
+def test_report_names_speech_without_a_line(client, media_dir, settings):
+    from types import SimpleNamespace
+
+    from app.assistant.dub_quality import missing_dialogue
+
+    pid = save(client, movie(client, media_dir, 1))
+    ctx = SimpleNamespace(settings=settings, params={"project_id": pid})
+    lines = [SimpleNamespace(start=0, end=2)]
+    assert missing_dialogue(ctx, lines) == []
+    record = {"cues": [{"start": 0, "end": 1.9, "text": "Hello"}, {"start": 5, "end": 6, "text": "Wait"}], "unheard": [[8, 9]]}
+    with session(settings) as db:
+        db.execute("INSERT INTO dub_checkpoints VALUES(?,?,?,?,?)", (pid, "transcript", "x", json.dumps(record), 1.0))
+    assert missing_dialogue(ctx, lines) == [{"start": 5, "end": 6, "text": "Wait"}, {"start": 8, "end": 9, "text": ""}]
+
+
+def test_review_shortens_only_lines_whose_take_is_too_long(client, media_dir, run_jobs, monkeypatch, cloud, fake_tts):
+    from app import khmer_quality
+    from app.providers import llm
+
+    doc = movie(client, media_dir, 2)
+    doc["scenes"] = [{"id": uuid4().hex, "start": 0, "summary": ""}]
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM * (8 if i else 1), source=f"Go home {i}")
+    for actor in doc["characters"]:
+        actor["voice"] = "Piseth"
+    pid = save(client, doc)
+    voices = start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)["result"]
+    late = [x["cue"] for x in voices["problems"] if x["problem"] == "long"]
+    assert late == [doc["lines"][1]["id"]]
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"issues": []})
+    seen = []
+    monkeypatch.setattr(khmer_quality, "polish_lines", lambda s, rows, *a, **k: (seen.extend(rows), ([KM], []))[1])
+    result = start(client, run_jobs, pid, "director", task="review", consent=True)["result"]
+    assert list(result["issues"]) == late and result["issues"][late[0]]["kind"] == "long" and result["issues"][late[0]]["better"] == KM
+    assert len(seen) == 1 and seen[0]["measured_seconds"] > seen[0]["seconds"]

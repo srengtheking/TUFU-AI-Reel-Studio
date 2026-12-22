@@ -25,7 +25,7 @@ from .realvideo.production import NeedsOwner
 from . import entitlements
 from .db import migrate, session
 from .media.ffmpeg import Cancelled
-from .providers import ProviderError
+from .providers import ProviderError, gemini
 from .repository import JobRepo
 from .schemas import AnalyzeRequest, LongRenderRequest, StoryRenderRequest
 
@@ -41,7 +41,11 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
     if kind in ("voice_clean", "voice_clone_compare"):
         from .voiceclean import pipeline as voiceclean
 
-        return voiceclean.run(ctx) if kind == "voice_clean" else voiceclean.run_compare(ctx)
+        return (
+            voiceclean.run(ctx)
+            if kind == "voice_clean"
+            else voiceclean.run_compare(ctx)
+        )
     if kind == "story":
         from .media.render import render_story
 
@@ -128,8 +132,14 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .visuals import auto_visuals
 
         req = AutoVisualsRequest.model_validate(ctx.params)
-        sb, report = auto_visuals(ctx.settings, req.storyboard, req.options, req.aspect,
-                                  progress=lambda f, m: ctx.progress(2 + f * 96, m), check=ctx.check)
+        sb, report = auto_visuals(
+            ctx.settings,
+            req.storyboard,
+            req.options,
+            req.aspect,
+            progress=lambda f, m: ctx.progress(2 + f * 96, m),
+            check=ctx.check,
+        )
         return [], {"storyboard": sb.model_dump(), "visuals": report}
     if kind == "aiimage":
         from .assets import ingest_file
@@ -138,14 +148,33 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
 
         req = AIImageRequest.model_validate(ctx.params)
         st = aiimage.status(ctx.settings)
-        ctx.progress(2, f"Generating AI image ({'ComfyUI' if st.get('backend') == 'comfyui' else 'local model'})")
-        path, info = aiimage.generate(ctx.settings, req.prompt, ctx.work, aspect=req.aspect, seed=req.seed,
-                                      steps=req.steps, cfg=req.cfg, progress=ctx.span(5, 95, "Generating AI image"),
-                                      check=ctx.check, st=st)
+        ctx.progress(
+            2,
+            f"Generating AI image ({'ComfyUI' if st.get('backend') == 'comfyui' else 'local model'})",
+        )
+        path, info = aiimage.generate(
+            ctx.settings,
+            req.prompt,
+            ctx.work,
+            aspect=req.aspect,
+            seed=req.seed,
+            steps=req.steps,
+            cfg=req.cfg,
+            progress=ctx.span(5, 95, "Generating AI image"),
+            check=ctx.check,
+            st=st,
+        )
         existing = ctx.assets.find_by_origin(info["origin"])
         asset = existing or ingest_file(
-            path, ctx.settings, original_name=f"ai-{info['cache_key'][:12]}.png", source=info["source"],
-            license=info["license"], origin=info["origin"], tags=req.prompt[:300], expect={"image"})
+            path,
+            ctx.settings,
+            original_name=f"ai-{info['cache_key'][:12]}.png",
+            source=info["source"],
+            license=info["license"],
+            origin=info["origin"],
+            tags=req.prompt[:300],
+            expect={"image"},
+        )
         return [], {"asset": asset, "generation": info}
     if kind == "aivideo":
         return _aivideo(ctx)
@@ -172,7 +201,11 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
     if kind in ("dub_director", "dub_voices"):
         from .assistant import movie_director
 
-        return (movie_director.run_director if kind == "dub_director" else movie_director.run_voices)(ctx)
+        return (
+            movie_director.run_director
+            if kind == "dub_director"
+            else movie_director.run_voices
+        )(ctx)
     if kind == "translate_draft":
         from .assistant.translate import run_draft
 
@@ -195,14 +228,37 @@ def _aivideo(ctx: JobContext) -> tuple[list[str], dict]:
     if req.image_asset_id:
         a, image_path = ctx.asset_path(req.image_asset_id, expect="image")
         image_sha = a.get("sha256") or ""
-    vreq = VideoRequest(mode=req.mode, prompt=req.prompt, model=req.model, negative_prompt=req.negative_prompt,
-                        duration=req.duration, aspect=req.aspect, resolution=req.resolution, style=req.style,
-                        camera=req.camera, motion=req.motion, seed=req.seed,
-                        quality=req.quality, steps=req.steps, cache=req.cache, scale=req.scale, image_path=image_path, image_sha=image_sha)
+    vreq = VideoRequest(
+        mode=req.mode,
+        prompt=req.prompt,
+        model=req.model,
+        negative_prompt=req.negative_prompt,
+        duration=req.duration,
+        aspect=req.aspect,
+        resolution=req.resolution,
+        style=req.style,
+        camera=req.camera,
+        motion=req.motion,
+        seed=req.seed,
+        quality=req.quality,
+        steps=req.steps,
+        cache=req.cache,
+        scale=req.scale,
+        image_path=image_path,
+        image_sha=image_sha,
+    )
     try:
-        asset, info = videogen.generate(ctx.settings, vreq, ctx.work, provider_name=req.provider, model=req.model,
-                                        approve_cost=req.approve_cost, job_id=ctx.job["id"],
-                                        progress=lambda f, m: ctx.progress(2 + f * 96, m), check=ctx.check)
+        asset, info = videogen.generate(
+            ctx.settings,
+            vreq,
+            ctx.work,
+            provider_name=req.provider,
+            model=req.model,
+            approve_cost=req.approve_cost,
+            job_id=ctx.job["id"],
+            progress=lambda f, m: ctx.progress(2 + f * 96, m),
+            check=ctx.check,
+        )
     except ProviderError as e:
         if req.fallback == "none":
             raise
@@ -213,21 +269,50 @@ def _aivideo(ctx: JobContext) -> tuple[list[str], dict]:
     if is_h264_mp4(clip):
         shutil.copyfile(clip, ctx.out / "video.mp4")
     else:  # a reused clip stored as WebM before 2026-12-15
-        to_h264_mp4(clip, ctx.out / "video.mp4", threads=ctx.settings.ffmpeg_threads, check=ctx.check)
-    return ["video.mp4"], {"asset": asset, "generation": info, "kind": "ai_video", "fallback_used": False,
-                           "label": f"AI-generated video ({info.get('provider_label') or info.get('provider')}, "
-                                    f"{info.get('model')}; generative motion)"}
+        to_h264_mp4(
+            clip,
+            ctx.out / "video.mp4",
+            threads=ctx.settings.ffmpeg_threads,
+            check=ctx.check,
+        )
+    return ["video.mp4"], {
+        "asset": asset,
+        "generation": info,
+        "kind": "ai_video",
+        "fallback_used": False,
+        "label": f"AI-generated video ({info.get('provider_label') or info.get('provider')}, "
+        f"{info.get('model')}; generative motion)",
+    }
 
 
 def _aivideo_fallback(ctx: JobContext, req, reason: str) -> tuple[list[str], dict]:  # type: ignore[no-untyped-def]
     """The explicitly selected non-generative fallback. Never labelled as AI video."""
     from .media.render import render_story
-    from .schemas import AutoVisualsOptions, CaptionOptions, RenderOptions, Scene, Storyboard, StoryRenderRequest, VoiceOptions
+    from .schemas import (
+        AutoVisualsOptions,
+        CaptionOptions,
+        RenderOptions,
+        Scene,
+        Storyboard,
+        StoryRenderRequest,
+        VoiceOptions,
+    )
     from .visuals import auto_visuals
 
-    motion = {"zoom_out": "zoom_out", "pan_left": "pan_left", "pan_right": "pan_right"}.get(req.camera, "zoom_in")
-    scene = Scene(id="s1", narration="", visual_prompt=req.prompt[:1000], duration=float(req.duration),
-                  motion=motion, transition="cut", keywords=req.prompt[:200])  # type: ignore[arg-type]
+    motion = {
+        "zoom_out": "zoom_out",
+        "pan_left": "pan_left",
+        "pan_right": "pan_right",
+    }.get(req.camera, "zoom_in")
+    scene = Scene(
+        id="s1",
+        narration="",
+        visual_prompt=req.prompt[:1000],
+        duration=float(req.duration),
+        motion=motion,
+        transition="cut",
+        keywords=req.prompt[:200],
+    )  # type: ignore[arg-type]
     if req.fallback == "animated_image" and req.image_asset_id:
         scene.asset_id = req.image_asset_id
         scene.visual_source = "upload"
@@ -235,13 +320,23 @@ def _aivideo_fallback(ctx: JobContext, req, reason: str) -> tuple[list[str], dic
     else:
         source = "stock" if req.fallback == "stock" else "ai"
         ctx.progress(5, "AI video unavailable: finding a fallback visual")
-        sb, _ = auto_visuals(ctx.settings, Storyboard(title=req.prompt[:200], scenes=[scene]),
-                             AutoVisualsOptions(source=source, media="video" if source == "stock" else "image",
-                                                replace_existing=True),
-                             req.aspect, progress=lambda f, m: ctx.progress(5 + f * 40, m), check=ctx.check)
+        sb, _ = auto_visuals(
+            ctx.settings,
+            Storyboard(title=req.prompt[:200], scenes=[scene]),
+            AutoVisualsOptions(
+                source=source,
+                media="video" if source == "stock" else "image",
+                replace_existing=True,
+            ),
+            req.aspect,
+            progress=lambda f, m: ctx.progress(5 + f * 40, m),
+            check=ctx.check,
+        )
         scene = sb.scenes[0]
         if not scene.asset_id:
-            raise ProviderError(f"AI video failed ({reason}) and the {req.fallback} fallback found no visual either")
+            raise ProviderError(
+                f"AI video failed ({reason}) and the {req.fallback} fallback found no visual either"
+            )
         a = ctx.assets.get(scene.asset_id)
         if a and a["kind"] == "video":
             label = f"Stock footage ({scene.visual_source}), NOT AI-generated video"
@@ -250,10 +345,27 @@ def _aivideo_fallback(ctx: JobContext, req, reason: str) -> tuple[list[str], dic
         else:
             label = f"Still image ({scene.visual_source or 'library'}) animated with pan/zoom, NOT generative AI video"
     ctx.progress(50, "Rendering the fallback clip")
-    files, result = render_story(ctx, StoryRenderRequest(
-        mode="image", title=req.prompt[:200], storyboard=Storyboard(title=req.prompt[:200], scenes=[scene]),
-        options=RenderOptions(aspect=req.aspect, voice=VoiceOptions(provider="none"), captions=CaptionOptions(enabled=False))))
-    result.update({"kind": "fallback", "fallback_used": req.fallback, "fallback_reason": reason, "label": label})
+    files, result = render_story(
+        ctx,
+        StoryRenderRequest(
+            mode="image",
+            title=req.prompt[:200],
+            storyboard=Storyboard(title=req.prompt[:200], scenes=[scene]),
+            options=RenderOptions(
+                aspect=req.aspect,
+                voice=VoiceOptions(provider="none"),
+                captions=CaptionOptions(enabled=False),
+            ),
+        ),
+    )
+    result.update(
+        {
+            "kind": "fallback",
+            "fallback_used": req.fallback,
+            "fallback_reason": reason,
+            "label": label,
+        }
+    )
     return files, result
 
 
@@ -271,7 +383,9 @@ class Worker:
     def touch_alive(self) -> None:
         """Write data/worker.alive (read by /api/health, the supervisor and the Compose health check)."""
         try:
-            (self.s.data_dir / "worker.alive").write_text(f"{time.time()}\n{self.id}\n{self.current or ''}")
+            (self.s.data_dir / "worker.alive").write_text(
+                f"{time.time()}\n{self.id}\n{self.current or ''}"
+            )
         except OSError:
             log.warning("could not write worker.alive", exc_info=True)
 
@@ -303,7 +417,9 @@ class Worker:
         token = entitlements.actor.set(uid)
         try:
             if job["kind"] in storage.HEAVY_KINDS:
-                storage.guard(self.s, job["kind"])  # low disk: pause and resume later instead of failing midway
+                storage.guard(
+                    self.s, job["kind"]
+                )  # low disk: pause and resume later instead of failing midway
             with heavy.patient(ctx.waiting):
                 if uid is not None:
                     with session(self.s) as c:
@@ -311,7 +427,14 @@ class Worker:
                     if reason:
                         self.repo.fail(job["id"], reason)
                         return
-                outputs, result = handle(ctx)
+                spent: dict = {}
+                counting = gemini.usage.set(spent)
+                try:
+                    outputs, result = handle(ctx)
+                finally:
+                    gemini.usage.reset(counting)
+                if spent:
+                    result = (result or {}) | {"gemini_usage": spent}
             self.repo.finish(job["id"], outputs, result)
             shutil.rmtree(ctx.work, ignore_errors=True)  # keep only final outputs
             log.info("job %s done: %s", job["id"], outputs)
@@ -331,13 +454,23 @@ class Worker:
             from .videogen.quota import fmt_time
 
             when = fmt_time(self.s, e.resume_at)
-            why = "low disk space" if getattr(e, "kind", "") == "disk" else "free AI quotas are used up"
-            self.repo.pause(job["id"], e.resume_at, f"Paused: {why}; resumes automatically about {when}. {e}")
+            why = (
+                "low disk space"
+                if getattr(e, "kind", "") == "disk"
+                else "free AI quotas are used up"
+            )
+            self.repo.pause(
+                job["id"],
+                e.resume_at,
+                f"Paused: {why}; resumes automatically about {when}. {e}",
+            )
             shutil.rmtree(ctx.work, ignore_errors=True)
             log.info("job %s paused until %s (free quotas used up)", job["id"], when)
         except NeedsOwner as e:
             # realistic video cannot continue without the owner: hold the job (Resume re-checks), never fall back
-            self.repo.pause(job["id"], self.repo.HOLD_UNTIL, f"On hold — owner decision needed. {e}")
+            self.repo.pause(
+                job["id"], self.repo.HOLD_UNTIL, f"On hold — owner decision needed. {e}"
+            )
             shutil.rmtree(ctx.work, ignore_errors=True)
             log.info("job %s held for the owner: %s", job["id"], e)
         except (ProviderError, ValueError, ValidationError) as e:
@@ -380,7 +513,9 @@ class Worker:
         try:
             from . import approvals
 
-            approvals.tick(self.s)  # approval expiry/reminders, regenerated versions, publishing results
+            approvals.tick(
+                self.s
+            )  # approval expiry/reminders, regenerated versions, publishing results
         except Exception:  # noqa: BLE001
             log.exception("approvals tick failed")
         try:
@@ -392,7 +527,9 @@ class Worker:
         try:
             from . import supervisor
 
-            if time.time() - getattr(self, "_supervised", 0) >= 300:  # every 5 minutes; a deep DB check once an hour
+            if (
+                time.time() - getattr(self, "_supervised", 0) >= 300
+            ):  # every 5 minutes; a deep DB check once an hour
                 self._supervised = time.time()
                 deep = time.time() - getattr(self, "_deep_db", 0) >= 3600
                 if deep:
@@ -403,7 +540,9 @@ class Worker:
         try:
             from .realvideo import chain
 
-            if time.time() - getattr(self, "_movie_chain", 0) >= 30:  # the movie workflow: one step per production
+            if (
+                time.time() - getattr(self, "_movie_chain", 0) >= 30
+            ):  # the movie workflow: one step per production
                 self._movie_chain = time.time()
                 chain.tick(self.s)
         except Exception:  # noqa: BLE001
@@ -423,7 +562,8 @@ class Worker:
 
     def agent_once(self) -> None:
         """Master Agent daily workflow (off unless you started it). Has its own thread: its text AI waits for the heavy-AI lock,
-        for example during a 20-minute video clip, and publishing must not wait with it."""
+        for example during a 20-minute video clip, and publishing must not wait with it.
+        """
         try:
             from . import master
 
@@ -442,8 +582,12 @@ class Worker:
 
     def run_forever(self, poll: float = 1.0) -> None:
         log.info("worker %s started", self.id)
-        threading.Thread(target=self._background_loop, name="tufu-publisher", daemon=True).start()
-        threading.Thread(target=self._agent_loop, name="tufu-agent", daemon=True).start()
+        threading.Thread(
+            target=self._background_loop, name="tufu-publisher", daemon=True
+        ).start()
+        threading.Thread(
+            target=self._agent_loop, name="tufu-agent", daemon=True
+        ).start()
         last_cleanup = 0.0
         while not self.stop.is_set():
             self.last_loop = time.time()

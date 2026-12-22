@@ -54,3 +54,16 @@ Continue existing edits. Sequence owner-scoped storage and revision conflicts, s
 - [ ] ECAPA identity check on real film audio: rebuild `tufu-voiceclean`, then measure wrong merges and splits on a licensed scene.
 - [ ] VoxCPM2: listen whether emotion, crying, laughing and whispering descriptions are followed in Khmer (native listener).
 - [x] Container kill and restart check in isolation: `scripts\dubbing_restart_check.ps1` (simulated voice).
+
+## Movie Dubbing V2 phase 3
+- [x] Backup, migration rehearsal, rebuilt images, isolated test stack.
+- [x] Speaker accuracy on a real film against labelled lines.
+- [x] Live Gemini story notes, translation and film review.
+- [x] Clone, designed voice and Edge compared on the same Khmer lines.
+- [x] Separation, sync, loudness and a complete review film of 10:54.
+- [x] Container killed during real voice generation.
+- [ ] (User) Listen to the review film with a native Khmer speaker and note wrong lines.
+- [ ] (User) Authorized film with three or more speakers, 30 minutes or longer. Then the 30-minute run, then two hours.
+- [ ] (User) Voice references with written consent for each character to be cloned, one of them not in Khmer.
+- [ ] Follow acting instructions better in Khmer: "shouting" has no reliable effect in VoxCPM2.
+- [ ] Two people speaking at once: not detected from the sound.

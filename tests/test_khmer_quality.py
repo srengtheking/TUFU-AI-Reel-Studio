@@ -215,3 +215,36 @@ def test_film_title_is_khmer_or_nothing(settings, monkeypatch):
     assert khmer_quality.film_title(settings, "The flute maker") == "ជាងធ្វើខ្លុយ"
     assert khmer_quality.film_title(settings, "The flute maker") == ""  # English left in the title: not used
     assert khmer_quality.film_title(settings, "ខ្លុយ") == ""  # already Khmer: nothing asked
+
+
+def test_names_are_not_invented_words_and_one_refused_line_spares_nobody(settings, monkeypatch):
+    from app import khmer_quality as q
+    from app.providers import llm
+
+    assert q.rules("អេម៉ូ?")["issues"] and not q.rules("អេម៉ូ?", q.film_names({"Emo": "អេម៉ូ"}))["issues"]
+    natural, judged = "ខ្ញុំទៅផ្ទះវិញ។", []
+    monkeypatch.setattr(q, "can_judge", lambda s: True)
+    monkeypatch.setattr(q, "judge", lambda s, text, *a, **k: judged.append(text) or [])
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"lines": [
+        {"id": 0, "khmer": "អេម៉ូ?", "names": [{"source": "Emo", "khmer": "អេម៉ូ"}, {"source": "Nobody", "khmer": "ក"}]},
+        {"id": 1, "khmer": "ปราสาท"}, {"id": 2, "khmer": natural}]})
+    found = {}
+    lines = [{"source": x, "who": "A"} for x in ("Emo?", "A castle.", "I go home.")]
+    texts, issues = q.polish_lines(settings, lines, translate=True, spellings=found)
+    assert texts == ["អេម៉ូ?", "", natural] and [x["line"] for x in issues] == [1]
+    assert found == {"Emo": "អេម៉ូ"} and judged == [f"អេម៉ូ?\n{natural}"]
+
+
+def test_gemini_usage_is_counted_only_inside_a_job():
+    from app.providers import gemini
+
+    answer = {"usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 3, "thoughtsTokenCount": 4}}
+    gemini.count("m", answer)
+    total: dict = {}
+    token = gemini.usage.set(total)
+    try:
+        gemini.count("m", answer)
+        gemini.count("m", {})
+    finally:
+        gemini.usage.reset(token)
+    assert total == {"m": {"requests": 2, "input_tokens": 10, "output_tokens": 7}}

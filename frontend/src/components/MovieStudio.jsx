@@ -3,7 +3,7 @@ import { api, fmtTime, isActive } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import { ask } from "../lib/confirm.jsx";
 import { useLive } from "../lib/live.js";
-import { applyDirection, engineOf, movieDocument } from "../lib/movie.js";
+import { applyDirection, correctLine, engineOf, movieDocument, openFindings } from "../lib/movie.js";
 import { useJob } from "./JobPanel.jsx";
 import { Badge, Button, DataTable } from "./kit.jsx";
 import QualityReport from "./QualityReport.jsx";
@@ -42,6 +42,30 @@ function JobLine({ job, error }) {
   return job.status === "failed" ? <ErrorBox error={job.error} /> : null;
 }
 
+/** The second opinion on the Khmer. It can be wrong, so a person takes over each correction. */
+function Findings({ rows, checked, jumpTo, use }) {
+  const { t } = useI18n();
+  return (
+    <div className="stack">
+      <p aria-live="polite">{t("mv_checked", { n: checked, open: rows.length })}</p>
+      <ul className="stack">
+        {rows.slice(0, 100).map((x) => (
+          <li key={x.id} className="stack">
+            <div className="row gap-s wrap">
+              <Button small variant="ghost" onClick={() => jumpTo(x.start)}>{fmtTime(x.start)}</Button>
+              <Badge tone={x.severity === "error" ? "bad" : "warn"}>{t(`mv_r_${x.kind}`)}</Badge>
+              <span className="muted small">{x.source}</span>
+            </div>
+            <p lang="km">{x.text}</p>
+            <p className="small">{x.why}</p>
+            {x.better && <div className="row gap wrap"><strong lang="km">{x.better}</strong><Button small variant="secondary" onClick={() => use(x)}>{t("mv_correct")}</Button></div>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Scenes with their state, Khmer drafts, story notes and voice takes. Every action first saves the project. */
 export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, rights }) {
   const { t } = useI18n();
@@ -54,6 +78,7 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
   const direction = useJob(started.director || latest("dub_director"));
   const takes = useJob(started.voices || latest("dub_voices"));
   const result = direction.job?.status === "done" ? direction.job.result : null;
+  const findings = useMemo(() => openFindings(movieDocument(draft, anime), result), [draft, anime, result]);
   const pending = useMemo(() => (result ? applyDirection(movieDocument(draft, anime), result) : { count: 0 }), [draft, anime, result]);
   const working = busy || isActive(direction.job) || isActive(takes.job);
   useEffect(() => {
@@ -61,7 +86,7 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
   }, [takes.job?.status, direction.job?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function start(action, body) {
-    if (action === "director" && !(await ask(t(body.task === "story" ? "mv_story_share" : "mv_draft_share")))) return;
+    if (action === "director" && !(await ask(t({ story: "mv_story_share", translate: "mv_draft_share", review: "mv_check_share" }[body.task])))) return;
     wait(true);
     fail(null);
     try {
@@ -110,6 +135,7 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
       <div className="row gap wrap">
         <Button variant="secondary" disabled={working || !total} onClick={() => start("director", { task: "story" })}>{t("mv_story_draft")}</Button>
         <Button variant="secondary" disabled={working || !count("untranslated")} onClick={() => start("director", { task: "translate" })}>{t("mv_draft_all")}</Button>
+        <Button variant="secondary" disabled={working || !total || count("untranslated") === total} onClick={() => start("director", { task: "review" })}>{t("mv_check")}</Button>
         <Button disabled={working || !rights.authorized || !total} onClick={() => start("voices", {})}>{t("mv_speak_all")}</Button>
         <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("voices", { failed_only: true })}>{t("mv_speak_failed")}</Button>
       </div>
@@ -119,6 +145,7 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
         <Button onClick={() => apply(pending.movie)}>{t("mv_use")}</Button>
       </div>}
       {result?.failed?.length > 0 && <p className="warn small">{t("mv_left", { n: result.failed.reduce((n, x) => n + x.cues.length, 0) })} {result.failed[0].error}</p>}
+      {result?.task === "review" && <Findings rows={findings} checked={result.checked} jumpTo={jumpTo} use={(x) => apply(correctLine(movieDocument(draft, anime), x))} />}
       <JobLine {...takes} />
       {scenes.length > PAGE && <div className="row gap wrap">
         <Button small variant="ghost" disabled={!offset} onClick={() => setPage(offset / PAGE - 1)}>{t("back")}</Button>

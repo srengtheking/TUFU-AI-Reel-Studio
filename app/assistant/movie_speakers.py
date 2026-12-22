@@ -13,6 +13,7 @@ from ..context import JobContext
 from ..heavy import heavy
 from ..providers import ProviderError
 from ..voiceclean import client, expressive, measure, pipeline
+from .diarize import cluster
 from .episode_voices import _emotions, pitch
 from .movie_dubbing import Movie, checkpoint, fingerprint, load_memory, voice_links
 
@@ -42,6 +43,7 @@ class Ecapa:
                     "method": "ecapa",
                     "segments": spans,
                     "include_embeddings": True,
+                    "min_seconds": 0.3,
                 },
             )
         records = result["segments"]
@@ -100,93 +102,51 @@ def acoustics(samples: np.ndarray) -> dict:
     return stats
 
 
-def windows(audio: np.ndarray) -> list[dict]:
-    spans = []
-    speech = measure.energy_vad(audio, min_speech=0.18, min_gap=0.18)
-    if not speech and measure.db(audio) > -42 and len(audio) >= 0.5 * measure.SR:
-        speech = [{"start": 0.0, "end": len(audio) / measure.SR}]
-    for seg in speech:
-        length = seg["end"] - seg["start"]
-        count = max(1, int(length / 1.35))
-        for i in range(count):
-            a = round(seg["start"] + i * length / count, 3)
-            b = round(seg["start"] + (i + 1) * length / count, 3)
-            spans.append({"index": len(spans), "start": a, "end": b})
+def windows(audio: np.ndarray, lines: list[dict]) -> list[dict]:
+    """The spoken pieces of these lines (seconds inside ``audio``). A long line is cut in its pauses, so a second speaker can show up."""
+    spans: list[dict] = []
+    for line in lines:
+        a, b = line["start"], line["end"]
+        pieces = [(a, b)]
+        if b - a > 4:
+            sound = audio[round(a * measure.SR) : round(b * measure.SR)]
+            speech = measure.energy_vad(sound, min_speech=0.18, min_gap=0.25)
+            pieces = [(a + x["start"], a + x["end"]) for x in speech] or pieces
+        for start, end in pieces:
+            count = max(1, math.ceil((end - start) / 4))
+            for i in range(count):
+                spans.append(
+                    {
+                        "index": len(spans),
+                        "start": round(start + i * (end - start) / count, 3),
+                        "end": round(start + (i + 1) * (end - start) / count, 3),
+                    }
+                )
     return spans
 
 
-class Registry:
-    """Voice groups of the whole film. Known characters are seeded first, so they keep their identity after a new analysis."""
-
-    def __init__(self, method: str, threshold: float = 0.45):
-        self.method = method
-        self.threshold = threshold
-        self.centers: list[np.ndarray] = []
-        self.counts: list[int] = []
-        self.owners: list[str | None] = []
-
-    def seed(self, vector: list[float], owner: str) -> None:
-        if len(self.centers) < 256:
-            self._add(np.asarray(vector, dtype=float), owner)
-
-    def _add(self, vector: np.ndarray, owner: str | None = None) -> int:
-        self.centers.append(vector)
-        self.counts.append(1)
-        self.owners.append(owner)
-        return len(self.centers)
-
-    def same(self, a: int, b: int) -> bool:
-        return a == b or (
-            self.owners[a] is not None and self.owners[a] == self.owners[b]
-        )
-
-    def label(self, index: int) -> int:
-        """Several voice groups of one merged character share the first group's number."""
-        return next(i for i in range(index + 1) if self.same(i, index)) + 1
-
-    def match(self, feature: dict) -> tuple[int | None, float]:
-        if self.method == "pitch":
-            hz = feature.get("pitch_hz")
-            if not hz or hz <= 0:
-                return None, 0.0
-            vector = np.array([math.log(hz)])
-            scores = [1 - abs(float(x[0] - vector[0])) for x in self.centers]
-            cutoff = 0.78
+def by_pitch(turns: list[dict], known: list[tuple]) -> dict:
+    """Without the speaker model only clearly different voice heights are told apart. Never sure enough to skip a person."""
+    centers = [(float(v[0]), owner) for v, owner in known]
+    labels: list[int | None] = []
+    confidence = []
+    for turn in turns:
+        hz = turn.get("pitch_hz")
+        if not hz or hz <= 0:
+            labels.append(None)
+            confidence.append(0.0)
+            continue
+        height = math.log(hz)
+        near = min(range(len(centers)), key=lambda i: abs(centers[i][0] - height), default=None)
+        if near is None or abs(centers[near][0] - height) > 0.22:
+            near = len(centers)
+            centers.append((height, None))
+            confidence.append(0.0)
         else:
-            vector = np.asarray(feature.get("embedding", []), dtype=float)
-            if (
-                vector.ndim != 1
-                or not 1 <= len(vector) <= 512
-                or not np.isfinite(vector).all()
-                or not np.linalg.norm(vector)
-            ):
-                return None, 0.0
-            vector /= np.linalg.norm(vector)
-            scores = [
-                float(x @ vector) if x.shape == vector.shape else -1
-                for x in self.centers
-            ]
-            cutoff = 1 - self.threshold
-        best = max(scores, default=-1)
-        if best < cutoff:
-            if len(self.centers) >= 256:
-                return None, 0.0
-            return self._add(vector), 0.0
-        index = scores.index(best)
-        if any(
-            score > best - 0.06 and not self.same(i, index)
-            for i, score in enumerate(scores)
-        ):
-            return None, 0.0
-        if self.method != "pitch" and best >= 0.75:
-            # A clear match refines the profile. A doubtful one must not pull it towards another voice.
-            weight = min(self.counts[index], 50)
-            center = self.centers[index] * weight + vector
-            self.centers[index] = center / np.linalg.norm(center)
-            self.counts[index] += 1
-        return self.label(index), round(
-            max(0.0, min(0.49 if self.method == "pitch" else 1.0, best)), 3
-        )
+            confidence.append(round(0.49 * (1 - abs(centers[near][0] - height)), 3))
+        owner = centers[near][1]
+        labels.append(next(i for i, x in enumerate(centers) if i == near or (owner and x[1] == owner)) + 1)
+    return {"labels": labels, "confidence": confidence, "centers": [[x] for x, _ in centers], "owners": [o for _, o in centers]}
 
 
 def bridge(turns: list[dict]) -> None:
@@ -237,13 +197,19 @@ def annotate(lines: list[dict], turns: list[dict]) -> dict:
             i + 1 < len(lines) and lines[i + 1]["start"] < line["end"]
         )
         latest = max(latest, line["end"])
-        speakers = {x["label"] for x in matches}
-        confidence = min((x["confidence"] for x in matches), default=0.0)
-        if len(speakers) == 1 and None not in speakers and not overlap:
-            labels[str(i)] = matches[0]["label"]
-            emotions[i] = matches[0].get("emotion", "")
-        else:
-            confidence = 0.0
+        length: dict = {}
+        for x in matches:
+            heard = min(x["end"], line["end"]) - max(x["start"], line["start"])
+            length[x["label"]] = length.get(x["label"], 0.0) + heard
+        main = max(length, key=lambda k: length[k], default=None)
+        confidence = 0.0
+        if main is not None and not overlap and length[main] >= 0.7 * sum(length.values()):
+            mine = [x for x in matches if x["label"] == main]
+            confidence = min(x["confidence"] for x in mine)
+            if len(length) > 1:
+                confidence = min(confidence, 0.6)  # somebody else may speak in this line
+            labels[str(i)] = main
+            emotions[i] = max(mine, key=lambda x: x["end"] - x["start"]).get("emotion", "")
         line.update(
             confidence=confidence,
             review=confidence < 0.75,
@@ -254,8 +220,14 @@ def annotate(lines: list[dict], turns: list[dict]) -> dict:
 
 
 def scan(
-    ctx: JobContext, src: Path, track: int, duration: float, lines: list[dict]
+    ctx: JobContext,
+    src: Path,
+    track: int,
+    duration: float,
+    lines: list[dict],
+    voice: Path | None = None,
 ) -> dict:
+    """``voice``: the separated dialogue of the whole film (16 kHz mono). Without it the full mix is measured, which confuses voices more."""
     s = ctx.settings
     status = (
         client.status(s)
@@ -264,76 +236,66 @@ def scan(
     )
     model = status.get("speaker_model") or {}
     provider: Provider = Ecapa() if model.get("present") else Pitch()
-    registry = Registry(provider.method, float(model.get("threshold") or 0.45))
     movie, seeds = known_voices(ctx, provider.method)
-    for vector, actor_id in seeds:
-        registry.seed(vector, actor_id)
     root = s.data_dir / "voiceclean"
     root.mkdir(exist_ok=True)
     turns: list[dict] = []
+    vectors: list[list[float] | None] = []
+    ordered = sorted(lines, key=lambda x: x["start"])
     with TemporaryDirectory(dir=root) as directory:
         raw = Path(directory) / "chunk.pcm"
         wav = Path(directory) / "chunk.wav"
         for offset in range(0, math.ceil(duration), 60):
             ctx.progress(100 * offset / duration, f"Speaker analysis · {offset}s")
             ctx.check()
+            here = [
+                {"start": x["start"] - offset, "end": x["end"] - offset}
+                for x in ordered
+                if offset <= x["start"] < offset + 60
+            ]
+            if not here:
+                continue
             key = fingerprint(
-                "windows-v2",
+                "windows-v3",
                 ctx.params["asset_id"],
                 track,
                 offset,
                 provider.method,
+                bool(voice),
+                here,
                 s.voice_emotion_model,
                 s.voice_auto_emotion_detection,
             )
             record = checkpoint(ctx, "turn", key)
             if record is None:
+                source = ["-i", voice] if voice else ["-i", src, "-map", f"0:a:{track}"]
+                length = max(x["end"] for x in here)
                 ctx.ffmpeg(
-                    [
-                        "-ss",
-                        offset,
-                        "-i",
-                        src,
-                        "-map",
-                        f"0:a:{track}",
-                        "-t",
-                        60,
-                        "-ac",
-                        1,
-                        "-ar",
-                        measure.SR,
-                        "-f",
-                        "s16le",
-                        raw,
-                    ]
+                    ["-ss", offset, *source, "-t", length, "-ac", 1, "-ar", measure.SR, "-f", "s16le", raw]
                 )
                 audio = np.fromfile(raw, dtype="<i2").astype(np.float32) / 32768
-                spans = windows(audio)
-                features = []
-                if spans:
-                    pipeline.write_wav(audio, measure.SR, wav)
-                    features = provider.features(ctx, wav, audio, spans)
-                    emotions = _emotions(ctx, wav, spans)
-                    for x in features:
-                        samples = audio[
-                            round(x["start"] * measure.SR) : round(
-                                x["end"] * measure.SR
-                            )
-                        ]
-                        x["level_db"] = round(measure.db(samples), 1)
-                        x["emotion"] = emotions.get(x["index"], "")
-                        stats = acoustics(samples)
-                        x["pace"] = stats.get("onset_rate_per_s")
-                        x["style"] = expressive.control_for(
-                            "auto", x["emotion"], expressive.styles_of(stats)["styles"]
-                        )[:80]
+                spans = windows(audio, here)
+                pipeline.write_wav(audio, measure.SR, wav)
+                features = provider.features(ctx, wav, audio, spans)
+                emotions = _emotions(ctx, wav, spans)
+                for x in features:
+                    samples = audio[
+                        round(x["start"] * measure.SR) : round(x["end"] * measure.SR)
+                    ]
+                    x["level_db"] = round(measure.db(samples), 1)
+                    x["emotion"] = emotions.get(x["index"], "")
+                    stats = acoustics(samples)
+                    x["pace"] = stats.get("onset_rate_per_s")
+                    x["style"] = expressive.control_for(
+                        "auto", x["emotion"], expressive.styles_of(stats)["styles"]
+                    )[:80]
                 record = {"features": features}
                 checkpoint(ctx, "turn", key, record)
             for x in record["features"]:
-                label, confidence = registry.match(x)
                 pause = (
                     max(0.0, offset + x["start"] - turns[-1]["end"]) if turns else 0.0
                 )
+                vectors.append(x.get("embedding"))
                 turns.append(
                     {
                         "pause": round(pause, 3),
@@ -341,30 +303,38 @@ def scan(
                         "style": x["style"],
                         "start": round(x["start"] + offset, 3),
                         "end": round(x["end"] + offset, 3),
-                        "label": label,
-                        "confidence": confidence,
                         "pitch_hz": x.get("pitch_hz"),
                         "level_db": x["level_db"],
                         "emotion": x["emotion"],
                     }
                 )
+    if provider.method == "ecapa":
+        found = cluster(vectors, [t["end"] - t["start"] for t in turns], seeds)
+    else:
+        found = by_pitch(turns, seeds)
+    for turn, label, confidence in zip(
+        turns, found["labels"], found["confidence"], strict=True
+    ):
+        turn.update(label=label, confidence=confidence)
     bridge(turns)
     # Keep biometric vectors private to the owner and out of general job responses.
     checkpoint(
         ctx,
         "centers",
         fingerprint(ctx.id),
-        {"method": provider.method, "vectors": [v.tolist() for v in registry.centers]},
+        {"method": provider.method, "vectors": found["centers"]},
     )
     names = {c.id: c for c in movie.characters} if movie else {}
     heard = {t["label"] for t in turns}
     return {
         **annotate(lines, turns),
         "known": {
-            registry.label(i): {"id": names[a].id, "name": names[a].name, "voice": names[a].voice}
-            for i, a in enumerate(registry.owners)
-            if a in names and registry.label(i) in heard
+            i: {"id": names[a].id, "name": names[a].name, "voice": names[a].voice}
+            for i, a in enumerate(found["owners"], 1)
+            if a in names and i in heard
         },
         "method": provider.method,
+        "separated": bool(voice),
+        "voices": len(heard - {None}),
         "turn_count": len(turns),
     }

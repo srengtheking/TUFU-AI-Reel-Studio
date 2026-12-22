@@ -100,7 +100,9 @@ test("a turn within one subtitle can be separated without guessing words or copy
 import {
   applyDirection,
   castCharacter,
+  correctLine,
   engineOf,
+  openFindings,
   setDelivery,
 } from "../../src/lib/movie.js";
 
@@ -169,4 +171,23 @@ test("drafts fill empty fields only", () => {
   assert.equal(story.movie.plot, "Mine");
   assert.equal(story.movie.characters[0].relationships, "older brother");
   assert.equal(applyDirection(story.movie, { task: "story", plot: "x", genre: "y", scenes: {}, characters: {} }).count, 0);
+});
+
+test("a review finding changes one line and disappears once the text is different", () => {
+  const doc = movieDocument({ lines: [detected("S1", 1, { text: "ក" }), detected("S1", 1, { text: "ខ" })] }, true);
+  const [a, b] = doc.lines;
+  const result = { task: "review", issues: { [a.id]: { text: "ក", better: "គ", kind: "pronoun" }, [b.id]: { text: "old", better: "ឃ", kind: "name" } } };
+  assert.equal(applyDirection(doc, result).count, 0);
+  const found = openFindings(doc, result);
+  assert.deepEqual(found.map((x) => x.id), [a.id]);
+  const next = correctLine(doc, found[0]);
+  assert.deepEqual(next.lines.map((x) => x.text), ["គ", "ខ"]);
+  assert.deepEqual(openFindings(next, result), []);
+});
+
+test("new name spellings are added, saved ones stay", () => {
+  const doc = { ...movieDocument({ lines: [detected("S1", 1)] }, true), glossary: { Emo: "ក" } };
+  const next = applyDirection(doc, { task: "translate", texts: {}, glossary: { emo: "ខ", Proog: "គ" } });
+  assert.deepEqual(next.movie.glossary, { Emo: "ក", Proog: "គ" });
+  assert.equal(next.count, 1);
 });

@@ -154,14 +154,14 @@ def test_memory_is_bounded_and_relevant(client, media_dir):
 
 
 def test_speaker_windows_overlap_and_return():
-    from app.assistant.movie_speakers import Registry, annotate
+    from app.assistant.diarize import cluster
+    from app.assistant.movie_speakers import annotate, by_pitch
 
-    registry = Registry("ecapa")
     vectors = [[float(i == j) for j in range(21)] for i in range(21)]
-    assert [registry.match({"embedding": v})[0] for v in vectors] == list(range(1, 22))
-    assert registry.match({"embedding": vectors[0]}) == (1, 1.0)
-    assert registry.match({"embedding": [1.0, 1.0] + [0.0] * 19}) == (None, 0.0)
-    assert Registry("pitch").match({}) == (None, 0.0)
+    assert cluster(vectors + vectors[:1], [5.0] * 22)["labels"] == [*range(1, 22), 1]
+    between = cluster([*vectors[:2], [1.0, 1.0] + [0.0] * 19], [5.0, 5.0, 1.0])
+    assert between["confidence"][0] >= 0.75 and between["confidence"][2] < 0.75  # as close to one voice as to the other
+    assert by_pitch([{}], [])["labels"] == [None]
     lines = [
         {"start": 0, "end": 3},
         {"start": 4, "end": 6},
@@ -262,7 +262,7 @@ def test_continuous_local_checkpoint(client, media_dir, run_jobs, monkeypatch):
     monkeypatch.setattr(
         movie_speakers,
         "windows",
-        lambda audio: [
+        lambda audio, lines: [
             {"index": i, "start": i * 2, "end": i * 2 + 2} for i in range(2)
         ],
     )
@@ -352,9 +352,9 @@ def test_continuous_windows_and_acoustics():
     sr = 16000
     tone = 0.2 * np.sin(2 * np.pi * 180 * np.arange(sr * 3) / sr)
     samples = np.concatenate([np.zeros(sr), tone, np.zeros(sr), tone, np.zeros(sr)])
-    turns = windows(samples)
-    assert len(turns) >= 4 and any(4.9 < x["start"] < 5.1 for x in turns)
-    assert windows(np.zeros(sr)) == []
+    turns = windows(samples, [{"start": 0, "end": 9}])
+    assert len(turns) == 2 and 4.8 < turns[1]["start"] < 5.1  # the pause separates the two speakers
+    assert [(x["start"], x["end"]) for x in windows(samples, [{"start": 1, "end": 4}])] == [(1, 4)]
     assert acoustics(tone[:sr])["voiced_fraction"] > 0.9
 
 
@@ -384,7 +384,7 @@ def test_director_batch_cache_and_review(
     monkeypatch.setattr(anime_auto.khmer_quality, "can_judge", lambda s: True)
     seen = []
 
-    def polish(s, inputs, story, translate):
+    def polish(s, inputs, story, translate, **kw):
         assert translate and "reading" in story and "reunion" in story
         assert "role" in inputs[0]["character_notes"]
         seen.append(1)

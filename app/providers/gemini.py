@@ -17,6 +17,7 @@ import logging
 import math
 import re
 import time
+from contextvars import ContextVar
 from dataclasses import replace
 from typing import Any
 
@@ -36,8 +37,30 @@ JUDGE_MODEL = "gemini-3.5-flash-lite"
 PATIENCE_S = 60  # longest wait for a model while another one can still be asked
 SLOW_S = 600  # after such a failure the backup answers first for this long
 _slow: dict[str, float] = {}  # model -> time of its last failure
-PRIVACY_NOTE = ("Gemini free tier: Google states that content sent on the free tier is used to improve its products. "
-                "Do not send private or confidential text.")
+PRIVACY_NOTE = (
+    "Gemini free tier: Google states that content sent on the free tier is used to improve its products. "
+    "Do not send private or confidential text."
+)
+
+# Requests and tokens of the running job, as Gemini reports them. The worker stores them with the result.
+usage: ContextVar[dict | None] = ContextVar("gemini_usage", default=None)
+
+
+def count(model_id: str, data: object) -> None:
+    total = usage.get()
+    if total is None:
+        return
+    meta = data.get("usageMetadata") if isinstance(data, dict) else None
+    row = total.setdefault(
+        model_id, {"requests": 0, "input_tokens": 0, "output_tokens": 0}
+    )
+    row["requests"] += 1
+    if isinstance(meta, dict):
+        row["input_tokens"] += int(meta.get("promptTokenCount") or 0)
+        row["output_tokens"] += int(meta.get("candidatesTokenCount") or 0) + int(
+            meta.get("thoughtsTokenCount") or 0
+        )
+
 
 _models_cache: dict[str, Any] = {"at": 0.0, "key": "", "value": None}
 
@@ -76,8 +99,13 @@ def quota_error(response: httpx.Response, model_id: str) -> str:
     except (ValueError, AttributeError):
         error = {}
     details = error.get("details") or []
-    ids = [str(v.get("quotaId", "")) for d in details if isinstance(d, dict)
-           for v in (d.get("violations") or []) if isinstance(v, dict)]
+    ids = [
+        str(v.get("quotaId", ""))
+        for d in details
+        if isinstance(d, dict)
+        for v in (d.get("violations") or [])
+        if isinstance(v, dict)
+    ]
     message = str(error.get("message", ""))
     scope = re.sub("[^a-z]", "", (" ".join(ids) + message).lower())
     label = f"Gemini {model_id} quota reached (HTTP 429)."
@@ -88,7 +116,11 @@ def quota_error(response: httpx.Response, model_id: str) -> str:
     delays = [getattr(response, "headers", {}).get("Retry-After", "")]
     delays.extend(d.get("retryDelay", "") for d in details if isinstance(d, dict))
     delays.extend(re.findall(r"retry in ([0-9.]+s)", message, re.I))
-    seconds = [math.ceil(float(value.rstrip("s"))) for value in map(str, delays) if re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]+)?s?", value)]
+    seconds = [
+        math.ceil(float(value.rstrip("s")))
+        for value in map(str, delays)
+        if re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]+)?s?", value)
+    ]
     if seconds:
         return f"{label} Wait at least {max(1, max(seconds))} seconds before retrying."
     return f"{label} No reset time supplied. Check the project quota or choose another available model."
@@ -118,16 +150,30 @@ def list_models(settings: Settings, max_age: float = 600.0) -> list[str]:
     if not key:
         raise ProviderError("No Gemini API key (GEMINI_API_KEY)")
     now = time.time()
-    if _models_cache["value"] is not None and _models_cache["key"] == key and now - _models_cache["at"] < max_age:
+    if (
+        _models_cache["value"] is not None
+        and _models_cache["key"] == key
+        and now - _models_cache["at"] < max_age
+    ):
         return _models_cache["value"]
     try:
-        r = httpx.get(f"{BASE}/models", headers=_headers(key), params={"pageSize": 200}, timeout=15)
+        r = httpx.get(
+            f"{BASE}/models",
+            headers=_headers(key),
+            params={"pageSize": 200},
+            timeout=15,
+        )
     except httpx.HTTPError as e:
-        raise ProviderError(f"Cannot reach the Gemini API ({e.__class__.__name__})") from e
+        raise ProviderError(
+            f"Cannot reach the Gemini API ({e.__class__.__name__})"
+        ) from e
     if r.status_code >= 400:
         raise ProviderError(_error(r))
-    names = [str(m.get("name", "")).removeprefix("models/") for m in r.json().get("models", [])
-             if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+    names = [
+        str(m.get("name", "")).removeprefix("models/")
+        for m in r.json().get("models", [])
+        if "generateContent" in (m.get("supportedGenerationMethods") or [])
+    ]
     _models_cache.update(at=now, key=key, value=names)
     return names
 
@@ -141,19 +187,32 @@ def test_connection(settings: Settings) -> dict:
     except ProviderError as e:
         return {"ok": False, "message": str(e)}
     m = model(settings)
-    flash = [n for n in names if "flash" in n and "image" not in n and "tts" not in n and "live" not in n][:12]
+    flash = [
+        n
+        for n in names
+        if "flash" in n and "image" not in n and "tts" not in n and "live" not in n
+    ][:12]
     if m not in names:
-        return {"ok": False, "message": f"Key accepted, but model '{m}' is not available to this key.",
-                "models": flash}
-    return {"ok": True, "message": f"Key accepted; model '{m}' is available (model list, no text generated).",
-            "models": flash}
+        return {
+            "ok": False,
+            "message": f"Key accepted, but model '{m}' is not available to this key.",
+            "models": flash,
+        }
+    return {
+        "ok": True,
+        "message": f"Key accepted; model '{m}' is available (model list, no text generated).",
+        "models": flash,
+    }
 
 
 def _body(prompt: str, schema: dict | None, system: str, temperature: float) -> dict:
     gen: dict = {"temperature": temperature, "responseMimeType": "application/json"}
     if schema is not None:
         gen["responseJsonSchema"] = schema
-    body: dict = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": gen}
+    body: dict = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": gen,
+    }
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     return body
@@ -163,12 +222,16 @@ def _text(data: dict) -> str:
     cands = data.get("candidates") or []
     if not cands:
         block = (data.get("promptFeedback") or {}).get("blockReason")
-        raise ProviderError(f"Gemini returned no answer{f' (blocked: {block})' if block else ''}. Rephrase the topic or retry.")
+        raise ProviderError(
+            f"Gemini returned no answer{f' (blocked: {block})' if block else ''}. Rephrase the topic or retry."
+        )
     c = cands[0]
     parts = (c.get("content") or {}).get("parts") or []
     text = "".join(str(p.get("text", "")) for p in parts if not p.get("thought"))
     if not text.strip():
-        raise ProviderError(f"Gemini returned an empty answer (finishReason: {c.get('finishReason', '?')}). Retry.")
+        raise ProviderError(
+            f"Gemini returned an empty answer (finishReason: {c.get('finishReason', '?')}). Retry."
+        )
     return text
 
 
@@ -185,7 +248,9 @@ def _parse(content: str) -> dict:
         except json.JSONDecodeError:
             d = None
     if not isinstance(d, dict):
-        raise ProviderError("Gemini returned malformed JSON. Retry, or edit the script manually.")
+        raise ProviderError(
+            "Gemini returned malformed JSON. Retry, or edit the script manually."
+        )
     return d
 
 
@@ -193,8 +258,14 @@ class Unavailable(ProviderError):
     """This model cannot answer now (timeout, overload, limit, removed): another model may."""
 
 
-def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "", temperature: float = 0.6,
-                  images: list[bytes] | None = None) -> dict:
+def generate_json(
+    settings: Settings,
+    prompt: str,
+    schema: dict,
+    system: str = "",
+    temperature: float = 0.6,
+    images: list[bytes] | None = None,
+) -> dict:
     """The answer, with ``_model`` = the Gemini model that really gave it. ``images`` (JPEG) are sent along with the prompt."""
     key = api_key(settings)
     if not key:
@@ -203,21 +274,35 @@ def generate_json(settings: Settings, prompt: str, schema: dict, system: str = "
     models = [first, *(m for m in BACKUP_MODELS if m != first)]
     if settings.text_judge:  # a model is a poor judge of its own mistakes
         models.sort(key=lambda m: m != JUDGE_MODEL)
-    models.sort(key=lambda m: m in _slow and time.monotonic() - _slow[m] < SLOW_S)  # stable: failed ones last
+    models.sort(
+        key=lambda m: m in _slow and time.monotonic() - _slow[m] < SLOW_S
+    )  # stable: failed ones last
     errors: list[str] = []
     garbled: dict | None = None
-    if all(m in _slow and time.monotonic() - _slow[m] < 60 for m in models):  # a long translation must not wait for each line
-        raise ProviderError("Gemini did not answer a moment ago (timeout or limit). Try again in a minute.")
+    if all(
+        m in _slow and time.monotonic() - _slow[m] < 60 for m in models
+    ):  # a long translation must not wait for each line
+        raise ProviderError(
+            "Gemini did not answer a moment ago (timeout or limit). Try again in a minute."
+        )
     for n, m in enumerate(models, 1):
         try:
-            s = replace(settings, gemini_timeout=min(settings.gemini_timeout, PATIENCE_S)) if n < len(models) else settings
+            s = (
+                replace(
+                    settings, gemini_timeout=min(settings.gemini_timeout, PATIENCE_S)
+                )
+                if n < len(models)
+                else settings
+            )
             d = _ask(s, key, m, prompt, schema, system, temperature, images or [])
             _slow.pop(m, None)
             if settings.text_khmer and not settings.text_judge:
                 from .. import khmer_quality
 
                 if why := khmer_quality.garbled(d):
-                    log.warning("%s wrote broken Khmer (%s); asking another model", m, why)
+                    log.warning(
+                        "%s wrote broken Khmer (%s); asking another model", m, why
+                    )
                     garbled = garbled or d | {"_model": m}
                     errors.append(f"{m}: broken Khmer ({why})")
                     continue
@@ -237,54 +322,105 @@ def subtitle_text(settings: Settings, model_id: str, prompt: str, system: str) -
     body = _body(prompt, None, system, 0.3)
     body["generationConfig"]["responseMimeType"] = "text/plain"
     try:
-        response = httpx.post(f"{BASE}/models/{model_id}:generateContent", headers=_headers(key), json=body, timeout=settings.gemini_timeout)
+        response = httpx.post(
+            f"{BASE}/models/{model_id}:generateContent",
+            headers=_headers(key),
+            json=body,
+            timeout=settings.gemini_timeout,
+        )
         if response.status_code == 429:
             _slow[model_id] = time.monotonic()
             raise QuotaExceeded(quota_error(response, model_id))
         if response.status_code >= 400:
             raise ProviderError(_error(response))
         data = response.json()
+        count(model_id, data)
     except (httpx.HTTPError, ValueError) as exc:
-        raise ProviderError("Gemini subtitle request failed. Check connectivity and retry.") from exc
+        raise ProviderError(
+            "Gemini subtitle request failed. Check connectivity and retry."
+        ) from exc
     try:
         return _text(data)
     except ProviderError:
-        if data.get("candidates") and data["candidates"][0].get("finishReason") == "STOP":
+        if (
+            data.get("candidates")
+            and data["candidates"][0].get("finishReason") == "STOP"
+        ):
             return ""
         raise
 
 
-def _ask(settings: Settings, key: str, m: str, prompt: str, schema: dict, system: str, temperature: float, images: list[bytes]) -> dict:
+def _ask(
+    settings: Settings,
+    key: str,
+    m: str,
+    prompt: str,
+    schema: dict,
+    system: str,
+    temperature: float,
+    images: list[bytes],
+) -> dict:
     url = f"{BASE}/models/{m}:generateContent"
     attempts: list[dict] = [
         _body(prompt, schema, system, temperature),
-        _body(prompt + "\n\nReply with one JSON object matching this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False),
-              None, system, temperature),
+        _body(
+            prompt
+            + "\n\nReply with one JSON object matching this JSON Schema:\n"
+            + json.dumps(schema, ensure_ascii=False),
+            None,
+            system,
+            temperature,
+        ),
     ]
     for b in attempts:
-        b["contents"][0]["parts"] += [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(x).decode()}} for x in images]
+        b["contents"][0]["parts"] += [
+            {
+                "inlineData": {
+                    "mimeType": "image/jpeg",
+                    "data": base64.b64encode(x).decode(),
+                }
+            }
+            for x in images
+        ]
     last = ""
     for i, body in enumerate(attempts):
         try:
-            r = httpx.post(url, headers=_headers(key), json=body, timeout=settings.gemini_timeout)
+            r = httpx.post(
+                url, headers=_headers(key), json=body, timeout=settings.gemini_timeout
+            )
         except httpx.TimeoutException as e:
-            raise Unavailable(f"Gemini timed out after {settings.gemini_timeout} s") from e
+            raise Unavailable(
+                f"Gemini timed out after {settings.gemini_timeout} s"
+            ) from e
         except httpx.HTTPError as e:
-            raise ProviderError(f"Cannot reach the Gemini API ({e.__class__.__name__})") from e
-        if r.status_code == 400 and i == 0 and "API key" not in r.text and "API_KEY" not in r.text:
-            last = _error(r)  # schema not accepted by this model/API: retry with the schema in the prompt
+            raise ProviderError(
+                f"Cannot reach the Gemini API ({e.__class__.__name__})"
+            ) from e
+        if (
+            r.status_code == 400
+            and i == 0
+            and "API key" not in r.text
+            and "API_KEY" not in r.text
+        ):
+            last = _error(
+                r
+            )  # schema not accepted by this model/API: retry with the schema in the prompt
             continue
         if r.status_code in (500, 503) and i == 0:
             last = _error(r)
             time.sleep(2)
-            attempts.insert(1, body)  # one retry of the same request on a transient server error
+            attempts.insert(
+                1, body
+            )  # one retry of the same request on a transient server error
             continue
         if r.status_code in (404, 429, 500, 503):
             raise Unavailable(_error(r))
         if r.status_code >= 400:
             raise ProviderError(_error(r))
         try:
-            return _parse(_text(r.json()))
+            data = r.json()
+            count(m, data)
+            return _parse(_text(data))
         except ValueError as e:
             raise ProviderError("Gemini returned a non-JSON HTTP response") from e
     raise ProviderError(last or "Gemini request failed")

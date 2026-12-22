@@ -67,3 +67,8 @@ def unknown(text: str, names: tuple[str, ...] = ()) -> tuple[float, list[str]]:
                 found.append(cur)
                 cur = ""
     return round(bad / total, 3) if total else 0.0, list(dict.fromkeys(found))
+
+
+def syllables(text: str) -> int:
+    """Written syllable clusters. Speech has a few less, so this is an upper estimate."""
+    return sum(len(_CLUSTER.findall(run)) for run in _RUN.findall(_ZW.sub("", text)))

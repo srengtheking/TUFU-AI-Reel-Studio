@@ -14,7 +14,7 @@ from pydantic import AfterValidator, BaseModel, Field, StrictBool, model_validat
 
 from .api import _asset_file, job_out
 from .assistant import line_review, movie_director, movie_dubbing
-from .assistant.anime import Episode, Extract, LinePreview, line_voice
+from .assistant.anime import Episode, Extract, LinePreview, anchored, line_voice, tidy
 from .assistant.anime_auto import AutoDialogue
 from .assistant.episode_voices import SourceVoices
 from .assistant.voice_director import Delivery
@@ -147,7 +147,9 @@ def anime_preview(b: LinePreview) -> FileResponse:
             if b.compare_asset and b.compare_asset != movie.asset_id:
                 raise HTTPException(409, "Select the movie source")
             text = movie_dubbing.pronunciation(text, movie.glossary)
-        path = voices.preview(settings, spec, text, "km")
+        path = voices.preview(settings, anchored(settings, spec), text, "km")
+        # What the owner hears and measures here is what the film gets.
+        path = tidy(path, path.with_name(f"{path.stem}-tidy{path.suffix}"))
         duration = media_info(path).duration
     except ProviderError as exc:
         raise HTTPException(400, str(exc)) from exc

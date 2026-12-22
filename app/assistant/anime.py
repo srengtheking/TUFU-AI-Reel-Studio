@@ -1,4 +1,8 @@
 """Review-only episode dubbing. Never infer voice consent from video ownership."""
+import math
+import shutil
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal, Self
@@ -9,8 +13,8 @@ from .. import voices
 from ..config import Settings
 from ..context import JobContext
 from ..heavy import heavy
-from ..media import captions
-from ..media.ffmpeg import FFmpegError, media_info, probe
+from ..media import captions, khmer_dict
+from ..media.ffmpeg import FFmpegError, media_info, probe, run
 from ..providers import ProviderError, voxcpm
 from ..voiceclean import client
 from .translate import wrong_letters
@@ -19,6 +23,13 @@ from .voice_director import Delivery, control
 
 Asset = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 MAX_TEMPO = 1.15
+RUN_OVER_S = 0.5
+SHORTEST_S = 1.5  # a single word needs this much, although the original "Emo?" took 0.3 s
+TAKES = 3  # attempts for a cloned line that does not stop after its words
+CHUNK_S = 30
+ANCHOR = "សួស្តី ខ្ញុំរីករាយណាស់ដែលបានជួបអ្នកនៅថ្ងៃនេះ។ តោះ យើងអង្គុយនិយាយគ្នាលេងមួយភ្លែតសិន មុនពេលមេឃងងឹត។"
+SPEECH_DB = -21.0  # level of the words of a take, before the mix
+CONTEXT_S = 1
 
 
 MAX_EPISODE_LINES = 5000
@@ -71,6 +82,18 @@ class Line(BaseModel):
     voice: Literal["Sreymom", "Piseth"] | None = "Sreymom"
     rate: int = Field(default=0, ge=-30, le=30)
     delivery: Delivery | None = None
+    room: float = Field(default=0, exclude=True)  # silence after the line that speech may use; see give_room
+
+    @property
+    def seconds(self) -> float:
+        return self.end - self.start + self.room
+
+
+def give_room(lines: list[Line], until: float = math.inf) -> None:
+    """Khmer often needs a little longer than the original. A line may run into the pause behind it, never into the next line."""
+    ordered = sorted(lines, key=lambda x: x.start)
+    for line, after in zip(ordered, [*(x.start for x in ordered[1:]), math.inf]):
+        line.room = max(0.0, min(max(RUN_OVER_S, SHORTEST_S - (line.end - line.start)), after - 0.1 - line.end, until - line.end))
 
 
 class LinePreview(BaseModel):
@@ -99,6 +122,54 @@ def line_voice(settings: Settings, line: Line, online: bool) -> voices.VoiceSpec
     return spec
 
 
+def anchored(settings: Settings, spec: voices.VoiceSpec, check: Callable[[], None] | None = None) -> voices.VoiceSpec:
+    """A designed voice speaks one sentence once, and every line is made from that recording.
+
+    A description alone gave another person for each line (likeness of ten lines to each other 0.34). No real person is copied."""
+    if spec.engine != "voxcpm" or spec.ref_path or not spec.design.strip():
+        return spec
+    key = fingerprint("anchor-v1", spec.design, spec.seed, spec.cfg, spec.steps, ANCHOR)
+    root = settings.data_dir / "dubbing" / "designed"
+    saved = root / f"{key}.wav"
+    if not saved.is_file():
+        root.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=root) as folder:
+            first = voices.narrate(settings, replace(spec, emotion=""), ANCHOR, "km", Path(folder) / "first.wav", check).path
+            done = Path(folder) / "anchor.wav"
+            run(["-i", first, "-ac", 1, "-ar", 16000, "-c:a", "pcm_s16le", done], check=check, timeout=60)
+            done.replace(saved)
+    return replace(spec, design="", ref_path=saved)
+
+
+def runaway(text: str, seconds: float, lang: str) -> bool:
+    """The voice model sometimes goes on after a very short line: "Tired?" became 10 s of sounds."""
+    return lang == "km" and seconds > 1.0 + 0.45 * khmer_dict.syllables(text)
+
+
+def tidy(take: Path, target: Path, check: Callable[[], None] | None = None) -> Path:
+    """Cut the silence round the words and bring all voices to one speech level.
+
+    Edge adds about 0.25 s before and 0.8 s after a sentence, so a short line started late and was refused as too long."""
+    import numpy as np
+
+    raw = target.with_suffix(".s16")
+    run(["-i", take, "-vn", "-ac", 1, "-ar", 16000, "-f", "s16le", raw], check=check, timeout=120)
+    sound = np.fromfile(raw, dtype="<i2").astype(np.float32) / 32768
+    raw.unlink()
+    frames = sound[: len(sound) // 160 * 160].reshape(-1, 160)
+    if not len(frames) or abs(sound).max() < 0.003:
+        return take  # silent: the quality check reports it
+    level = 10 * np.log10((frames**2).mean(axis=1) + 1e-9)
+    heard = np.flatnonzero(level > level.max() - 35)
+    start, end = max(0.0, heard[0] / 100 - 0.04), min(len(sound) / 16000, (heard[-1] + 1) / 100 + 0.08)
+    speech = level[level > level.max() - 25]
+    change = SPEECH_DB - float(10 * np.log10((10 ** (speech / 10)).mean()))
+    change = max(-12.0, min(12.0, change, -2.0 - float(20 * np.log10(abs(sound).max()))))
+    codec = ["-c:a", "pcm_s16le"] if target.suffix == ".wav" else ["-q:a", 2]
+    run(["-i", take, "-vn", "-af", f"atrim={start:.3f}:{end:.3f},asetpts=PTS-STARTPTS,volume={change:.2f}dB", *codec, target], check=check, timeout=120)
+    return target
+
+
 def checkpoint_take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line: Line | None = None, lang: str = "km") -> Path:
     """Reuse a complete take only after the caller has resolved current voice permission."""
     ctx.check()
@@ -106,13 +177,14 @@ def checkpoint_take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: 
     # The first quality attempt is the ordinary take. Only a second attempt needs another recording of the same words.
     again = target.stem.startswith("quality-") and not target.stem.endswith("-0")
     slot = (line.cue_id, line.character_id, line.generation, line.character_generation, "again" if again else "main") if line and line.cue_id else target.stem
+    spec = anchored(ctx.settings, spec, ctx.check)
     text = spoken(ctx, text)
     dictionary_text = text
     if pid:
         from ..lexicon import spoken_for
 
         dictionary_text = spoken_for(ctx.settings, text, lang)[0]
-    identity = fingerprint(slot, repr(spec), text, dictionary_text)
+    identity = fingerprint("tidy-v2", slot, repr(spec), text, dictionary_text)
     if pid:
         checkpoint(ctx, "take", identity)
     root = ctx.settings.data_dir / "dubbing" / pid / "takes" if pid else ctx.dir / "episode-takes"
@@ -125,10 +197,20 @@ def checkpoint_take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: 
                 return saved
         except FFmpegError:
             pass
-    generated = voices.narrate(ctx.settings, spec, text, lang, target, ctx.check).path
-    if generated.parent != ctx.work:
-        return generated
-    generated.replace(saved)
+    for attempt in range(TAKES):
+        now = replace(spec, seed=((spec.seed or 0) + 1009 * attempt) % 2147483647) if attempt else spec
+        generated = voices.narrate(ctx.settings, now, text, lang, target, ctx.check).path
+        if generated.parent != ctx.work:
+            return generated
+        done = tidy(generated, ctx.work / f"tidy-{identity[:16]}{saved.suffix}", ctx.check)
+        if spec.engine != "voxcpm" or not runaway(dictionary_text, media_info(done).duration, lang):
+            break
+    else:
+        raise ProviderError("The voice did not stop after the words of this line. Use a slightly longer sentence or a recording.")
+    shutil.copyfile(done, saved.with_suffix(".part"))
+    saved.with_suffix(".part").replace(saved)
+    done.unlink()
+    generated.unlink(missing_ok=True)
     checkpoint(ctx, "take", identity, {"file": saved.name, "cue": line.cue_id if line else None})
     return saved
 
@@ -201,7 +283,7 @@ def render_scene(ctx: JobContext, inputs: list, filters: list[str], scene: Path,
 
 
 def fit_speed(line: Line, seconds: float, number: int) -> float:
-    tempo = max(1.0, seconds / (line.end - line.start))
+    tempo = max(1.0, seconds / line.seconds)
     if tempo > MAX_TEMPO:
         raise ProviderError(f"Shorten line {number} or extend its time. Required speed {tempo:.3f}x exceeds {MAX_TEMPO}x.")
     return tempo
@@ -241,46 +323,59 @@ class Episode(BaseModel):
         return self
 
 
-def separate(ctx: JobContext, src: Path, duration: float, audio_index: int) -> Path:
+def separate(ctx: JobContext, src: Path, duration: float, audio_index: int, voice: Path | None = None, share: tuple[float, float] = (51, 80)) -> Path:
+    """Music and effects without the dialogue. ``voice`` also receives the dialogue alone (16 kHz mono) for speaker analysis.
+
+    A saved project keeps both, so the final mix does not separate the film a second time."""
     s = ctx.settings
     if not (client.status(s).get("demucs") or {}).get("present"):
         raise ProviderError("Demucs weights unavailable. Supply a music and effects track.")
     root = s.data_dir / "voiceclean"
     root.mkdir(exist_ok=True)
-    chunks = []
+    pid = getattr(ctx, "params", {}).get("project_id")
+    beds, spoken_parts = [], []
     with heavy(s, "Episode separation", check=ctx.check, uses="voiceclean"), TemporaryDirectory(dir=root) as folder:
         wd = Path(folder)
         paths = {k: client.rel(s, wd / f"{k}.wav") for k in ("path", "vocals", "rest")}
-        for start in range(0, int(duration + 0.999), 30):
-            ctx.progress(51 + 29 * start / duration, f"Demucs · {start}s")
-            name = f"bed-{start}.flac"
-            pid = getattr(ctx, "params", {}).get("project_id")
-            target = ctx.work / name
-            if pid:
-                import shutil
-
-                key = fingerprint("demucs-v1", str(src), src.stat().st_mtime_ns, audio_index, start)
-                record = checkpoint(ctx, "background", key)
-                saved = s.data_dir / "dubbing" / pid / "background" / f"{key}.flac"
-                if record and saved.is_file() and saved.stat().st_size == record["bytes"]:
-                    shutil.copyfile(saved, target)
-                    chunks.append(f"file '{name}'")
-                    continue
-            ctx.ffmpeg(["-ss", start, "-i", src, "-map", f"0:a:{audio_index}", "-t", 30, "-ar", 44100, "-ac", 2, wd / "path.wav"])
-            client.call(s, "/separate", paths)
-            ctx.ffmpeg(["-i", wd / "rest.wav", name])
-            if pid:
-                saved.parent.mkdir(exist_ok=True, parents=True)
-                temporary = ctx.work / "bed-copy.part"
-                shutil.copyfile(target, temporary)
-                temporary.replace(saved)
-                checkpoint(ctx, "background", key, {"bytes": saved.stat().st_size})
-            chunks.append(f"file '{name}'")
-    (ctx.work / "list.txt").write_text("\n".join(chunks), encoding="ascii")
-    bed = ctx.work / "bed.flac"
+        film = wd / "film.wav"
+        for start in range(0, max(1, int(duration + 0.95)), CHUNK_S):
+            ctx.progress(share[0] + (share[1] - share[0]) * start / duration, f"Demucs · {start}s")
+            bed, speech = f"bed-{start}.flac", f"voice-{start}.flac"
+            key = fingerprint("demucs-v3", str(src), src.stat().st_mtime_ns, audio_index, start)
+            store = s.data_dir / "dubbing" / str(pid) / "background"
+            kept = [(store / f"{key}.flac", bed), (store / f"{key}.voice.flac", speech)]
+            record = checkpoint(ctx, "background", key) if pid else None
+            if record and all(p.is_file() and p.stat().st_size == n for (p, _), n in zip(kept, record["sizes"], strict=True)):
+                for path, name in kept:
+                    shutil.copyfile(path, ctx.work / name)
+            else:
+                # The model hears a little more than it returns: a cut in the middle of a word leaves speech in the music.
+                lead = min(start, CONTEXT_S)
+                if not film.exists():
+                    # A seek in AAC lands one frame off: every later chunk was 21 ms late. PCM is cut to the sample.
+                    ctx.ffmpeg(["-i", src, "-map", f"0:a:{audio_index}", "-ar", 44100, "-ac", 2, "-c:a", "pcm_s16le", "-rf64", "auto", film])
+                ctx.ffmpeg(["-ss", start - lead, "-i", film, "-t", CHUNK_S + lead + CONTEXT_S, "-ar", 44100, "-ac", 2, wd / "path.wav"])
+                client.call(s, "/separate", paths)
+                trim = f"atrim=start_sample={lead * 44100}:end_sample={(lead + CHUNK_S) * 44100}"
+                ctx.ffmpeg(["-i", wd / "rest.wav", "-af", trim, bed])
+                ctx.ffmpeg(["-i", wd / "vocals.wav", "-af", trim, "-ac", 1, "-ar", 16000, speech])
+                if pid:
+                    store.mkdir(exist_ok=True, parents=True)
+                    for path, name in kept:
+                        temporary = path.with_suffix(".part")
+                        shutil.copyfile(ctx.work / name, temporary)
+                        temporary.replace(path)
+                    checkpoint(ctx, "background", key, {"sizes": [p.stat().st_size for p, _ in kept]})
+            beds.append(f"file '{bed}'")
+            spoken_parts.append(f"file '{speech}'")
+    (ctx.work / "list.txt").write_text("\n".join(beds), encoding="ascii")
+    whole = ctx.work / "bed.flac"
     # Stream copy retains the first chunk's FLAC sample count. Rebuild it for the full track.
-    ctx.ffmpeg(["-f", "concat", "-i", "list.txt", "-c:a", "flac", bed])
-    return bed
+    ctx.ffmpeg(["-f", "concat", "-i", "list.txt", "-c:a", "flac", whole])
+    if voice:
+        (ctx.work / "voices.txt").write_text("\n".join(spoken_parts), encoding="ascii")
+        ctx.ffmpeg(["-f", "concat", "-i", "voices.txt", "-c:a", "pcm_s16le", voice])
+    return whole
 
 
 def render(ctx: JobContext) -> tuple[list[str], dict]:
@@ -292,6 +387,7 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
     duration = info.duration
     if not info.width or not info.height or not info.has_audio:
         raise ProviderError("Select a video with an audio track")
+    give_room(ep.lines, duration)
     ordered = sorted(enumerate(ep.lines, 1), key=lambda pair: pair[1].start)
     lines = [line for _, line in ordered]
     if lines[-1].start >= duration or any(line.end > duration + 0.01 for line in lines):
