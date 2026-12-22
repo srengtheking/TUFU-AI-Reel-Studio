@@ -229,7 +229,7 @@ def test_one_character_keeps_one_voice_and_regenerates_alone(client, media_dir, 
     save(client, doc, pid)
     spoken.clear()
     start(client, run_jobs, pid, "voices", authorized=True, online_voice=True, character=doc["characters"][1]["id"])
-    assert [x[0] for x in spoken] == ["ខ", "ឃ"]
+    assert sorted(x[0] for x in spoken) == ["ខ", "ឃ"]
 
 
 def test_voice_job_survives_a_lost_worker(client, media_dir, run_jobs, monkeypatch, fake_tts, settings):
@@ -259,7 +259,7 @@ def test_voice_job_survives_a_lost_worker(client, media_dir, run_jobs, monkeypat
         db.execute("UPDATE jobs SET heartbeat_at=0 WHERE id=?", (jid,))
     monkeypatch.setattr(tts, "restarted", True, raising=False)
     run_jobs()
-    assert repo.get(jid)["status"] == "done" and spoken == ["ក", "ខ", "គ"]
+    assert repo.get(jid)["status"] == "done" and sorted(spoken) == ["ក", "ខ", "គ"]
 
 
 def test_a_new_analysis_keeps_known_characters(client, media_dir, run_jobs, monkeypatch, settings):
@@ -382,21 +382,19 @@ def test_cloned_voice_is_refused_when_consent_disappears(client, media_dir, run_
     assert client.put(f"{URL}/{pid}", json=reopen(client, pid)).status_code == 422
 
 
-def test_project_details_are_private(client, media_dir):
-    from fastapi.testclient import TestClient
-
-    from tests.test_subscriptions import HEADERS, call, identity
+def test_project_details_are_private(client, media_dir, settings):
+    from app.db import session
 
     pid = save(client, movie(client, media_dir, 1))
-    second = TestClient(client.app, base_url="https://testserver", headers=HEADERS)
-    data = identity()
-    assert call(second, "auth/register", **data).status_code == 200
-    assert call(second, "auth/login", **data).status_code == 200
     for path in ("scenes", "delivery", "reports"):
         assert client.get(f"{URL}/{pid}/{path}").status_code == 200
-        assert second.get(f"{URL}/{pid}/{path}").status_code == 404
-    assert second.post(f"{URL}/{pid}/voices", json={"authorized": True}).status_code == 404
-    assert second.post(f"{URL}/{pid}/director", json={"task": "story", "consent": True}).status_code == 404
+    with session(settings) as db:  # an account of an earlier version
+        other = db.execute("INSERT INTO studio_users(username,email,full_name,lang,role,enabled,password_hash,created) VALUES('b','b','B','en','creator',1,'',0)").lastrowid
+        db.execute("UPDATE dub_projects SET owner=? WHERE id=?", (other, pid))
+    for path in ("scenes", "delivery", "reports"):
+        assert client.get(f"{URL}/{pid}/{path}").status_code == 404
+    assert client.post(f"{URL}/{pid}/voices", json={"authorized": True}).status_code == 404
+    assert client.post(f"{URL}/{pid}/director", json={"task": "story", "consent": True}).status_code == 404
 
 
 def test_translator_sends_nearby_lines_only(settings, monkeypatch):
@@ -507,3 +505,97 @@ def test_review_shortens_only_lines_whose_take_is_too_long(client, media_dir, ru
     result = start(client, run_jobs, pid, "director", task="review", consent=True)["result"]
     assert list(result["issues"]) == late and result["issues"][late[0]]["kind"] == "long" and result["issues"][late[0]]["better"] == KM
     assert len(seen) == 1 and seen[0]["measured_seconds"] > seen[0]["seconds"]
+
+
+def test_an_old_line_with_a_replaced_name_is_not_reused():
+    from app.assistant.movie_director import _spelled
+
+    names = {"Qin Xu": "ឈីន ស៊ូ"}
+    assert _spelled("Qin Xu, we broke up.", "ឈីន ស៊ូ យើងបែកគ្នាហើយ។", names) and _spelled("We broke up.", "យើងបែកគ្នាហើយ។", names)
+    assert not _spelled("Qin Xu, we broke up.", "Qin Xu យើងបែកគ្នាហើយ។", {}) and not _spelled("Qin Xu, we broke up.", "ឈីន ស៊ុយ យើងបែកគ្នាហើយ។", names)
+
+
+def _online_film(client, media_dir, count):
+    doc = movie(client, media_dir, count)
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM + "កខគឃងចឆជ"[i], start=i * 2, end=i * 2 + 1.9)
+    return doc, save(client, doc)
+
+
+def test_online_lines_are_spoken_three_at_a_time(client, media_dir, run_jobs, monkeypatch, fake_tts):
+    import threading
+    import time
+
+    from app.providers import tts
+
+    doc, pid = _online_film(client, media_dir, 8)
+    lock, now, most, asked = threading.Lock(), [0], [0], []
+
+    def speak(settings, text, *rest):
+        with lock:
+            now[0] += 1
+            most[0] = max(most[0], now[0])
+            asked.append(text[-1])
+        time.sleep(0.3)
+        with lock:
+            now[0] -= 1
+        return fake_tts(settings, text, *rest)
+
+    monkeypatch.setattr(tts, "synthesize", speak)
+    job = start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)
+    assert job["status"] == "done", job["error"]
+    assert job["result"]["ready"] == 8 and most[0] == 3 and sorted(asked) == sorted("កខគឃងចឆជ")
+
+
+def test_a_refusing_service_is_asked_one_line_at_a_time_and_then_left_alone(client, media_dir, run_jobs, monkeypatch):
+    import threading
+    import time
+
+    from app.providers import tts
+
+    _, pid = _online_film(client, media_dir, 8)
+    lock, now, seen = threading.Lock(), [0], []
+
+    def speak(*_):
+        with lock:
+            now[0] += 1
+            seen.append(now[0])
+        time.sleep(0.2)
+        with lock:
+            now[0] -= 1
+        raise tts.Refused("too many requests")
+
+    monkeypatch.setattr(tts, "synthesize", speak)
+    job = start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)
+    assert job["status"] == "failed" and "Five lines in a row" in job["error"]
+    assert max(seen) == 3 and seen[-1] == 1 and len(seen) < 8
+
+
+def test_a_paused_film_stops_its_online_lines(client, media_dir, run_jobs, monkeypatch, fake_tts):
+    from app.context import JobContext, WorkerShutdown
+    from app.providers import tts
+
+    _, pid = _online_film(client, media_dir, 8)
+    asked, stop = [], [False]
+    original = JobContext.check
+
+    def check(ctx):
+        if stop[0]:
+            raise WorkerShutdown("test")
+        original(ctx)
+
+    def speak(settings, text, *rest):
+        asked.append(text)
+        stop[0] = True
+        tts.stop_check.get()()  # what the real provider asks between two tries
+
+    monkeypatch.setattr(JobContext, "check", check)
+    monkeypatch.setattr(tts, "synthesize", speak)
+    reply = client.post(f"{URL}/{pid}/voices", json={"authorized": True, "online_voice": True})
+    run_jobs(1)
+    assert client.get("/api/jobs/" + reply.json()["id"]).json()["status"] == "queued" and len(asked) <= 3
+
+    stop[0] = False
+    monkeypatch.setattr(tts, "synthesize", fake_tts)
+    run_jobs()
+    assert client.get("/api/jobs/" + reply.json()["id"]).json()["result"]["ready"] == 8

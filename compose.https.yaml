@@ -12,8 +12,10 @@ services:
       - /run/tufu-tls/cert.pem
       - --ssl-keyfile
       - /run/tufu-tls/key.pem
+    environment:
+      STUDIO_BIND: ${STUDIO_BIND:-127.0.0.1}
     ports: !override
-      - "${STUDIO_BIND:-0.0.0.0}:${STUDIO_PORT:-8090}:8090"
+      - "${STUDIO_BIND:-127.0.0.1}:${STUDIO_PORT:-8090}:8090"
     volumes:
       - type: bind
         source: ${STUDIO_TLS_DIR:-./tls}

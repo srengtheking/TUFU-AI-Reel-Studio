@@ -394,10 +394,12 @@ def test_other_websites_cannot_change_anything(client, media_dir):
     assert client.post("/api/approvals/0123456789abcdef/cancel", headers={"Origin": "null"}).status_code == 403
     assert client.post("/api/master/stop", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     assert client.get("/api/assets").json() == []
-    # Authenticated requests from the Studio's own HTTPS origins still work.
-    for host in ("localhost:8090", "192.168.1.5:8090", "studio.home"):
-        r = client.post("/api/models/pause", json={"name": "x:1b"}, headers={"Host": host, "Origin": f"https://{host}"})
+    # The studio's own pages on this computer still work. There is no login, so a network address gets nothing.
+    for host in ("localhost:8090", "127.0.0.1:8090"):
+        r = client.post("/api/models/pause", json={"name": "x:1b"}, headers={"Host": host, "Origin": f"http://{host}"})
         assert r.status_code == 400 and "not downloading" in r.json()["detail"]
+    for host in ("192.168.1.5:8090", "studio.home"):
+        assert client.post("/api/models/pause", json={"name": "x:1b"}, headers={"Host": host, "Origin": f"http://{host}"}).status_code == 403
     assert client.post("/api/models/pause", json={"name": "x:1b"}).status_code == 400
 
 

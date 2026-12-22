@@ -38,7 +38,7 @@ def movie(client, media_dir, count=2001):
     }
 
 
-def test_project_revision_identity_and_owner(client, media_dir):
+def test_project_revision_identity_and_owner(client, media_dir, settings):
     doc = movie(client, media_dir)
     response = client.post(URL, json=doc)
     assert response.status_code == 200, response.text
@@ -56,19 +56,12 @@ def test_project_revision_identity_and_owner(client, media_dir):
     assert client.put(path, json=opened).status_code == 409
     assert client.post(URL, json=doc).json()["id"] != pid
     assert len(client.get(URL).json()) == 2
-    from fastapi.testclient import TestClient
-
-    from tests.test_subscriptions import HEADERS, call, identity
-
-    second = TestClient(client.app, base_url="https://testserver", headers=HEADERS)
-    data = identity()
-    assert call(second, "auth/register", **data).status_code == 200
-    assert call(second, "auth/login", **data).status_code == 200
-    assert second.get(path).status_code == 404
-    assert second.put(path, json=opened).status_code == 404
-    assert second.get(URL).json() == []
-    assert second.post(URL, json=doc).status_code == 200
-    assert len(client.get(URL).json()) == 2
+    with session(settings) as db:  # an account of an earlier version
+        other = db.execute("INSERT INTO studio_users(username,email,full_name,lang,role,enabled,password_hash,created) VALUES('b','b','B','en','creator',1,'',0)").lastrowid
+        db.execute("UPDATE dub_projects SET owner=? WHERE id=?", (other, pid))
+    assert client.get(path).status_code == 404
+    assert client.put(path, json=opened).status_code == 404
+    assert len(client.get(URL).json()) == 1
 
 
 def test_invalid_cast_and_consent(client, media_dir):

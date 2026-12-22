@@ -9,18 +9,22 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import deque
+from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from dataclasses import replace
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from .. import khmer_quality
+from .. import amounts, khmer_quality
 from ..config import Settings, get_settings
 from ..context import JobContext
 from ..db import session
 from ..media.ffmpeg import FFmpegError, media_info
-from ..providers import ProviderError, gemini, voxcpm
+from ..providers import ProviderError, gemini, tts, voxcpm
 from ..repository import JobRepo
 from . import common, voice_director
 from .anime import MAX_TEMPO, Line, checkpoint_take, give_room, line_voice
@@ -42,6 +46,7 @@ from .translate import wrong_letters
 
 router = APIRouter(prefix="/api/assistant/dubbing-projects")
 EDGE = {"male": "Piseth", "female": "Sreymom"}
+ONLINE_AT_ONCE = 3  # requests to the free online voices; most of the time is waiting for a request that hangs
 BATCH = 12
 STORY_CHARS = 9000
 SCENE_CHARS = 5000
@@ -522,6 +527,11 @@ def _reusable(source: str) -> bool:
     return len(source.split()) >= 4 or len("".join(source.split())) >= 24
 
 
+def _spelled(source: str, text: str, glossary: dict[str, str]) -> bool:
+    """An earlier line is not said again with a name in Latin letters or in a spelling the owner has replaced since."""
+    return not khmer_quality.latin_words(text) and not amounts.fault(source, text) and all(km in text for name, km in glossary.items() if name in source)
+
+
 def _translate(ctx: JobContext) -> tuple[list[str], dict]:
     s = _cloud(ctx.settings)
     pid = ctx.params["project_id"]
@@ -553,7 +563,7 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
         fresh = []
         for cue in todo:
             old = memory.get((source_key(cue.source), cue.character))
-            if old and not cue.text.strip() and _reusable(cue.source):
+            if old and not cue.text.strip() and _reusable(cue.source) and _spelled(cue.source, old, movie.glossary):
                 texts[cue.id] = done[cue.id] = old
                 reused += 1
             else:
@@ -594,7 +604,7 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
                 f"{names[c.character]}: {done[c.id]}" for c in before if c.id in done
             ),
         )
-        key = fingerprint("km-v3", inputs, history, [(c.id, c.text) for c in batch])
+        key = fingerprint("km-v5", inputs, history, [(c.id, c.text) for c in batch])
         answer = checkpoint(ctx, "translation", key)
         if answer is None:
             for cue, row in zip(batch, inputs, strict=True):
@@ -767,7 +777,7 @@ def _review(ctx: JobContext) -> tuple[list[str], dict]:
             cue, better = batch[x["id"]], str(x.get("better") or "").strip()
             if better == cue.text.strip():
                 continue
-            if not usable(better) or any(i["severity"] == "error" for i in khmer_quality.rules(better, spelled)["issues"]):
+            if not usable(better) or amounts.fault(cue.source, better) or any(i["severity"] == "error" for i in khmer_quality.rules(better, spelled)["issues"]):
                 better = ""  # the finding stays, its correction is not good Khmer either
             found[cue.id] = {
                 "text": cue.text,
@@ -776,6 +786,10 @@ def _review(ctx: JobContext) -> tuple[list[str], dict]:
                 "why": str(x.get("why") or "")[:300],
                 "better": better,
             }
+    for _, batch in batches:
+        for c in batch:
+            if wrong := amounts.fault(c.source, c.text):
+                found[c.id] = {"text": c.text, "kind": "wrong_meaning", "severity": "error", "why": wrong["why"], "better": found.get(c.id, {}).get("better", "")}
     asked = {c.id for _, batch in batches for c in batch}
     states = cue_states(ctx.settings, ctx.params["project_id"], movie)
     long = [c for c in movie.lines if c.id in asked and states[c.id].get("problem") == "long" and not c.recording and c.id not in {q for f in failed for q in f["cues"]}]
@@ -832,8 +846,58 @@ def usable(text: str) -> bool:
     )
 
 
+def _online(line: Line) -> bool:
+    return not line.recording and not line.preset
+
+
+class _OnlineLines:
+    """Speaks lines of the online service a few at a time, so that one hanging request does not hold up the film.
+
+    When the service refuses requests, the remaining lines are asked for one by one."""
+
+    def __init__(self, ctx: JobContext, speak: Callable[[int], float], todo: list[int]) -> None:
+        self.ctx, self.speak, self.todo = ctx, speak, deque(todo)
+        self.limit = ONLINE_AT_ONCE
+        self.running: dict[Future, int] = {}
+        self.pool = ThreadPoolExecutor(ONLINE_AT_ONCE, thread_name_prefix="online-voice")
+
+    def __enter__(self) -> _OnlineLines:
+        self._fill()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.todo.clear()
+        self.pool.shutdown(wait=True, cancel_futures=True)
+
+    def __len__(self) -> int:
+        return len(self.todo) + len(self.running)
+
+    def _one(self, i: int) -> float:
+        tts.stop_check.set(self.ctx.check)
+        return self.speak(i)
+
+    def _fill(self) -> None:
+        while self.todo and len(self.running) < self.limit:
+            i = self.todo.popleft()
+            self.running[self.pool.submit(copy_context().run, self._one, i)] = i  # the signed-in owner goes along
+
+    def ready(self, timeout: float = 0) -> list[tuple[int, float, Exception | None]]:
+        """Finished lines. A cancelled or paused job is raised here like in the main thread."""
+        out: list[tuple[int, float, Exception | None]] = []
+        for future in wait(self.running, timeout, FIRST_COMPLETED).done:
+            i = self.running.pop(future)
+            try:
+                out.append((i, future.result(), None))
+            except (ProviderError, FFmpegError) as exc:
+                if isinstance(exc, tts.Refused):
+                    self.limit = 1
+                out.append((i, 0.0, exc))
+        self._fill()
+        return out
+
+
 def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
-    """Prepare takes scene by scene. One bad line is recorded and the film continues; a retry only repeats what is missing."""
+    """Prepare the takes. Online lines are spoken beside the local ones. One bad line is recorded and the film continues; a retry only repeats what is missing."""
     p = ctx.params
     pid = p["project_id"]
     require_project(ctx.settings, pid, p["asset_id"])
@@ -865,63 +929,63 @@ def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError(
             "Start the local VoxCPM2 service with installed weights or supply recordings"
         )
-    ready, streak = 0, 0
-    problems: list[dict] = []
-    for i, (n, scene, cue) in enumerate(work):
-        ctx.check()
-        ctx.progress(1 + 98 * i / len(work), f"Scene {n} · line {i + 1}/{len(work)}")
-        seconds, problem, detail = 0.0, "", ""
+    problems: dict[int, dict] = {}
+    lines: dict[int, Line] = {}
+    for i, (_, scene, cue) in enumerate(work):
         if len(cue.text) > 500 or not usable(cue.text):
-            problems.append(
-                {"scene": scene.id, "cue": cue.id, "problem": "text", "detail": ""}
-            )
+            problems[i] = {"scene": scene.id, "cue": cue.id, "problem": "text", "detail": ""}
             continue
-        line = as_line(cue, actors[cue.character])
-        line.room = allowed[cue.id] - (cue.end - cue.start)
-        try:
-            if line.recording:
-                path = ctx.asset_path(line.recording, "audio")[1]
-            else:
-                spec = line_voice(ctx.settings, line, bool(p.get("online_voice")))
-                path = checkpoint_take(
-                    ctx, spec, line.text, ctx.work / f"line-{i}.mp3", line
-                )
-            seconds = media_info(path).duration
-            streak = 0
-        except (ProviderError, FFmpegError) as exc:
-            problem, detail = "synthesis", str(exc)
-            streak += 1
-        if not problem and seconds / line.seconds > MAX_TEMPO:
-            problem = "long"
-        record_take(
-            ctx,
-            line,
-            movie.glossary,
-            seconds,
-            problem if problem != "long" else "",
-            detail,
-        )
+        lines[i] = as_line(cue, actors[cue.character])
+        lines[i].room = allowed[cue.id] - (cue.end - cue.start)
+    done = 0
+    streaks = {True: 0, False: 0}  # online and local voices fail for different reasons
+
+    def finish(i: int, seconds: float, exc: Exception | None) -> None:
+        nonlocal done
+        done += 1
+        n, scene, cue = work[i]
+        online = _online(lines[i])
+        streaks[online] = streaks[online] + 1 if exc else 0
+        detail = str(exc) if exc else ""
+        problem = "synthesis" if exc else "long" if seconds / lines[i].seconds > MAX_TEMPO else ""
+        record_take(ctx, lines[i], movie.glossary, seconds, detail and "synthesis", detail)
         if problem:
-            problems.append(
-                {
-                    "scene": scene.id,
-                    "cue": cue.id,
-                    "problem": problem,
-                    "detail": detail[:300],
-                }
-            )
+            problems[i] = {"scene": scene.id, "cue": cue.id, "problem": problem, "detail": detail[:300]}
+        if streaks[online] >= 5:
+            raise ProviderError(f"Five lines in a row could not be spoken. Finished takes are kept. Last error: {detail[:200]}")
+        ctx.progress(1 + 98 * (done + len(work) - len(lines)) / len(work), f"Scene {n} · line {done}/{len(lines)}")
+
+    def speak(i: int) -> float:
+        line = lines[i]
+        if line.recording:
+            path = ctx.asset_path(line.recording, "audio")[1]
         else:
-            ready += 1
-        if streak >= 5:
-            raise ProviderError(
-                f"Five lines in a row could not be spoken. Finished takes are kept. Last error: {detail[:200]}"
-            )
+            spec = line_voice(ctx.settings, line, bool(p.get("online_voice")))
+            path = checkpoint_take(ctx, spec, line.text, ctx.work / f"line-{i}.mp3", line)
+        return media_info(path).duration
+
+    with _OnlineLines(ctx, speak, [i for i, line in lines.items() if _online(line)]) as waiting:
+        for i, line in lines.items():
+            if _online(line):
+                continue
+            ctx.check()
+            try:
+                seconds, error = speak(i), None
+            except (ProviderError, FFmpegError) as exc:
+                seconds, error = 0.0, exc
+            finish(i, seconds, error)
+            for result in waiting.ready():
+                finish(*result)
+        while waiting:
+            ctx.check()
+            for result in waiting.ready(1.0):
+                finish(*result)
     skipped = sum(
         states[c.id]["state"] in ("untranslated", "uncast") for c in movie.lines
     )
     return [], {
-        "ready": ready,
-        "problems": problems,
+        "ready": len(work) - len(problems),
+        "problems": [problems[i] for i in sorted(problems)],
         "checked": len(work),
         "skipped": skipped,
         "requires_review": True,

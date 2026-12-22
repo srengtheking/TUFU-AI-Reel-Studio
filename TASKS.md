@@ -63,7 +63,9 @@ Continue existing edits. Sequence owner-scoped storage and revision conflicts, s
 - [x] Separation, sync, loudness and a complete review film of 10:54.
 - [x] Container killed during real voice generation.
 - [ ] (User) Listen to the review film with a native Khmer speaker and note wrong lines.
-- [ ] (User) Authorized film with three or more speakers, 30 minutes or longer. Then the 30-minute run, then two hours.
+- [x] 5 and 30 minutes of a drama with eleven speakers.
+- [ ] Full film of 2 h 54 min: 13 to 21 hours, needs the owner's OK.
+- [ ] (User) Decide on a larger Whisper model: Chinese is recognised too weakly without subtitles.
 - [ ] (User) Voice references with written consent for each character to be cloned, one of them not in Khmer.
 - [ ] Follow acting instructions better in Khmer: "shouting" has no reliable effect in VoxCPM2.
 - [ ] Two people speaking at once: not detected from the sound.

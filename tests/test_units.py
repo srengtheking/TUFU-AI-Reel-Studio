@@ -274,8 +274,8 @@ def test_edge_tts_retries_transient_failures(settings, monkeypatch, tmp_path):
     monkeypatch.setattr(tts, "TTS_BACKOFF", 0.01)
     res = tts.synthesize(settings, "hello", "en", "", 0, tmp_path / "v.mp3")
     assert calls["n"] == 3 and res.duration > 0.5
-    calls["n"] = -10  # always failing
-    with pytest.raises(tts.ProviderError, match="after 3 attempts"):
+    calls["n"] = -100  # always failing
+    with pytest.raises(tts.ProviderError, match="after 6 attempts"):
         tts.synthesize(settings, "hello", "en", "", 0, tmp_path / "w.mp3")
 
 
@@ -480,3 +480,22 @@ def test_khmer_wrap_prefers_break_before_joining_word():
     # no joining word nearby: falls back to a cluster boundary, never splitting a cluster
     plain = "សួស្តី" * 10
     assert all(len(clusters(x)) <= 8 for x in wrap(plain, 8)) and "".join(wrap(plain, 8)) == plain
+
+
+def test_edge_request_that_hangs_is_given_up_early(settings, tmp_path, monkeypatch):
+    import asyncio
+
+    from app.providers import tts
+
+    limits = []
+
+    async def hangs(work, limit):
+        work.close()
+        limits.append(limit)
+        raise TimeoutError
+
+    monkeypatch.setattr(asyncio, "wait_for", hangs)
+    monkeypatch.setattr(tts, "TTS_BACKOFF", 0.0)
+    with pytest.raises(tts.ProviderError, match="after 6 attempts"):
+        tts.synthesize(settings, "ទេ!", "km", "", 0, tmp_path / "v.mp3")
+    assert len(limits) == 6 and max(limits) < 20

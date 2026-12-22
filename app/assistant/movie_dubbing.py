@@ -12,7 +12,7 @@ from typing import Annotated, Literal, Self
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .. import entitlements
+from .. import owner as studio_owner
 from ..config import Settings, get_settings
 from ..context import DUBBING_KINDS as KINDS
 from ..context import JobContext
@@ -132,9 +132,9 @@ class Movie(Record):
 
 
 def owner() -> int:
-    uid = entitlements.actor.get()
+    uid = studio_owner.actor.get()
     if not uid:
-        raise HTTPException(401, "Sign in to use movie projects")
+        raise HTTPException(401, "Movie projects need the studio owner")
     return uid
 
 

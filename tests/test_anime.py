@@ -469,3 +469,70 @@ def test_a_babbling_take_is_repeated_then_reported(settings, media_dir, tmp_path
     with pytest.raises(ProviderError, match="did not stop"):
         anime.checkpoint_take(ctx, spec, "ទេ!", tmp_path / "line-1.wav")
     assert len(seeds) == 6
+
+
+def test_the_khmer_track_follows_the_loudness_of_the_film_within_bounds():
+    from app.assistant.anime import level_change
+
+    assert level_change({"lufs": -16.0}, {"lufs": -21.0}) == 5
+    assert level_change({"lufs": -8.0}, {"lufs": -23.5}) == 6 and level_change({"lufs": -30.0}, {"lufs": -20.0}) == -4
+    assert level_change({"lufs": -70.0}, {"lufs": -21.0}) == 0 and level_change({"lufs": None}, {"lufs": -21.0}) == 0
+
+
+def test_an_online_voice_says_a_slightly_long_line_faster_by_itself(settings, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.assistant import anime
+    from app.providers import tts
+
+    rates = []
+
+    def narrate(s, spec, text, lang, path, check=None):
+        rates.append(spec.rate)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=d={2.6 / (1 + spec.rate / 100)}", str(path)], check=True)
+        return tts.TTSResult(path, 1)
+
+    monkeypatch.setattr(anime.voices, "narrate", narrate)
+    ctx = SimpleNamespace(settings=settings, dir=tmp_path, work=tmp_path, check=lambda: None)
+
+    def take(end):
+        rates.clear()
+        line = anime.Line(speaker="A", start=0, end=end, text="ក", cue_id="c" * 32)
+        path = anime.checkpoint_take(ctx, voices.VoiceSpec("edge", "km-KH-PisethNeural"), "ក", tmp_path / f"line-{end}.mp3", line)
+        return anime.media_info(path).duration / line.seconds, rates[:]
+
+    need, asked = take(2.0)
+    assert need < 1.15 and len(asked) == 2 and 0 < asked[1] <= 20
+    assert take(2.5)[1] == []  # the saved take fits already
+    assert take(1.0)[1] == []  # faster speech would not be enough: the line has to be shortened
+
+
+def test_songs_and_laughter_stay_where_nobody_speaks(tmp_path):
+    """The separated background lost a sound (here 440 Hz). It comes back between the lines, never under or near them."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from app.assistant import anime
+
+    assert anime.wordless([(5, 6), (5.5, 7), (9, 10), (20, 21)], 30) == [(0.0, 4.5), (10.5, 19.5), (21.5, 30)]
+    assert anime.wordless([(1, 29)], 30) == []
+
+    def run(args):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], cwd=tmp_path, check=True)
+
+    film, bed = tmp_path / "film.wav", tmp_path / "bed.flac"
+    run(["-f", "lavfi", "-i", "sine=f=440:d=20:r=44100", "-f", "lavfi", "-i", "sine=f=2000:d=20:r=44100", "-filter_complex", "amix=normalize=0", "-ac", "2", film])
+    run(["-f", "lavfi", "-i", "sine=f=2000:d=20:r=44100", "-ac", "2", bed])
+    out = anime.keep_film_sound(SimpleNamespace(work=tmp_path, ffmpeg=run), bed, film, 0, [(5.0, 12.0)])
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out), "-ac", "1", "-ar", "48000", "-f", "f32le", "-"])
+    sound = np.frombuffer(raw, dtype="<f4")
+    assert len(sound) == pytest.approx(20 * 48000, abs=400)
+
+    def level(second, hz):
+        part = sound[int(second * 48000) : int((second + 1) * 48000)]
+        return abs(np.dot(part, np.exp(-2j * np.pi * hz * np.arange(len(part)) / 48000))) / len(part)
+
+    for second in (1, 3.9, 12.1, 18):
+        assert level(second, 440) < 0.02 * level(8, 440)
+    assert all(level(second, 2000) == pytest.approx(level(1, 2000), rel=0.05) for second in (4.6, 5, 8, 11.7, 18))  # the music goes on evenly

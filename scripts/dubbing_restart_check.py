@@ -7,7 +7,6 @@ scripts/dubbing_restart_check.ps1 starts it.
 from __future__ import annotations
 
 import json
-import secrets
 import subprocess
 import sys
 import time
@@ -27,29 +26,18 @@ def tone(*args: str) -> None:
 def client():
     from fastapi.testclient import TestClient
 
-    from app.auth import digest
     from app.config import get_settings
-    from app.db import migrate, session
+    from app.db import migrate
     from app.main import create_app
 
     migrate(get_settings())
-    api = TestClient(create_app(), base_url="https://testserver", headers={"Origin": "https://testserver"})
+    api = TestClient(create_app(), base_url="http://localhost", headers={"Origin": "http://localhost"})
     api.__enter__()
-    if STATE.exists():
-        who = json.loads(STATE.read_text())["login"]
-        assert api.post("/api/auth/login", headers={"X-Tufu-Session": "1"}, json=who).status_code == 200
-        return api, who
-    proof, secret = secrets.token_urlsafe(), secrets.token_urlsafe()
-    with session(get_settings()) as db:
-        db.execute("INSERT INTO studio_setup VALUES (?,?)", (digest(proof), time.time() + 60))
-    reply = api.post("/api/auth/setup", headers={"X-Tufu-Session": "1"}, json={
-        "username": "owner", "full_name": "Check", "email": "owner@example.test", "proof": proof, "password": secret, "confirm": secret})
-    assert reply.status_code == 200, reply.text
-    return api, {"username": "owner", "password": secret}
+    return api
 
 
 def seed() -> None:
-    api, who = client()
+    api = client()
     film = Path("/tmp/film.mp4")
     tone("-f", "lavfi", "-i", "testsrc2=s=320x180:r=25", "-f", "lavfi", "-i", "sine=f=300", "-t", str(LINES * 4 + 4), "-c:v", "libx264", "-preset", "ultrafast",
          "-pix_fmt", "yuv420p", "-c:a", "aac", str(film))
@@ -66,7 +54,7 @@ def seed() -> None:
              "end": x["end"], "voice": "Piseth"} for i, x in enumerate(lines)]
     film_job = api.post("/api/assistant/anime", json={"project_id": pid, "title": "Check", "asset_id": asset, "authorized": True, "online_voice": True, "lines": rows})
     assert voices.status_code == film_job.status_code == 201, voices.text + film_job.text
-    STATE.write_text(json.dumps({"login": who, "project": pid, "voices": voices.json()["id"], "film": film_job.json()["id"]}))
+    STATE.write_text(json.dumps({"project": pid, "voices": voices.json()["id"], "film": film_job.json()["id"]}))
 
 
 def work() -> None:
@@ -97,7 +85,7 @@ def work() -> None:
 
 
 def report() -> None:
-    api, _ = client()
+    api = client()
     state = json.loads(STATE.read_text())
     until = time.time() + 60
     while True:

@@ -1685,3 +1685,18 @@ Tests on the final code
 
 Not verified: Khmer by a native listener, three or more characters, overlapping speech, crying, laughing and fighting, 30 minutes, two hours, a reference in another language, a restart of Docker Desktop, the real studio stack with this code.
 - Next action: the owner supplies the inputs listed in TASKS.md, phase 3.
+
+### Login removed, 2026-12-22 (uncommitted, on top of 84475a8)
+The owner asked for it and confirmed the consequences: everyone who uses this computer has all rights, including publishing.
+- Removed: login, sign-up, password, Google login, accounts, trial and licence key code, pages, texts (163 per language), tests and docs/AUTH.md. `app/owner.py` gives each request the owner's identity. Database tables and migrations stay.
+- The studio answers only on this computer (address and port binding are checked) and refuses requests of other websites. `scripts/start-studio.ps1` used to open HTTPS to the whole network when `tls/lan` exists; it now binds to 127.0.0.1. Phones and other PCs can no longer open the studio.
+- Tests: backend 854 passed, 1 skipped, 1 failed (`test_other_websites_cannot_change_anything` expected network addresses to work). It now expects a refusal and passed with its whole file (30 passed). Browser 35 of 35, frontend unit 33, ruff clean.
+- New image on a copy of the owner's database, no network: schema 31 to 33, integrity ok, 324 jobs listed. The owner's own studio was not started.
+- `dubbing_restart_check.ps1`: both jobs done after a kill and a restart, 24 takes for 24 lines (one spoken twice because of the kill), 6 mixes for 6 scenes.
+
+### Drama test, 5 and 30 minutes, 2026-12-22/23 (uncommitted)
+Numbers and limits: docs/DUBBING_ACCEPTANCE.md, "Second film". Review film: `data-scratch/phase3/review-30min/`.
+- Fixed after real defects: crash in the analysis, two women merged into one, two voices in one line, invented text of Whisper, Latin names, amounts ten times too high, hanging Edge requests, one-at-a-time voices, quiet Khmer track, songs and laughter removed with the speech.
+- Tests on the final code, film sound fix included: backend 856 passed, 1 skipped, 0 failed (three parts, 9 min). The image was rebuilt with the same code.
+- Not verified: the Khmer by a native listener, the full film.
+- Next action: a Khmer speaker listens to the review film.

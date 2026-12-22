@@ -2,8 +2,7 @@ import {
   LuActivity, LuCalendarClock, LuCircleCheck, LuClapperboard, LuFilm, LuFolderUp, LuLanguages, LuListChecks, LuPenLine, LuPlus,
   LuScissors, LuSend, LuSparkles, LuTriangleAlert, LuWandSparkles,
 } from "react-icons/lu";
-import { useContext, useState } from "react";
-import { Account } from "../shell/Login.jsx";
+import { useState } from "react";
 import { fmtDate, isActive, loadLocal, saveLocal } from "../api.js";
 import { Badge, Card, EmptyState, ErrorState, Loaded, PageHead, Ring, Sparkline, VideoPlayer } from "../components/kit.jsx";
 import { ActiveJob, JobThumb, jobTitle, videoOf } from "../components/Reel.jsx";
@@ -90,34 +89,6 @@ function System() {
 }
 
 export default function Dashboard() {
-  const {user} = useContext(Account);
-  return user.role === "super_admin" ? <OwnerDashboard/> : <Workspace user={user}/>;
-}
-
-function Workspace({user}) {
-  const {t} = useI18n();
-  const jobs = useRecentJobs();
-  const latest = jobs.data?.items.find(videoOf);
-  return <div className="page wide">
-    <PageHead title={t("d_hello_name", {name:user.full_name})} text={t(`auth_${user.role}`)} />
-    {user.role !== "viewer" && <nav className="quick" aria-label={t("quick_start")}>
-      {ACTIONS.filter(([href])=>!["#/script","#/movies"].includes(href)).map(([href,Icon,label,text])=>
-        <a href={href} key={href}><Icon/><span><strong>{t(label)}</strong><small>{t(text)}</small></span></a>)}
-    </nav>}
-    <div className="dash">
-      <Card title={t("recent")} actions={<a href="#/projects">{t("d_all_projects")}</a>}>
-        <Loaded live={jobs} isEmpty={d=>!d.items.length} empty={<EmptyState title={t("no_projects")}/>}>
-          {d=><ul className="recent">{d.items.map(j=><li key={j.id}><a href={"#/projects/"+j.id}>
-            <span className="grow">{jobTitle(j)}</span><StatusChip status={j.status}/>
-          </a></li>)}</ul>}
-        </Loaded>
-      </Card>
-      <Card title={t("d_latest")}><VideoPlayer src={latest && videoOf(latest)} label={t("d_latest")} empty={t("d_no_video")}/></Card>
-    </div>
-  </div>;
-}
-
-function OwnerDashboard() {
   const { t } = useI18n();
   const overview = useOverview();
   const jobs = useRecentJobs();

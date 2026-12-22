@@ -24,6 +24,7 @@ from .voice_director import Delivery, control
 Asset = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 MAX_TEMPO = 1.15
 RUN_OVER_S = 0.5
+EDGE_FASTER = 20  # percent the online voice may speak faster by itself, before the finished recording is sped up
 SHORTEST_S = 1.5  # a single word needs this much, although the original "Emo?" took 0.3 s
 TAKES = 3  # attempts for a cloned line that does not stop after its words
 CHUNK_S = 30
@@ -171,6 +172,18 @@ def tidy(take: Path, target: Path, check: Callable[[], None] | None = None) -> P
 
 
 def checkpoint_take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line: Line | None = None, lang: str = "km") -> Path:
+    """The take of a line. An online voice says a line that is too long again, a little faster, when that is enough to fit."""
+    take = _take(ctx, spec, text, target, line, lang)
+    if spec.engine != "edge" or not line or not line.cue_id or "end" not in line.model_fields_set:  # the Translator fits its speech itself
+        return take
+    need = media_info(take).duration / line.seconds
+    if not MAX_TEMPO < need <= MAX_TEMPO * (1 + EDGE_FASTER / 100):
+        return take
+    faster = min(EDGE_FASTER, math.ceil((need / 1.05 - 1) * 100))
+    return _take(ctx, replace(spec, rate=min(50, spec.rate + faster)), text, target, line, lang)
+
+
+def _take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line: Line | None, lang: str) -> Path:
     """Reuse a complete take only after the caller has resolved current voice permission."""
     ctx.check()
     pid = getattr(ctx, "params", {}).get("project_id")
@@ -234,6 +247,14 @@ def scene_ranges(lines: list[Line], cuts: list[float] | None = None) -> list[tup
     if lines:
         ranges.append((first, len(lines)))
     return ranges
+
+
+def level_change(film: dict, dub: dict) -> float:
+    """dB that bring the Khmer track to the loudness of the film. Bounded, so the limiter never has to work hard."""
+    there, here = film.get("lufs"), dub.get("lufs")
+    if there is None or here is None or min(there, here) < -50:
+        return 0.0
+    return max(-6.0, min(6.0, max(-24.0, min(-14.0, there)) - here))
 
 
 def mix_scene(track: Path, scene: Path, start_ms: int, ctx: JobContext) -> None:
@@ -378,8 +399,31 @@ def separate(ctx: JobContext, src: Path, duration: float, audio_index: int, voic
     return whole
 
 
+def wordless(spans: list[tuple[float, float]], duration: float) -> list[tuple[float, float]]:
+    """Stretches of at least 3 s without any speech, half a second away from it."""
+    found, end = [], 0.0
+    for start, stop in [*sorted(spans), (duration, duration)]:
+        a, b = end + (0.5 if end else 0.0), start - (0.5 if start < duration else 0.0)
+        if b - a >= 3:
+            found.append((round(a, 2), round(b, 2)))
+        end = max(end, stop)
+    return found
+
+
+def keep_film_sound(ctx: JobContext, bed: Path, src: Path, audio_index: int, parts: list[tuple[float, float]]) -> Path:
+    """Separation takes singing, laughter and gasps for dialogue and removes them. Where nobody speaks the film keeps its own sound."""
+    fade = 0.4
+    share = "+".join(f"clip(min((t-{a})/{fade},({b}-t)/{fade}),0,1)" for a, b in parts)
+    step = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetnsamples=n=256:p=0"
+    graph = (f"[0:a]{step},volume='1-({share})':eval=frame[a];[1:a:{audio_index}]{step},volume='{share}':eval=frame[b];"
+             "[a][b]amix=inputs=2:duration=first:normalize=0[out]")
+    target = ctx.work / "bed-film.flac"
+    ctx.ffmpeg(["-i", bed, "-i", src, "-filter_complex", graph, "-map", "[out]", "-c:a", "flac", target])
+    return target
+
+
 def render(ctx: JobContext) -> tuple[list[str], dict]:
-    from ..sound.mixer import CEILING_DB, gain
+    from ..sound.mixer import CEILING_DB, gain, loudness
 
     ep = Episode.model_validate(ctx.params)
     src = ctx.asset_path(ep.asset_id, "video")[1]
@@ -431,6 +475,7 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
     track = ctx.work / "dialogue.f32le"
     track.write_bytes(b"")
     overlaps = []
+    own_sound: list[tuple[float, float]] = []
     last_end = 0.0
     scenes = scene_ranges(lines, render_memory(ctx).get("cuts") if ep.project_id else None)
     for scene_number, (offset, stop) in enumerate(scenes, 1):
@@ -468,6 +513,12 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         bed = separate(ctx, src, duration, ep.audio_index)
         if abs(media_info(bed).duration - duration) > 0.25:
             raise ProviderError("Separated background must match the episode length within 250 ms")
+        from .dub_quality import missing_dialogue
+
+        spans = [(x.start, x.end) for x in lines] + [(x["start"], x["end"]) for x in missing_dialogue(ctx, lines)]
+        if own_sound := wordless(spans, duration):
+            ctx.progress(81, "Keeping songs and laughter")
+            bed = keep_film_sound(ctx, bed, src, ep.audio_index, own_sound)
     ctx.progress(82, "Mixing dialogue")
     groups = ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", track]
     pad = f"aformat=channel_layouts=stereo,apad=whole_dur={duration},atrim=end={duration}"
@@ -476,9 +527,17 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         groups.extend(["-i", bed])
         chain += f",asplit[v][key];[1:a]volume={ep.volume},{pad}[b];"
         chain += "[b][key]sidechaincompress=threshold=0.04:ratio=4:release=300[d];[v][d]amix=inputs=2:normalize=0"
-    chain += f",alimiter=limit={gain(CEILING_DB)}:level=false:attack=2[a]"
     audio = ctx.out / "khmer.m4a"
-    ctx.ffmpeg([*groups, "-filter_complex", chain, "-map", "[a]", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k", audio])
+
+    def encode(level: float) -> None:
+        ctx.ffmpeg([*groups, "-filter_complex", f"{chain},volume={level:.2f}dB,alimiter=limit={gain(CEILING_DB)}:level=false:attack=2[a]",
+                    "-map", "[a]", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k", audio])
+
+    encode(0)
+    if bed:  # voices have one fixed level; the whole track then follows the film, which may be much louder
+        change = level_change(loudness(original_file), loudness(audio))
+        if abs(change) >= 1:
+            encode(change)
     cues = [captions.Cue(x.start, x.end, x.text) for x in lines]
     (ctx.out / "khmer.srt").write_text(captions.to_srt(cues), encoding="utf-8")
     ass = captions.to_ass(cues, (info.width, info.height), font="Noto Sans Khmer", font_size=max(16, round(info.height / 20)))
@@ -502,5 +561,5 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
     return [video.name, audio.name, "original.m4a", *subtitles, *extras], {
         **({"quality": report, "rendered": True} if ep.quality else {}),
         "requires_review": True, "scene_count": len(scenes), "overlapping_lines": overlaps, "background": "demucs" if ep.demucs else "supplied" if bed else "none",
-        "speakers": sorted({x.speaker for x in lines}), "duration": duration,
+        "speakers": sorted({x.speaker for x in lines}), "duration": duration, "film_sound": own_sound,
     }

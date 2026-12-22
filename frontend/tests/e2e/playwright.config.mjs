@@ -14,15 +14,13 @@ const isolated = !process.env.E2E_BASE && !process.env.E2E_DATA;
 if (isolated) process.env.TUFU_BROWSER_TEMP ||= mkdtempSync(join(tmpdir(), "tufu-e2e-"));
 
 export default defineConfig({
-  globalSetup: isolated ? "./setup-login.mjs" : undefined,
   testDir: ".",
   outputDir: join(tmpdir(), "tufu-e2e-results"),
   workers: 1,
   timeout: 240_000,
   expect: { timeout: 15_000 },
   reporter: [["list"]],
-  use: { actionTimeout: 15_000, baseURL: base, channel: process.env.PW_CHANNEL || "chrome", viewport: { width: 1440, height: 900 }, screenshot: "only-on-failure",
-    storageState: isolated ? join(process.env.TUFU_BROWSER_TEMP, "browser.json") : undefined },
+  use: { actionTimeout: 15_000, baseURL: base, channel: process.env.PW_CHANNEL || "chrome", viewport: { width: 1440, height: 900 }, screenshot: "only-on-failure" },
   webServer: process.env.E2E_BASE
     ? undefined
     : {

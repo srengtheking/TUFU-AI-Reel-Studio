@@ -1,5 +1,4 @@
-import { Component, Suspense, lazy, useContext, useEffect, useState } from "react";
-import { Account, canOpen } from "./Login.jsx";
+import { Component, Suspense, lazy, useEffect, useState } from "react";
 import { loadLocal, saveLocal } from "../api.js";
 import { ErrorState, Skeleton } from "../components/kit.jsx";
 import { useI18n } from "../i18n.jsx";
@@ -57,8 +56,6 @@ export default function AppShell() {
   const { t, lang } = useI18n();
   const route = useRoute();
   const place = locate(route.path);
-  const {user} = useContext(Account);
-  const allowed = canOpen(user.role, place.id) || (user.role === "creator" && route.path.startsWith("publisher/new/"));
   const section = SECTIONS[place.id];
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(
@@ -118,13 +115,13 @@ export default function AppShell() {
           onTheme={setTheme}
           onMenu={() => setMenu(true)}
         >
-          {user.role === "super_admin" && !FULL.includes(route.section) && (
+          {!FULL.includes(route.section) && (
             <Suspense fallback={null}>
               <AssistantPanel />
             </Suspense>
           )}
         </Topbar>
-        {allowed && section.pages.length > 1 && (user.role === "super_admin" || ["translator","reels"].includes(place.id)) && (
+        {section.pages.length > 1 && (
           <nav className="subnav" aria-label={t(section.label)}>
             {section.pages.map(([href, label]) => (
               <a
@@ -146,7 +143,7 @@ export default function AppShell() {
                 </div>
               }
             >
-              {allowed ? Page(route) : <div role="alert">{t("auth_denied")}</div>}
+              {Page(route)}
             </Suspense>
           </PageBoundary>
         </main>

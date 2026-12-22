@@ -56,3 +56,42 @@ def test_join_short_needs_the_same_known_speaker():
     assert len(join_short([line(0, 0.5, 1), line(0.7, 1.1, 2)])) == 2
     assert len(join_short([line(0, 0.5, None), line(0.7, 1.1, None)])) == 2
     assert len(join_short([line(0, 0.5, 1), line(3, 3.4, 1)])) == 2
+
+
+def test_line_times_from_whisper_can_be_saved_with_the_result():
+    from app.assistant.movie_speakers import annotate
+
+    t = np.float64
+    lines = utterances([(t(0.0), t(1.0), "A."), (t(1.1), t(2.0), "B.")])
+    annotate(lines, [])
+    assert [x["overlap"] for x in lines] == [False, False] and json.dumps(lines)
+
+
+def test_two_speakers_in_one_heard_line_are_split_only_when_both_voices_are_clear():
+    from app.assistant.anime_auto import cut_clauses, join_clauses
+
+    words = [(0.0, 1.2, "谁甩的谁啊，"), (1.2, 2.4, "我甩的他。"), (5.0, 5.3, "好，"), (5.3, 7.0, "走吧。")]
+    heard = utterances(words)
+    lines = cut_clauses([{"start": x["start"], "end": x["end"], "source": x["text"], "text": "", "emotion": "", "parts": x["parts"]} for x in heard])
+    assert [(x["start"], x["end"], x["source"]) for x in lines] == [(0.0, 1.2, "谁甩的谁啊，"), (1.2, 2.4, "我甩的他。"), (5.0, 7.0, "好，走吧。")]
+
+    def voiced(first, second, sure):
+        rows = [dict(x, group=g, speaker=f"S{g}", confidence=c, review=c < 0.75, overlap=False, turns=[], voice=None) for x, g, c in zip(lines, (first, second, 1), (0.9, sure, 0.9))]
+        return [(x["speaker"], x["source"], x["review"]) for x in join_clauses(rows)]
+
+    assert voiced(1, 2, 0.9) == [("S1", "谁甩的谁啊，", False), ("S2", "我甩的他。", False), ("S1", "好，走吧。", False)]
+    assert voiced(1, 2, 0.4)[0] == ("S1", "谁甩的谁啊，我甩的他。", True)  # unclear: one line again, for a person
+    assert voiced(1, 1, 0.9)[0] == ("S1", "谁甩的谁啊，我甩的他。", False)
+    assert [x["source"] for x in join_clauses([dict(x) for x in lines])] == ["谁甩的谁啊，我甩的他。", "好，走吧。"]  # speaker analysis missing
+
+
+def test_text_the_recognizer_made_up_is_not_dialogue():
+    from app.providers.transcribe import HINTS, real_lines
+
+    def rows(*texts, step=1.0, length=0.9):
+        return [{"start": i * step, "end": i * step + length, "text": t} for i, t in enumerate(texts)]
+
+    made_up = rows("用简体中文和标点符号和标点符号。", "请不吝点赞 订阅 转发 打赏支持明镜与点点栏目", "字幕by索兰娅", "你好吗?", "他是普通人。")
+    assert [x["text"] for x in real_lines(made_up, HINTS["zh"])] == ["你好吗?", "他是普通人。"]
+    assert len(real_lines(rows(*["诶?"] * 10, step=0.1, length=0.1))) == 1
+    assert len(real_lines(rows("Emo!", "Emo!", "No."))) == 3  # really said twice

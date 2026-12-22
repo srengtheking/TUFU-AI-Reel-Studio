@@ -134,6 +134,15 @@ Open **Scenes, dialogue and voices** in either editor (Khmer projects). The tabl
 - **Create missing voices** speaks missing or changed lines scene by scene. A line that fails or needs more than 1.15x is marked and the film continues. **Retry failed lines** repeats only those. Five synthesis errors in a row stop the job. Anime and Translator renders use the same takes.
 - **Character voice** and **Listen to this voice** speak a real line of that character. A clone without recorded permission cannot be selected, and permission is read again for every take.
 - **Line emotion**, intensity, manner and pace: VoxCPM2 receives them as a description. It has no pitch, pause or breath parameter, so the result can differ from the request. Edge uses pace only. Recordings use none. The editor names the settings a voice cannot use. **Suggest from the original** compares loudness and pace with the same character's median and reads notes such as [sobbing]. Crying and laughing are only suggested from such notes.
+- **Two voices in one heard line** are split between two clauses only when both voices are clear and different. Doubtful lines stay whole and are marked for you.
+- **Invented text**: Whisper sometimes writes video credits or repeats itself where nobody speaks. Such lines are left out. Chinese is transcribed with a hint for simplified characters and punctuation.
+- **Names in Latin letters** are refused in a Khmer line and written once more. Abbreviations such as CEO may stay.
+- **Sums of money and other amounts from 1,000** are compared with the source, because "30K" easily becomes ៣០ ម៉ឺន (ten times too much). A clear difference is refused, never reused from the translation memory, and reported by the film review. Vague amounts ("tens of millions") are not checked.
+- **Read the corrections of the film review.** Some of them are wrong themselves, for example the male លោក for a woman. Accept them one by one.
+- **Songs and laughter**: separation removes them with the speech. Where nobody speaks for 3 s or longer, the film keeps its own sound. Speech without a Khmer line stays covered.
+- **Three online lines at a time** are spoken beside the local voices. When Edge refuses requests, the app goes back to one.
+- **Edge voices** may speak up to 20 % faster when that makes a line fit. An Edge request that hangs is stopped early and repeated.
+- **Loudness**: with a separated background the Khmer track follows the loudness of the original film (at most 6 dB change, between -24 and -14 LUFS).
 - **Saved quality reports** stay in the project after a job folder was cleaned up (last ten).
 
 A new speaker analysis starts from the voices already linked to your characters, when it uses the same method (ECAPA or pitch). Recognised characters keep their name, ID and voice. Merged characters keep the detected voices of both. A split character has no voice profile of its own until the next analysis finds one. An interjection under one second between two turns of one speaker is proposed as that speaker's, with 50 percent, and stays in review.

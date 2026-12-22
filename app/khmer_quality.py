@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import replace
 
-from . import textcheck
+from . import amounts, textcheck
 from .config import Settings
 from .media import khmer_dict
 from .providers import ProviderError
@@ -367,6 +367,14 @@ def film_names(glossary: dict[str, str], people: Iterable[str] = ()) -> tuple[st
     )
 
 
+NOT_NAMES = set("i who what where when why how he she it we you they this that yes no the a an and but so my your his her our".split())
+
+
+def latin_words(km: str) -> list[str]:
+    """Names left in Latin letters: a Khmer voice cannot say them. Abbreviations such as CEO are read letter by letter and may stay."""
+    return [w for w in re.findall(r"[A-Za-z]{2,}", km) if not w.isupper()]
+
+
 def _new_names(answer: dict, source: str) -> dict[str, str]:
     """Spellings the translator reports for this line. Only capitalised words that really stand in the source count as names."""
     out = {}
@@ -377,6 +385,7 @@ def _new_names(answer: dict, source: str) -> dict[str, str]:
         if (
             1 < len(name) <= 60
             and name in source
+            and name.casefold() not in NOT_NAMES
             and (name[0].isupper() or not name[0].isascii())
             and 0 < len(km) <= 60
             and re.search("[ក-អ]", km)
@@ -450,7 +459,8 @@ def polish_lines(
                 "Fit each duration in seconds. Use previous dialogue only as context. Use character_notes for relationship, "
                 "pronouns and register. Respect the emotion without adding dialogue. When a draft is supplied, rewrite it "
                 "more briefly in conversational Khmer. Aim for the length ratio seconds / measured_seconds when available. "
-                "Preserve intent, names, numbers, negations and plot facts. Never cut a word to save time. An earlier_translation is how the "
+                "Preserve intent, names, numbers, negations and plot facts. Never cut a word to save time. "
+                "Khmer ម៉ឺន is 10,000: 30K is ៣ ម៉ឺន and 380 thousand is ៣៨ ម៉ឺន. Never add a currency the source does not name. An earlier_translation is how the "
                 "same character said the same words before: keep it when it fits this moment. When a problem is given, the draft was refused: "
                 "correct exactly that problem and keep the rest. A character orders, begs or suggests: use the Khmer particle that carries it "
                 "(such as តោះ, ចុះ, ណា, សិន), not a word for word verb. "
@@ -504,6 +514,13 @@ def polish_lines(
                     for q in rules(km, film_names(found) + names)["issues"]
                     if q["severity"] == "error"
                 ]
+                if foreign := latin_words(km):
+                    faults = [
+                        *faults,
+                        {"quote": " ".join(foreign)[:120], "kind": "spelling", "why": "Write this name in Khmer letters, as listed in the glossary"},
+                    ]
+                if wrong := amounts.fault(lines[i]["source"], km):
+                    faults = [*faults, wrong]
                 if faults or len(km) > 500:
                     left.append(
                         {
@@ -557,7 +574,7 @@ def polish_lines(
             if i is None:
                 continue
             fixed, n = apply_fixes(best[i], [issue])
-            if n and not any(
+            if n and not (translate and amounts.fault(lines[i]["source"], fixed)) and not any(
                 q["severity"] == "error"
                 for q in rules(fixed, film_names(found) + names)["issues"]
             ):

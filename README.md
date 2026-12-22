@@ -24,7 +24,7 @@ User guides: [English](docs/USER_GUIDE_EN.md), [ខ្មែរ](docs/USER_GUIDE
 - **Script AI:** a free Gemini key (recommended, needed for good Khmer) or a local Ollama model (English is fine, Khmer is not). Khmer scripts come from Gemini only: they are checked by rules, a Khmer word list and a second AI model, corrected once, and held for you when faults remain. There is no silent change to the local model (`KHMER_LOCAL_FALLBACK=true` allows it). Measured: faults in 1 of 33 texts with Gemini 3.1 flash-lite, in 25 of 33 with the local `gemma3:4b`. No native reader has judged them yet, so read every Khmer script. The free key may use what you send to improve Google's products. Details: [docs/KHMER_QUALITY.md](docs/KHMER_QUALITY.md).
 - **Transcription** (long mode) needs the optional `faster-whisper` build and a model you choose to download. Without it, highlight scoring uses audio energy + scene changes only. For Khmer, set `WHISPER_MODEL_KM` to a Khmer fine-tuned model in CTranslate2 format (we converted [seanghay/whisper-small-khmer-v2](https://huggingface.co/seanghay/whisper-small-khmer-v2), Apache-2.0, to int8 ≈250 MB; `scripts/convert_khmer_whisper.sh`). On clean synthetic Khmer speech it wrote Khmer script with about 18 % character errors (Whisper base: 100 %, Latin romanization); on 10 real recordings about one character in three was wrong (docs/PRODUCTION_ACCEPTANCE.md), so always review the transcript. Tested with Whisper `base` (CPU int8): English transcript matched the spoken text word for word; Khmer speech was correctly detected as Khmer but **transcribed as Latin romanization, not Khmer script** — the analysis shows a note, and you should edit the transcript (Whisper `small` was also tested and was worse: it invented English/Chinese text; `medium`/`large` are untested) before using it as captions.
 - **Highlight scores** are heuristics, not predictions of views or virality.
-- Single local user, no authentication. HTTP binds to `127.0.0.1` by default. For private LAN access over HTTPS, follow the [Windows setup guide](SETUP_GUIDE.md#https-on-your-local-network). Keep the studio off the public internet.
+- Single local user, no login. The studio only opens on the computer it runs on.
 
 ## Quick start (Docker Desktop, PowerShell)
 
@@ -37,9 +37,9 @@ curl.exe http://localhost:8090/api/health
 
 Open <http://localhost:8090>. First build needs internet (base images, pip/npm packages).
 
-On first use, run `docker compose exec studio python -m app.auth` on the host and enter the one-time code in Studio. Existing HTTPS installations can use their previous Studio password to verify ownership. Complete the administrator form once. See [Authentication and recovery](docs/AUTH.md) for LAN HTTPS, permissions, optional Google login and SQLite migration.
+The studio opens directly; there is no login. It only answers on the computer it runs on, and refuses to answer when its port is open to a network. Everyone who uses this computer, and every program on it, can use the studio with all rights, including publishing. Lock Windows when you leave.
 
-Creators can register without a key for a seven-day trial. Registration exposes the shared project library to new members. Keep Studio on a trusted network. The Super Admin issues renewable Viewer and Creator keys under **Account and security ? License keys**. See [trials, configuration and rollback](docs/AUTH.md#trials-and-licenses).
+Accounts, passwords and licence keys of earlier versions are not used any more. Their database tables stay, because your projects belong to the owner's entry.
 
 Optional AI script generation (≈2 GB download, run once):
 
@@ -210,7 +210,7 @@ Task history and reports live in the Git-ignored `.ai-bridge/` and `.codex-runs/
 
 ## API (summary)
 
-Studio protects project, media and settings endpoints with session cookies. See [authentication](docs/AUTH.md) for login and origin requirements. Anonymous health probes only report readiness.
+Every address answers only on this computer. Changes need the studio's own `Origin` header, so other websites cannot send them.
 
 | Method & path | Purpose |
 |---|---|

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-MERGE = 0.36  # least average similarity of two groups of long samples to be one voice
+MERGE = 0.44  # least average similarity of two groups to be one voice. 0.36 took two young women for one; 0.40 to 0.50 kept both test films apart
 CORE_S = 1.2  # shorter samples say little about a voice: they join a group, they never shape one
 MAIN_S = 4.0  # a group with less speech is a doubtful voice of its own
 JOIN = 0.35  # a doubtful group this close to a main voice is that voice

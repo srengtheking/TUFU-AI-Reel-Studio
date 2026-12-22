@@ -19,11 +19,10 @@ from pydantic import ValidationError
 
 from .config import Settings, get_settings
 from .context import DubbingPaused, JobContext, TimedOut, WorkerShutdown
-from . import heavy, storage
+from . import heavy, owner, storage
 from .videogen import QuotaPaused
 from .realvideo.production import NeedsOwner
-from . import entitlements
-from .db import migrate, session
+from .db import migrate
 from .media.ffmpeg import Cancelled
 from .providers import ProviderError, gemini
 from .repository import JobRepo
@@ -414,19 +413,13 @@ class Worker:
             "job %s (%s) started attempt %s", job["id"], job["kind"], job["attempts"]
         )
         uid = job.get("studio_user_id")
-        token = entitlements.actor.set(uid)
+        token = owner.actor.set(uid)
         try:
             if job["kind"] in storage.HEAVY_KINDS:
                 storage.guard(
                     self.s, job["kind"]
                 )  # low disk: pause and resume later instead of failing midway
             with heavy.patient(ctx.waiting):
-                if uid is not None:
-                    with session(self.s) as c:
-                        reason = entitlements.denial(c, uid)
-                    if reason:
-                        self.repo.fail(job["id"], reason)
-                        return
                 spent: dict = {}
                 counting = gemini.usage.set(spent)
                 try:
@@ -479,7 +472,7 @@ class Worker:
             log.exception("job %s failed", job["id"])
             self.repo.fail(job["id"], f"{e}\n\n{traceback.format_exc(limit=3)}")
         finally:
-            entitlements.actor.reset(token)
+            owner.actor.reset(token)
             beat_stop.set()
             self.current = None
 

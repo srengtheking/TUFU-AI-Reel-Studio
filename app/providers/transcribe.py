@@ -8,6 +8,7 @@ exist in data/models.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
@@ -249,6 +250,36 @@ def transcribe(
         )
 
 
+# Whisper then writes simplified characters and punctuation, which shows where a sentence and often a speaker ends.
+HINTS = {"zh": "以下是普通话的对白，使用简体中文和标点符号。"}
+CLAUSE_END = (".", "!", "?", "…", "。", "！", "？", "។", ",", ";", ":", "，", "、", "；", "：", "﹑")
+
+
+# Whisper learned these from video credits. It writes them over music and silence.
+CREDITS = re.compile(r"点赞.{0,8}订阅|點贊.{0,8}訂閱|订阅.{0,8}(转发|打赏)|明镜与点点|字幕\s*(by|志愿者|製作|制作)|subtitles? by|amara\.org|thanks for watching", re.I)
+
+
+def real_lines(lines: list[dict], hint: str = "") -> list[dict]:
+    """Without text the recognizer made up: its own hint, video credits, and one word stuttered many times a second.
+
+    The places stay in the list of speech without words, so a person can listen to them.
+    """
+    plain = re.compile(r"[\W_]+")
+    told = plain.sub("", hint)
+    out: list[dict] = []
+    last = ("", 0.0)
+    for line in lines:
+        text = plain.sub("", line["text"])
+        run = max((n for n in range(len(text) + 1) if any(text[i : i + n] in told for i in range(len(text) - n + 1))), default=0) if told else 0
+        if not text or CREDITS.search(line["text"]) or run >= 5:
+            continue
+        stutter = text == last[0] and line["end"] - line["start"] < 0.25 and line["start"] - last[1] < 0.25
+        last = (text, line["end"])
+        if not stutter:
+            out.append(line)
+    return out
+
+
 def utterances(
     words: list[tuple[float, float, str]],
     pause: float = 0.6,
@@ -266,11 +297,25 @@ def utterances(
         if text:
             out.append(
                 {
-                    "start": round(done[0][0], 2),
-                    "end": round(max(done[-1][1], done[0][0] + 0.1), 2),
+                    "start": round(float(done[0][0]), 2),  # numpy times would make later results impossible to save
+                    "end": round(float(max(done[-1][1], done[0][0] + 0.1)), 2),
                     "text": text,
+                    "parts": clauses(done),
                 }
             )
+
+    def clauses(done: list[tuple[float, float, str]]) -> list[list]:
+        """Where somebody else may have started to speak without a pause. See anime_auto.cut_clauses."""
+        parts: list[list] = []
+        fresh = True
+        for a, b, word in done:
+            if fresh:
+                parts.append([round(float(a), 2), round(float(b), 2), word])
+            else:
+                parts[-1][1] = round(float(b), 2)
+                parts[-1][2] += word
+            fresh = word.rstrip().endswith(CLAUSE_END)
+        return [[a, b, " ".join(t.split())] for a, b, t in parts]
 
     for word in words:
         if group and word[0] - group[-1][1] > pause:
@@ -359,7 +404,7 @@ def dialogue(
     with heavy(settings, "Whisper film dialogue", check=check, uses="whisper"):
         while pos < total:
             end = min(total, pos + 600)
-            key = f"{round(pos, 2)}|{lang or ''}|{settings.whisper_model}|{bool(voice)}"
+            key = f"{round(pos, 2)}|{lang or ''}|{settings.whisper_model}|{bool(voice)}|parts2"
             record = saved(key, None) if saved else None
             if record is None:
                 sound = read(mix, pos, end)
@@ -421,6 +466,7 @@ def dialogue(
                             vad_filter=False,  # type: ignore[attr-defined]
                             word_timestamps=True,
                             condition_on_previous_text=False,
+                            initial_prompt=HINTS.get(heard),
                         )
                         timed = [
                             (a + w.start, a + w.end, w.word)
@@ -428,7 +474,7 @@ def dialogue(
                             if not (p.no_speech_prob > 0.8 and p.avg_logprob < -0.8)
                             for w in p.words or []
                         ]
-                        found += utterances(timed)
+                        found += real_lines(utterances(timed), HINTS.get(heard, ""))
                         if progress:
                             progress(min(1.0, (pos + b) / total))
                 record = {
@@ -443,6 +489,7 @@ def dialogue(
             segments += [
                 x
                 | {"start": round(x["start"] + pos, 2), "end": round(x["end"] + pos, 2)}
+                | {"parts": [[round(a + pos, 2), round(b + pos, 2), t] for a, b, t in x.get("parts", [])]}
                 for x in record["segments"]
             ]
             speech += [

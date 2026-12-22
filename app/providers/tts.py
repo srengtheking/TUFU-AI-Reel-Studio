@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +21,14 @@ from ..config import Settings
 from . import ProviderError
 
 TTS_ATTEMPTS = 3
+stop_check: ContextVar[Callable[[], None] | None] = ContextVar("tts_stop_check", default=None)  # asked between two tries
+
+
+class Refused(ProviderError):
+    """The service answered that it does not want more requests (not a request that simply hangs)."""
+
+
+SHORT_ATTEMPTS = 6  # for one sentence: a try costs little
 TTS_BACKOFF = 2.0  # seconds, multiplied by the attempt number
 
 VOICES: dict[str, list[dict[str, str]]] = {
@@ -97,20 +107,29 @@ def synthesize(
         )
     voice = valid_voice(voice, lang)
     sentences: list[tuple[float, float, str]] = []
-    for attempt in range(1, TTS_ATTEMPTS + 1):
+    # Measured on Khmer film lines: a good request answers within 8 s, others hang without an error until the library's own minute is over.
+    patience = 15 + len(text) / 8
+    attempts = max(TTS_ATTEMPTS, SHORT_ATTEMPTS) if len(text) <= 200 else TTS_ATTEMPTS
+
+    async def speak() -> list[tuple[float, float, str]]:
+        return await asyncio.wait_for(_edge(text, voice, rate, path, max(-40, min(40, int(pitch)))), patience)
+
+    for attempt in range(1, attempts + 1):
         try:
-            sentences = asyncio.run(_edge(text, voice, rate, path, max(-40, min(40, int(pitch)))))
+            sentences = asyncio.run(speak())
             if path.exists() and path.stat().st_size >= 500:
                 break
         except ImportError as e:
             raise ProviderError("edge-tts is not installed") from e
         except Exception as e:  # noqa: BLE001 - network/service errors vary
             path.unlink(missing_ok=True)
-            if attempt == TTS_ATTEMPTS:
-                raise ProviderError(
-                    f"Edge TTS failed after {TTS_ATTEMPTS} attempts ({type(e).__name__}: {str(e)[:150]}). It needs "
+            if attempt == attempts:
+                raise (Refused if getattr(e, "status", 0) in (403, 429) else ProviderError)(
+                    f"Edge TTS failed after {attempts} attempts ({type(e).__name__}: {str(e)[:150]}). It needs "
                     "internet access and is an unofficial service. Retry, choose 'No voice', or upload your own narration audio."
                 ) from e
+        if check := stop_check.get():
+            check()
         time.sleep(TTS_BACKOFF * attempt)  # transient drops are common on this unofficial service
     if not path.exists() or path.stat().st_size < 500:
         path.unlink(missing_ok=True)

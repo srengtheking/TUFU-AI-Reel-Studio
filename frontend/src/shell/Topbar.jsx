@@ -4,7 +4,6 @@ import {
   LuChevronRight,
   LuListChecks,
   LuLogIn,
-  LuLogOut,
   LuMenu,
   LuMoon,
   LuPlus,
@@ -12,9 +11,7 @@ import {
   LuSun,
   LuUser,
 } from "react-icons/lu";
-import { useContext, useState } from "react";
-import { SubscriptionBadge } from "./Subscriptions.jsx";
-import { Logout, Account } from "./Login.jsx";
+import { useState } from "react";
 import { api, fmtDate, isActive, loadLocal, saveLocal } from "../api.js";
 import { Dropdown, EmptyState, StatusIndicator } from "../components/kit.jsx";
 import { Field, Progress, useToast } from "../components/ui.jsx";
@@ -163,7 +160,6 @@ function Jobs() {
 }
 
 function Profile() {
-  const account = useContext(Account);
   const { t } = useI18n();
   const [name, setName] = useState(
     () => loadLocal("tufu.profile", {}).name || "",
@@ -187,10 +183,7 @@ function Profile() {
       }
     >
       <div className="pop-list pad stack">
-        <strong>{name.trim() || account.user.full_name}</strong>
-        <button type="button" className="menu-item" onClick={account.open}>
-          <LuUser aria-hidden="true" /> {t("auth_manage")}
-        </button>
+        <strong>{name.trim() || t("s_profile")}</strong>
         <small className="muted">{t("s_profile_note")}</small>
         <Field label={t("s_display_name")}>
           <input
@@ -211,8 +204,6 @@ function Profile() {
 }
 
 export default function Topbar({ place, theme, onTheme, onMenu, children }) {
-  const logout = useContext(Logout);
-  const {user, subscription, open} = useContext(Account);
   const { t, lang, setLang } = useI18n();
   const { error, data } = useMetrics();
   return (
@@ -226,11 +217,10 @@ export default function Topbar({ place, theme, onTheme, onMenu, children }) {
       >
         <LuMenu aria-hidden="true" />
       </button>
-      {user.role === "super_admin" ? <Crumbs place={place} /> :
-        <SubscriptionBadge state={subscription} open={open}/>}
-      {user.role === "super_admin" && <Search />}
+      <Crumbs place={place} />
+      <Search />
       <div className="top-actions">
-        {user.role !== "viewer" && <Dropdown
+        <Dropdown
           className="new-menu"
           label={t("s_new_project")}
           trigger={
@@ -250,10 +240,10 @@ export default function Topbar({ place, theme, onTheme, onMenu, children }) {
               );
             })}
           </div>
-        </Dropdown>}
+        </Dropdown>
         {children}
         <Jobs />
-        {user.role === "super_admin" && <Notifications />}
+        <Notifications />
         <button
           type="button"
           className="top-btn lang-btn"
@@ -282,9 +272,6 @@ export default function Topbar({ place, theme, onTheme, onMenu, children }) {
           </StatusIndicator>
         </a>
         <Profile />
-        {logout && <button className="top-btn" type="button" onClick={logout} title={t("logout_action")} aria-label={t("logout_action")}>
-          <LuLogOut aria-hidden="true" /><span className="logout-label">{t("logout_action")}</span>
-        </button>}
       </div>
     </header>
   );

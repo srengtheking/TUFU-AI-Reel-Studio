@@ -270,7 +270,7 @@ def test_restart_recovery_requeues_and_preserves_done(client, settings, run_jobs
 
     from app.main import create_app
 
-    with TestClient(create_app(), base_url="https://testserver", cookies=client.cookies) as c2:
+    with TestClient(create_app(), base_url="http://localhost") as c2:
         assert c2.get(f"/api/jobs/{jid}").json()["status"] == "done"
         assert c2.get("/api/jobs").json()["total"] >= 1
 

@@ -215,8 +215,7 @@ def create_jobs(body: PublishIn, request: Request) -> dict:
             opts.pop("thumbnail_path", None)  # server-side only
             job, created = service.create(s, video_job_id=body.video_job_id, account_id=t.account_id, title=body.title,
                                           description=body.description, hashtags=body.hashtags, privacy=t.privacy,
-                                          options=opts, scheduled_at=when, video_file=body.video_file, approve=body.approve,
-                                          require_approval=request.state.user["role"] != "super_admin")
+                                          options=opts, scheduled_at=when, video_file=body.video_file, approve=body.approve)
             results.append({"account_id": t.account_id, "ok": True, "duplicate": not created, "job": service.public(job)})
         except PublishError as e:
             results.append({"account_id": t.account_id, "ok": False, "error": vault.redact(s, str(e))})

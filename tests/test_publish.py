@@ -406,34 +406,3 @@ def test_schedule_api_and_calendar(client):
     assert cal["timezone"] == "Asia/Phnom_Penh" and any(i["type"] == "planned" for i in cal["items"])
     lst = client.get("/api/schedules").json()
     assert lst["defaults"]["times"] == ["07:00", "12:00", "19:00"] and lst["defaults"]["per_day"] == 3
-
-
-def test_schedule_rechecks_trial_after_approval(settings, client, net, video_job, monkeypatch):
-    import secrets
-
-    from fastapi.testclient import TestClient
-
-    from app import entitlements
-    from app.publish import service
-
-    stamp = time.time()
-    monkeypatch.setattr(entitlements, "now", lambda: stamp)
-    member = TestClient(client.app, base_url="https://testserver", headers={"origin": "https://testserver", "x-tufu-session": "1"})
-    password = secrets.token_urlsafe()
-    data = dict(username="scheduler", full_name="Test Creator", email="scheduler@example.org", password=password, confirm=password, lang="en")
-    for action in ("register", "login"):
-        assert member.post("/api/auth/" + action, json=data).status_code == 200
-    acc = _account(settings)
-    body = {"video_job_id": video_job, "title": "Sunrise", "description": "Morning", "approve": True,
-            "targets": [{"account_id": acc["id"], "privacy": "private"}]}
-    job = member.post("/api/publish/jobs", json=body).json()["results"][0]["job"]
-    assert job["status"] == "awaiting_approval"
-    pid = job["id"]
-    assert client.post(f"/api/publish/jobs/{pid}/approve").status_code == 200
-    service._update(settings, pid, scheduled_at=stamp+3600)
-    assert service.tick(settings, "w") == 0
-    service._update(settings, pid, scheduled_at=stamp-1)
-    stamp += 7 * 86400
-    assert service.tick(settings, "w") == 1
-    assert service.get(settings, pid)["error"] == "TRIAL_EXPIRED"
-    assert not net.calls

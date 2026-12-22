@@ -83,6 +83,61 @@ def _translate(ctx: JobContext, lines: list[dict]) -> None:
             checkpoint(ctx, "translation", key, {"texts": [x["text"] for x in batch]})
 
 
+CLAUSE_S = 0.6  # a shorter clause says too little about its voice
+
+
+def cut_clauses(lines: list[dict]) -> list[dict]:
+    """In quick dialogue two people often stand in one heard line. Its clauses are measured apart; ``join_clauses`` puts them together again."""
+    out = []
+    for number, line in enumerate(lines):
+        pieces: list[list] = []
+        for a, b, text in line.pop("parts", None) or []:
+            if pieces and (b - a < CLAUSE_S or pieces[-1][1] - pieces[-1][0] < CLAUSE_S):
+                pieces[-1] = [pieces[-1][0], b, *pieces[-1][2:], text]
+            else:
+                pieces.append([a, b, text])
+        if len(pieces) < 2:
+            out.append(line | {"heard": number})
+            continue
+        for a, b, *texts in pieces:
+            out.append(line | {"start": a, "end": b, "source": _sentence(texts), "heard": number})
+    return out
+
+
+def _sentence(texts: list[str]) -> str:
+    """Chinese, Japanese and Khmer are written without a space between clauses."""
+    out = ""
+    for text in texts:
+        out += ("" if not out or ord(text[0]) > 0x1700 else " ") + text
+    return out
+
+
+def join_clauses(lines: list[dict]) -> list[dict]:
+    """Clauses of one heard line stay apart only when both voices are clear and different. A doubtful clause goes back and needs a person."""
+    out: list[dict] = []
+    for line in lines:
+        for key, value in (("confidence", 0.0), ("turns", []), ("overlap", False)):  # no speaker analysis
+            line.setdefault(key, value)
+        last = out[-1] if out else None
+        if not last or last["heard"] != line["heard"]:
+            out.append(line)
+            continue
+        same = line.get("group") == last.get("group")
+        if not same and min(line["confidence"], last["confidence"]) >= 0.75:
+            out.append(line)
+            continue
+        main = max(last, line, key=lambda x: (x["confidence"] > 0, x["end"] - x["start"]))
+        merged = {k: main[k] for k in main if k in ("speaker", "analysis_id", "group", "voice", "preset", "character_id", "emotion")}
+        for k in ("speaker", "analysis_id", "group", "voice", "preset", "character_id", "emotion"):
+            last.pop(k, None)
+        confidence = main["confidence"] if same else min(main["confidence"], 0.6)
+        last.update(merged, end=line["end"], source=_sentence([last["source"], line["source"]]), turns=[*last["turns"], *line["turns"]][:32],
+                    confidence=confidence, review=confidence < 0.75, overlap=last["overlap"] or line["overlap"])
+    for line in out:
+        line.pop("heard", None)
+    return out
+
+
 def join_short(lines: list[dict]) -> list[dict]:
     """"Emo?" and "Emo!" of one speaker are one breath for a dubbing voice. Different or unknown speakers are never joined."""
     out: list[dict] = []
@@ -125,7 +180,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError("Select an episode up to three hours long")
     language = audio[req.audio_index].get("tags", {}).get("language", "")
     ctx.progress(2, "Reading episode subtitles")
-    source_key = fingerprint("source-v1", req.asset_id, req.audio_index, req.speech_only, ctx.settings.whisper_model, *(["words-v2"] if req.continuous else []))
+    source_key = fingerprint("source-v1", req.asset_id, req.audio_index, req.speech_only, ctx.settings.whisper_model, *(["words-v4"] if req.continuous else []))
     stored = checkpoint(ctx, "transcript", source_key)
     cues = stored["cues"] if stored else [] if req.speech_only else _subtitles(ctx, src, streams, language)
     source = stored["source"] if stored else "subtitles" if cues else "whisper"
@@ -162,7 +217,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         if text and end > start:
             if len(text) > 1000:
                 raise ProviderError("Dialogue exceeds 1,000 characters in a single cue. Split the source subtitles.")
-            lines.append({"start": start, "end": end, "source": text, "text": "", "emotion": ""})
+            lines.append({"start": start, "end": end, "source": text, "text": "", "emotion": "", **({"parts": cue["parts"]} if cue.get("parts") else {})})
     if not lines:
         raise ProviderError("No dialogue found. Check the selected audio track or supply subtitles.")
     if len(lines) > MAX_EPISODE_LINES:
@@ -170,6 +225,10 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
     if not stored:
         checkpoint(ctx, "transcript", source_key, {"cues": cues, "source": source, "unheard": unheard})
     lines.sort(key=lambda x: x["start"])
+    if req.continuous and source == "whisper":
+        lines = cut_clauses(lines)
+    for line in lines:
+        line.pop("parts", None)
     request = episode_voices.SourceVoices(asset_id=req.asset_id, authorized=True, audio_index=req.audio_index,
                                           turns=[episode_voices.Turn(start=x["start"], end=x["end"]) for x in lines])
     try:
@@ -194,7 +253,7 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             line.update({"preset": chosen} if len(chosen) == 32 else {"voice": EDGE.get(chosen, chosen or None)})
         line["emotion"] = result.get("emotions", {}).get(i, "")
     if req.continuous and source == "whisper":
-        lines = join_short(lines)
+        lines = join_short(join_clauses(lines))
     for i, line in enumerate(lines, 1):
         if line["speaker"].startswith("?"):
             line["speaker"] = f"?{i}"

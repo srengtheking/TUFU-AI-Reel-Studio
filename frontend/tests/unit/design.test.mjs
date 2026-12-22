@@ -8,7 +8,7 @@ const noComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/
 
 test("flat colours only: no gradients, glows or glass effects", () => {
   const banned = /(linear|radial|conic)-gradient|<(linear|radial)Gradient|box-shadow|boxShadow|drop-shadow|backdrop-filter|backdropFilter|text-shadow/;
-  assert.deepEqual(files(SRC, /\.(jsx?|css)$/).filter((f) => !f.endsWith("login.css") && banned.test(noComments(readFileSync(f, "utf8")))), []);
+  assert.deepEqual(files(SRC, /\.(jsx?|css)$/).filter((f) => banned.test(noComments(readFileSync(f, "utf8")))), []);
 });
 test("no browser dialogs: confirmations use the shared dialog", () => {
   assert.deepEqual(files(SRC, /\.jsx?$/).filter((f) => /window\.(confirm|prompt|alert)\(/.test(readFileSync(f, "utf8"))), []);

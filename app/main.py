@@ -71,7 +71,7 @@ def create_app() -> FastAPI:
                 return JSONResponse({"detail": "Requests from other websites are refused"}, status_code=403)
         return await call_next(request)
 
-    from .auth import install
+    from .owner import install
     install(app)
 
     @app.middleware("http")

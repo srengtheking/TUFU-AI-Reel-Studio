@@ -248,3 +248,17 @@ def test_gemini_usage_is_counted_only_inside_a_job():
     finally:
         gemini.usage.reset(token)
     assert total == {"m": {"requests": 2, "input_tokens": 10, "output_tokens": 7}}
+
+
+def test_a_name_left_in_latin_letters_is_refused_but_an_abbreviation_is_not(settings, monkeypatch):
+    from app import khmer_quality as q
+    from app.providers import llm
+
+    monkeypatch.setattr(q, "can_judge", lambda s: True)
+    monkeypatch.setattr(q, "judge", lambda *a, **k: [])
+    monkeypatch.setattr(llm, "generate_json", lambda *a, **k: {"lines": [
+        {"id": 0, "khmer": "Qin Xu ខ្ញុំទៅផ្ទះវិញ។", "names": [{"source": "Who", "khmer": "នរណា"}]}, {"id": 1, "khmer": "CEO ខ្ញុំទៅផ្ទះវិញ។"}]})
+    found = {}
+    texts, issues = q.polish_lines(settings, [{"source": x, "who": "A"} for x in ("Who, Qin Xu? I go home.", "CEO, I go home.")], translate=True, spellings=found)
+    assert texts == ["", "CEO ខ្ញុំទៅផ្ទះវិញ។"] and found == {}
+    assert [(x["line"], x["quote"]) for x in issues] == [(0, "Qin Xu")] and "Khmer letters" in issues[0]["why"]

@@ -44,11 +44,7 @@ def media_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture()
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.auth.attempts", {})
-    monkeypatch.setattr("app.auth.TLS", tmp_path / "tls")
-    for setting in ("STUDIO_FREE_TRIAL_ENABLED", "STUDIO_FREE_TRIAL_DAYS", "STUDIO_PUBLIC_REGISTRATION", "STUDIO_LICENSE_ACTIVATION_ENABLED"):
-        monkeypatch.delenv(setting, raising=False)
-    monkeypatch.delenv("STUDIO_GOOGLE_ID", raising=False)
+    monkeypatch.delenv("STUDIO_BIND", raising=False)
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("NVENC_ENABLED", "false")  # tests encode with libx264; NVENC logic is tested with fakes
     monkeypatch.setenv("HARDWARE_PROFILE", "AUTO")
@@ -105,20 +101,7 @@ def client(settings):
 
     from app.main import create_app
 
-    import secrets
-    import time
-    from app.auth import digest
-    from app.db import session
-
-    proof = secrets.token_urlsafe()
-    with session(settings) as db:
-        db.execute("INSERT INTO studio_setup VALUES (?,?)", (digest(proof), time.time() + 60))
-    with TestClient(create_app(), base_url="https://testserver", headers={"Origin": "https://testserver"}) as c:
-        secret = secrets.token_urlsafe()
-        result = c.post("/api/auth/setup", headers={"X-Tufu-Session": "1"}, json={
-            "username": "owner", "full_name": "Test", "email": "owner@example.test", "proof": proof,
-            "password": secret, "confirm": secret})
-        assert result.status_code == 200
+    with TestClient(create_app(), base_url="http://localhost", headers={"Origin": "http://localhost"}) as c:
         yield c
 
 

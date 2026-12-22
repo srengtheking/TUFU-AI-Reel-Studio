@@ -99,9 +99,43 @@ Review film: the whole 10:54, 75 of 86 lines, Proog with the clone, Emo with Edg
 - Estimate for a two-hour film, not measured: 11 times these numbers, roughly 10 hours, most of it cloned speech and separation.
 - The worker container was killed while real voices were made. After 44 s the job went on as attempt 2 with the finished line kept. A restart of Docker Desktop itself was not tried.
 
+## Second film: Chinese drama, 5 and 30 minutes (2026-12-22)
+
+Eleven speakers, lines from the English subtitles in the picture, Edge for the two leads, designed voices for nine others. No actor was cloned. The cast was set from 379 hand labels, most of them made from the dialogue and not from the picture.
+
+| | 5 min | 30 min |
+|---|---|---|
+| lines / dubbed / too long | 77 / 62 / 15 | 457 / 410 / 47 |
+| lines whose voice failed | 0 | 0 |
+| speakers: confident lines right | 35 of 36 | 155 of 161 |
+| speakers: all labelled lines right once the groups are named | - | 317 of 379 (84 %) |
+| lines marked for a person after the analysis | - | 281 |
+| flagged takes in the final report | 9 | 55 |
+| Khmer track / original | -17.4 / -15.9 LUFS | -17.1 / -15.5 LUFS |
+| picture | identical | identical |
+| offset of the background | - | 2 ms at 14 of 14 places |
+
+- **Recognition of Chinese is weak**: Whisper `small` got 78 % of the characters of the subtitles. A film without subtitles needs a larger model.
+- **Khmer**: 453 of 457 lines in the first pass. The film review reported 96 lines, 45 as errors, mostly "you" for the wrong sex. 8 of its 45 corrections were wrong and were taken back by the developer AI, not by a Khmer speaker.
+- **Amounts were ten times too high** in 4 of 5 sums ("30K" as 300,000). They are now compared with the source.
+- **Songs, laughter and murmurs were removed with the speech**: up to 28 dB quieter where nobody speaks. The film now keeps its own sound there (64 places, 591 s). Correlation with the original at 14 places: 0.09 to 0.94 before, 0.96 to 1.00 after.
+
+| step, 30 minutes of film | time |
+|---|---|
+| analysis | 1,788 s |
+| story notes, translation, review, shorter lines | 40, 857, 203 and 175 s |
+| voices, one online line at a time | 7,454 s, of which 92 min waiting for Edge |
+| voices again for 84 lines, three online lines at a time | 390 s |
+| film with all checks / again with checked takes | 2,034 s / 559 s |
+
+- Online lines per minute: 2.7 before and 7.5 with three at a time (25 lines, one short measurement).
+- About 200 Gemini requests on the free quota. The main writing model had no quota left; `gemini-3.1-flash-lite` wrote the Khmer.
+- Peaks: worker 2.4 GB, voice cleaner 3.0 GB, GPU 3,952 of 4,096 MB. Files: 0.9 GB.
+- **Estimate for all 2 h 54 min, not measured**: 13 to 21 hours, about 1,200 Gemini requests, 5 to 6 GB, and about 1,600 lines whose speaker a person has to check.
+
 ## Not verified
 
-- Three or more characters, real crying, laughing, whispering, fighting and people talking at the same time.
-- A 30-minute episode and a complete two-hour film.
+- Real crying, whispering, fighting and people talking at the same time.
+- A complete two-hour film.
 - Cloning from a reference in another language, and more than one cloned character.
 - The Khmer itself: meaning, naturalness, pronunciation and emotion, by a native listener.
