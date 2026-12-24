@@ -92,6 +92,7 @@ class Settings:
     max_attempts: int = 2
     heartbeat_stale_s: int = 45
     worker_mode: str = "embedded"  # embedded | external | off
+    worker_text_lane: bool = True  # film texts are written while another job renders
     ffmpeg_threads: int = 2
     render_parallel: int = 2  # scene clips rendered at the same time (each ffmpeg uses ffmpeg_threads)
     retention_days: int = (
@@ -123,6 +124,7 @@ class Settings:
     # AI Voice Cleaner (services/voiceclean: Demucs, Silero VAD, DeepFilterNet; optional, local, free)
     voiceclean_url: str = ""
     voiceclean_timeout: int = 1800
+    separate_gpu_url: str = "auto"  # sound separation on Windows with the GPU (services/separate); used while it runs
     voice_cleaner_enabled: bool = True
     voice_auto_clean_enabled: bool = True  # clean automatically when interference is measured
     voice_remove_background_music: bool = True
@@ -336,6 +338,7 @@ def get_settings() -> Settings:
         job_timeout_s=_int("JOB_TIMEOUT_S", 3600),
         max_attempts=_int("MAX_ATTEMPTS", 2),
         worker_mode=os.getenv("WORKER_MODE", "embedded"),
+        worker_text_lane=_bool("WORKER_TEXT_LANE", True),
         ffmpeg_threads=_int("FFMPEG_THREADS", 2),
         render_parallel=max(1, min(8, _int("RENDER_PARALLEL", 2))),
         retention_days=_int("RETENTION_DAYS", 0),
@@ -357,6 +360,7 @@ def get_settings() -> Settings:
         imagegen_timeout=_int("IMAGEGEN_TIMEOUT", 900),
         voiceclean_url=_loopback(os.getenv("VOICECLEAN_URL", "").strip().rstrip("/")),
         voiceclean_timeout=_int("VOICECLEAN_TIMEOUT", 1800),
+        separate_gpu_url=os.getenv("SEPARATE_GPU_URL", "auto").strip().rstrip("/") or "auto",
         voice_cleaner_enabled=_bool("VOICE_CLEANER_ENABLED", True),
         voice_auto_clean_enabled=_bool("VOICE_AUTO_CLEAN_ENABLED", True),
         voice_remove_background_music=_bool("VOICE_REMOVE_BACKGROUND_MUSIC", True),

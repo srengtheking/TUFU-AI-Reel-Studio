@@ -7,6 +7,7 @@ Nothing here edits the project document: results are proposals the owner applies
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from collections import deque
@@ -14,6 +15,7 @@ from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextvars import copy_context
 from dataclasses import replace
+from statistics import median
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -23,11 +25,12 @@ from .. import amounts, khmer_quality
 from ..config import Settings, get_settings
 from ..context import JobContext
 from ..db import session
+from ..media import khmer_dict
 from ..media.ffmpeg import FFmpegError, media_info
 from ..providers import ProviderError, gemini, tts, voxcpm
 from ..repository import JobRepo
-from . import common, voice_director
-from .anime import MAX_TEMPO, Line, checkpoint_take, give_room, line_voice
+from . import common, devmode, voice_director
+from .anime import Line, checkpoint_take, give_room, line_voice
 from .movie_dubbing import (
     Character,
     Cue,
@@ -42,6 +45,7 @@ from .movie_dubbing import (
     require_project,
     source_key,
 )
+from .timing import Place, arrange
 from .translate import wrong_letters
 
 router = APIRouter(prefix="/api/assistant/dubbing-projects")
@@ -55,8 +59,10 @@ SCENE_CHARS = 5000
 class DirectorIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    task: Literal["story", "translate", "review"]
+    task: Literal["story", "translate", "review", "fit", "speakers", "act"]
     consent: StrictBool
+    authorized: StrictBool = False  # for "fit", which speaks its proposals
+    online_voice: StrictBool = False
     scenes: list[Id] = Field(default_factory=list, max_length=5000)
     cues: list[Id] = Field(default_factory=list, max_length=5000)
 
@@ -121,6 +127,12 @@ def times(movie: Movie) -> dict[str, float]:
     lines = [Line.model_construct(cue_id=c.id, start=c.start, end=c.end, room=0.0) for c in movie.lines]
     give_room(lines)
     return {str(x.cue_id): x.seconds for x in lines}
+
+
+def placement(movie: Movie, seconds: dict[str, float]) -> dict[str, Place | None]:
+    """Where the finished takes go in the film. A line without a take keeps its own time."""
+    ordered = sorted(movie.lines, key=lambda x: x.start)
+    return {c.id: place for c, place in zip(ordered, arrange([(c.start, c.end, seconds.get(c.id)) for c in ordered], speakers=[c.character for c in ordered]), strict=True)}
 
 
 def take_input(line: Line, glossary: dict[str, str]) -> str:
@@ -195,15 +207,16 @@ def cue_states(settings: Settings, pid: str, movie: Movie) -> dict[str, dict]:
                     state="failed", problem=take["problem"], detail=take["detail"]
                 )
             else:
-                speed = max(1.0, take["seconds"] / allowed[cue.id])
-                info.update(
-                    state="failed" if speed > MAX_TEMPO else "ready",
-                    seconds=round(take["seconds"], 2),
-                    speed=round(speed, 3),
-                )
-                if speed > MAX_TEMPO:
-                    info["problem"] = "long"
+                info.update(state="ready", seconds=take["seconds"])
         states[cue.id] = info
+    places = placement(movie, {k: x["seconds"] for k, x in states.items() if "seconds" in x})
+    for key, info in states.items():
+        if "seconds" in info:
+            place = places[key]
+            info["speed"] = place.tempo if place else round(info["seconds"] / allowed[key], 3)
+            info["seconds"] = round(info["seconds"], 2)
+            if not place:
+                info.update(state="failed", problem="long")
     return states
 
 
@@ -322,9 +335,11 @@ def start_director(pid: Id, b: DirectorIn) -> dict:
 
     if not b.consent:
         raise HTTPException(403, "Confirm sharing dialogue with Gemini")
+    if b.task == "fit" and not b.authorized:
+        raise HTTPException(403, "Confirm permission for the performances")
     s = get_settings()
     movie = load_memory(s, pid)
-    if b.task != "story" and movie.target != "km":
+    if b.task not in ("story", "speakers") and movie.target != "km":
         raise HTTPException(
             422, "Movie direction writes Khmer. Use Translator for other languages."
         )
@@ -332,7 +347,7 @@ def start_director(pid: Id, b: DirectorIn) -> dict:
         _cloud(s)
     except ProviderError as exc:
         raise HTTPException(503, str(exc)) from exc
-    title = {"story": "Story notes · ", "translate": "Khmer dialogue · ", "review": "Khmer review · "}[b.task] + movie.title
+    title = {"story": "Story notes · ", "translate": "Khmer dialogue · ", "review": "Khmer review · ", "fit": "Lines that are too long · ", "speakers": "Speakers from the dialogue · ", "act": "Acting · "}[b.task] + movie.title
     return job_out(
         JobRepo(s).create(
             "dub_director",
@@ -365,7 +380,9 @@ def run_director(ctx: JobContext) -> tuple[list[str], dict]:
     require_project(ctx.settings, ctx.params["project_id"], ctx.params["asset_id"])
     if not ctx.params.get("consent"):
         raise ProviderError("Confirm sharing dialogue with Gemini")
-    return {"story": _story, "translate": _translate, "review": _review}[ctx.params["task"]](ctx)
+    from .acting import run_act
+
+    return {"act": run_act, "story": _story, "translate": _translate, "review": _review, "fit": _fit, "speakers": _speakers}[ctx.params["task"]](ctx)
 
 
 STORY_SCHEMA = {
@@ -436,6 +453,8 @@ def _story(ctx: JobContext) -> tuple[list[str], dict]:
         ):
             parts.append([])
         parts[-1].append(block)
+    # Asked for "the whole story so far" the model tells only the latest part, so the parts are put together here.
+    share = max(120, min(600, 3900 // len(parts)))
     recap: dict = {"plot": "", "genre": "", "tone": ""}
     summaries: dict[str, str] = {}
     people: dict[str, dict] = {}
@@ -449,14 +468,14 @@ def _story(ctx: JobContext) -> tuple[list[str], dict]:
         ctx.check()
         ctx.progress(2 + 96 * i / len(parts), f"Reading the story {i + 1}/{len(parts)}")
         text = "\n\n".join(f"[SCENE {n}]\n{body}" for n, _, body in part)
-        key = fingerprint("story-v2", recap, text, cast, movie.glossary)
+        key = fingerprint("story-v3", recap, text, cast, movie.glossary)
         answer = checkpoint(ctx, "story", key)
         if answer is None:
             answer = llm.generate_json(
                 s,
                 (
                     "You prepare notes for the translators of a film dub. Read this part of the dialogue and continue the notes in plain English. "
-                    "plot: the whole story so far, including the earlier recap, at most 1200 characters. genre and tone: a few words. "
+                    f"plot: only what happens in this part, not the earlier recap again, two or three sentences, at most {share} characters. genre and tone: a few words. "
                     "scenes: one entry per scene number, at most 250 characters, with the situation and the mood. "
                     "characters: only what the dialogue shows. relationships: who the others are to this person, age and rank when stated, "
                     "because Khmer pronouns depend on it. Leave a field empty when the dialogue does not say it. "
@@ -470,7 +489,7 @@ def _story(ctx: JobContext) -> tuple[list[str], dict]:
                     + common.untrusted("GLOSSARY", json.dumps(movie.glossary | spellings, ensure_ascii=False), 3000)
                     + "\n"
                     + common.untrusted(
-                        "EARLIER RECAP", json.dumps(recap, ensure_ascii=False), 1800
+                        "EARLIER RECAP", json.dumps(recap, ensure_ascii=False), 4600
                     )
                     + "\n"
                     + common.untrusted("DIALOGUE", text, STORY_CHARS + 2000)
@@ -480,10 +499,11 @@ def _story(ctx: JobContext) -> tuple[list[str], dict]:
                 temperature=0.2,
             )
             checkpoint(ctx, "story", key, answer)
-        limits = {"plot": 1500, "genre": 80, "tone": 80}
-        recap = {
-            k: (str(answer.get(k) or "").strip() or recap[k])[:size]
-            for k, size in limits.items()
+        told = str(answer.get("plot") or "").strip()
+        if len(told) > share:
+            told = told[:share].rpartition(". ")[0].strip() + "." if ". " in told[:share] else told[:share].rpartition(" ")[0]
+        recap = {"plot": f"{recap['plot']} {told}".strip()[:4000]} | {
+            k: (str(answer.get(k) or "").strip() or recap[k])[:80] for k in ("genre", "tone")
         }
         by_number = {n: scene.id for n, scene, _ in part}
         for row in answer.get("scenes") or []:
@@ -540,6 +560,7 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
     wanted, scenes = set(ctx.params.get("cues") or []), set(
         ctx.params.get("scenes") or []
     )
+    reach = devmode.allowed(ctx.settings, pid, movie.lines, wanted)
     with session(ctx.settings) as db:
         memory = {
             (r["source_key"], r["character"]): r["target"]
@@ -558,7 +579,7 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
         todo = [
             c
             for c in cues
-            if c.source.strip() and (c.id in wanted if wanted else not c.text.strip())
+            if c.source.strip() and c.id in reach and (c.id in wanted if wanted else not c.text.strip())
         ]
         fresh = []
         for cue in todo:
@@ -689,6 +710,126 @@ def _translate(ctx: JobContext) -> tuple[list[str], dict]:
     }
 
 
+SPEAKER_SCHEMA = {
+    "type": "object",
+    "required": ["lines"],
+    "properties": {
+        "lines": {
+            "type": "array",
+            "items": {"type": "object", "required": ["id", "who"], "properties": {"id": {"type": "integer"}, "who": {"type": "string"}}},
+        }
+    },
+}
+SPEAKER_LINES = 40
+VOICE_LEAD = 0.10  # with one model only, the voice must be this much closer than the next character's (docs/DUBBING_ACCEPTANCE.md)
+
+
+def lonely(cues: list[Cue]) -> set[str]:
+    """Short lines of somebody who says nothing else in the scene, in the middle of a conversation of others. Speaker analysis was sure of them and wrong:
+    the father of a film asked one question in an office he never enters."""
+    out = set()
+    for c in cues:
+        near = [x for x in cues if x is not c and abs(x.start - c.start) < 45]
+        if c.end - c.start < 3.5 and all(x.character != c.character for x in near) and sum(abs(x.start - c.start) < 20 for x in near) >= 3:
+            out.add(c.id)
+    return out
+
+
+def _pitches(movie: Movie) -> tuple[dict[str, float], dict[str, float]]:
+    """Measured pitch of every line, and the usual one of every character."""
+    line = {c.id: median(hz) for c in movie.lines if (hz := [t.pitch_hz for t in c.turns if t.pitch_hz])}
+    who: dict[str, list[float]] = {}
+    for c in movie.lines:
+        if c.id in line and not c.review:
+            who.setdefault(c.character, []).append(line[c.id])
+    return line, {k: median(v) for k, v in who.items() if len(v) >= 3}
+
+
+def _other_voice(cue: Cue, to: str, line: dict[str, float], usual: dict[str, float]) -> bool:
+    """The line is clearly too high or too low for the proposed person. Two models that read the words cannot know that."""
+    return cue.id in line and to in usual and abs(12 * math.log2(line[cue.id] / usual[to])) > 6
+
+
+def _speakers(ctx: JobContext) -> tuple[list[str], dict]:
+    """Who says the lines whose voice was not clear? Two models read the conversation without seeing each other's answer. Only when both name
+    the same character it becomes a proposal. A voice that was recognised with confidence is never questioned here.
+
+    ``sure``: the sound of the line names the same person as the dialogue. 129 of 131 such lines were right; nobody has to look at them."""
+    from ..providers import llm, ollama
+    from .movie_speakers import line_voices
+
+    s = ollama.km_settings(_cloud(ctx.settings))
+    movie = load_memory(ctx.settings, ctx.params["project_id"])
+    names = {c.id: c.name for c in movie.characters}
+    by_name = {c.name.casefold(): c.id for c in movie.characters}
+    alone = lonely(movie.lines)
+    height, usual = _pitches(movie)
+    wanted, scenes = set(ctx.params.get("cues") or []), set(ctx.params.get("scenes") or [])
+    chosen = {c.id for scene, cues in scene_groups(movie) if not scenes or scene.id in scenes for c in cues
+              if c.source.strip() and (c.id in wanted if wanted else c.review or c.id in alone)}
+    if not chosen or len(movie.characters) < 2:
+        raise ProviderError("There are no uncertain lines to assign, or fewer than two characters.")
+    people = [{"name": c.name, "about": " ".join(x for x in (c.identity, c.relationships) if x)[:300]} for c in movie.characters]
+    ordered = [c for c in sorted(movie.lines, key=lambda x: x.start) if c.source.strip()]
+    batches = []
+    at = 0
+    while at < len(ordered):
+        batch = ordered[at : at + SPEAKER_LINES]
+        if any(c.id in chosen for c in batch):
+            batches.append((max(0, at - 6), at, at + len(batch)))  # some lines before, so the conversation has a beginning
+        at += SPEAKER_LINES
+    voices = line_voices(ctx, movie)
+    sure: list[str] = []
+    moves: dict[str, dict] = {}
+    confirmed: list[str] = []
+    undecided: list[str] = []
+    failed: list[dict] = []
+    for number, (first, begin, end) in enumerate(batches):
+        ctx.check()
+        ctx.progress(2 + 96 * number / len(batches), f"Speakers · part {number + 1}/{len(batches)}")
+        cues = ordered[first:end]
+        asked = {i: c for i, c in enumerate(cues) if c.id in chosen and first + i >= begin}
+        rows = [{"id": i, "at": round(c.start, 1), "who": "?" if c.id in chosen else names[c.character], "says": c.source[:400]} for i, c in enumerate(cues)]
+        summary = next((x.summary for x in sorted(movie.scenes, key=lambda x: -x.start) if x.start <= cues[0].start), "")
+        answers = []
+        try:
+            for judge in (False, True):
+                key = fingerprint("speakers-v1", judge, rows, people, movie.plot[:1200], summary)
+                answer = checkpoint(ctx, "speakers", key)
+                if answer is None:
+                    answer = llm.generate_json(
+                        replace(s, text_judge=True) if judge else s,
+                        "These are the lines of a film conversation in order, with their time in seconds. Find out who says each line whose who is \"?\". Use names of address, answers to "
+                        "questions, the story, how people talk and the known lines around it. A person does not call themself by name. who: exactly one name from CHARACTERS, or \"unknown\" "
+                        "when the words fit several people or a person who is not in the list. A wrong name is worse than \"unknown\". Answer every \"?\" line once and no other line.\n\n"
+                        + common.untrusted("STORY", f"{movie.plot[:1200]}\n{summary[:600]}", 2000)
+                        + "\n" + common.untrusted("CHARACTERS", json.dumps(people, ensure_ascii=False), 8000)
+                        + "\n" + common.untrusted("LINES", json.dumps(rows, ensure_ascii=False), 24000),
+                        SPEAKER_SCHEMA, system=common.GUARD, temperature=0.0,
+                    )
+                    checkpoint(ctx, "speakers", key, {"lines": answer.get("lines") or []})
+                answers.append({x["id"]: by_name.get(str(x.get("who") or "").strip().casefold()) for x in answer.get("lines") or [] if isinstance(x, dict) and type(x.get("id")) is int})
+        except ProviderError as exc:
+            failed.append({"cues": [c.id for c in asked.values()], "error": str(exc)[:300]})
+            if isinstance(exc, gemini.QuotaExceeded) or len(failed) >= 3:
+                failed += [{"cues": [c.id for c in ordered[b:e] if c.id in chosen], "error": "Not checked"} for _, b, e in batches[number + 1 :]]
+                break
+            continue
+        for i, c in asked.items():
+            one, two = (a.get(i) for a in answers)
+            heard, lead = voices.get(c.id, ("", 0.0))
+            if heard and (heard == one == two or (heard in (one, two) and lead > VOICE_LEAD)):
+                sure.append(c.id)
+                one = two = heard
+            if not one or one != two or (one != c.character and heard != one and _other_voice(c, one, height, usual)):
+                undecided.append(c.id)
+            elif one == c.character:
+                confirmed.append(c.id)
+            else:
+                moves[c.id] = {"from": c.character, "to": one}
+    return [], {"task": "speakers", "speakers": moves, "confirmed": confirmed, "sure": sure, "undecided": undecided, "failed": failed, "requires_review": True}
+
+
 REVIEW_KINDS = ("wrong_meaning", "missing_meaning", "unnatural", "pronoun", "name", "tone", "spelling")
 REVIEW_SCHEMA = {
     "type": "object",
@@ -721,12 +862,13 @@ def _review(ctx: JobContext) -> tuple[list[str], dict]:
     names = {c.id: c.name for c in movie.characters}
     spelled = khmer_quality.film_names(movie.glossary)
     wanted, scenes = set(ctx.params.get("cues") or []), set(ctx.params.get("scenes") or [])
+    reach = devmode.allowed(ctx.settings, ctx.params["project_id"], movie.lines, wanted)
     batches = []
     for scene, cues in scene_groups(movie):
         todo = [
             c
             for c in cues
-            if c.source.strip() and c.text.strip() and (not scenes or scene.id in scenes) and (not wanted or c.id in wanted)
+            if c.source.strip() and c.text.strip() and c.id in reach and (not scenes or scene.id in scenes) and (not wanted or c.id in wanted)
         ]
         batches += [(scene, todo[i : i + 20]) for i in range(0, len(todo), 20)]
     if not batches:
@@ -797,7 +939,9 @@ def _review(ctx: JobContext) -> tuple[list[str], dict]:
         ctx.check()
         ctx.progress(98, f"Shorter lines · {i + 1}/{len(long)}")
         _shorten(ctx, movie, long[i : i + BATCH], states, names, found)
-    return [], {"task": "review", "issues": found, "checked": checked, "failed": failed, "requires_review": True}
+    skipped = {q for f in failed for q in f["cues"]}
+    clean = {c.id: c.text for _, batch in batches for c in batch if c.text_open and c.id not in found and c.id not in skipped}
+    return [], {"task": "review", "issues": found, "clean": clean, "checked": checked, "failed": failed, "requires_review": True}
 
 
 def _shorten(ctx: JobContext, movie: Movie, cues: list[Cue], states: dict[str, dict], names: dict[str, str], found: dict[str, dict]) -> None:
@@ -829,6 +973,202 @@ def _shorten(ctx: JobContext, movie: Movie, cues: list[Cue], states: dict[str, d
         if usable(text) and len("".join(text.split())) < len("".join(c.text.split())) and re.findall(r"\d+", c.text) == re.findall(r"\d+", text):
             found[c.id] = {"text": c.text, "kind": "long", "severity": "error", "better": text,
                            "why": f"The take needs {states[c.id]['seconds']:.1f} s, the line has {allowed[c.id]:.1f} s."}
+
+
+OPTIONS_SCHEMA = {
+    "type": "object",
+    "required": ["lines"],
+    "properties": {
+        "lines": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "options"],
+                "properties": {"id": {"type": "integer"}, "options": {"type": "array", "items": {"type": "string"}}},
+            },
+        }
+    },
+}
+VERDICT_SCHEMA = {
+    "type": "object",
+    "required": ["options"],
+    "properties": {
+        "options": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "option", "same_meaning", "natural", "lost"],
+                "properties": {
+                    "id": {"type": "integer"},
+                    "option": {"type": "integer"},
+                    "same_meaning": {"type": "boolean"},
+                    "natural": {"type": "integer"},
+                    "lost": {"type": "string"},
+                },
+            },
+        }
+    },
+}
+FIT_BATCH = 8
+FIT_ROUNDS = 2
+KEPT = 0.7  # of the syllables: below this a shorter line is never applied by itself
+
+
+def _fit(ctx: JobContext) -> tuple[list[str], dict]:
+    """Shorter words for the lines whose voice does not fit. Several versions are written, judged by the second model and really spoken;
+    the best one that fits its place in the film is proposed. A line without such a version is reported, never dropped or cut."""
+    from ..providers import llm, ollama
+
+    if not ctx.params.get("authorized"):
+        raise ProviderError("Confirm permission for the performances")
+    s = ollama.km_settings(_cloud(ctx.settings))
+    judge = replace(s, text_judge=True)
+    pid = ctx.params["project_id"]
+    movie = load_memory(ctx.settings, pid)
+    states = cue_states(ctx.settings, pid, movie)
+    wanted, scenes = set(ctx.params.get("cues") or []), set(ctx.params.get("scenes") or [])
+    ordered = sorted(movie.lines, key=lambda x: x.start)
+    actors = {c.id: c for c in movie.characters}
+    spelled = khmer_quality.film_names(movie.glossary)
+    inside = {c.id for scene, cues in scene_groups(movie) if not scenes or scene.id in scenes for c in cues} & devmode.allowed(ctx.settings, pid, movie.lines, wanted)
+    todo = [c for c in ordered if states[c.id].get("problem") == "long" and not c.recording and c.id in inside and (not wanted or c.id in wanted)]
+    seconds: dict[str, float] = {k: x["seconds"] for k, x in states.items() if x.get("seconds")}
+    room = _windows(ordered)
+    notes: dict[str, str] = {}
+    found: dict[str, dict] = {}
+    error = ""
+
+    def fits(cue: Cue, spoken: float) -> bool:
+        i = ordered.index(cue)
+        near = ordered[max(0, i - 15) : i + 16]
+        who = [c.character for c in near]
+        places = arrange([(c.start, c.end, spoken if c is cue else seconds.get(c.id)) for c in near], speakers=who)
+        others = arrange([(c.start, c.end, None if c is cue else seconds.get(c.id)) for c in near], speakers=who)
+        # The new line may not push another line out of the film.
+        return places[near.index(cue)] is not None and sum(p is None for p in places) <= sum(p is None for p in others)
+
+    for turn in range(FIT_ROUNDS):
+        open_lines = [c for c in todo if c.id not in found]
+        for at in range(0, len(open_lines), FIT_BATCH):
+            ctx.check()
+            batch = open_lines[at : at + FIT_BATCH]
+            ctx.progress(2 + 96 * (turn + at / len(open_lines)) / FIT_ROUNDS, f"Shorter lines · {at + 1}/{len(open_lines)}")
+            rows: list[dict] = []
+            for i, c in enumerate(batch):
+                pace = khmer_dict.syllables(c.text) / max(0.2, seconds[c.id])
+                rows.append({
+                    "id": i, "who": actors[c.character].name, "source": c.source[:1000], "khmer": c.text, "emotion": tone(c),
+                    "syllables_now": khmer_dict.syllables(c.text), "syllables_at_most": max(1, int(pace * room[c.id] * (1.05 if not turn else 0.85))),
+                    **({"problem": notes[c.id]} if c.id in notes else {}),
+                })
+            first = ordered.index(batch[0])
+            context = director(movie, rows, batch[0].start, "\n".join(f"{actors[c.character].name}: {c.text}" for c in ordered[max(0, first - 4) : first] if c.text))
+            key = fingerprint("fit-v3", rows, context, turn)
+            answer = checkpoint(ctx, "fit", key)
+            try:
+                if answer is None:
+                    answer = checkpoint(ctx, "fit", key, _short_options(s, judge, movie, rows, context, spelled, llm)) or {}
+            except gemini.QuotaExceeded as exc:
+                error = str(exc)
+                break
+            except ProviderError as exc:
+                error = str(exc)[:300]
+                continue
+            for i, c in enumerate(batch):
+                for option in answer["options"].get(str(i), []):
+                    ctx.check()
+                    new = c.model_copy(update={"text": option["text"]})
+                    line = as_line(new, actors[c.character])
+                    try:
+                        spec = line_voice(ctx.settings, line, bool(ctx.params.get("online_voice")))
+                        spoken = media_info(checkpoint_take(ctx, spec, line.text, ctx.work / f"fit-{turn}-{at}-{i}.mp3", line)).duration
+                    except (ProviderError, FFmpegError) as exc:
+                        error = str(exc)[:300]
+                        continue
+                    if not fits(c, spoken):
+                        notes[c.id] = f"{option['text']} took {spoken:.1f} s, the line has {room[c.id]:.1f} s"
+                        continue
+                    found[c.id] = {"text": c.text, "kind": "long", "severity": "error", "better": option["text"], "natural": option["natural"],
+                                   "seconds": round(spoken, 2), "lost": option["lost"],
+                                   "why": f"Spoken in {spoken:.1f} s instead of {seconds[c.id]:.1f} s; it fits its place in the film."
+                                          + (f" It no longer says: {option['lost']}. Decide yourself." if option["lost"] else "")}
+                    seconds[c.id] = spoken
+                    break
+        if error and "quota" in error.lower():
+            break
+    return [], {
+        "task": "fit", "issues": found, "checked": len(todo), "held": [c.id for c in todo if c.id not in found], "error": error, "requires_review": True,
+    }
+
+
+def _windows(ordered: list[Cue]) -> dict[str, float]:
+    """The longest time each line could get if its neighbours keep their own time."""
+    from .timing import GAP_S, LEAD_S, MAX_TEMPO, RUN_S, SHORTEST_S
+
+    out = {}
+    for i, c in enumerate(ordered):
+        before = ordered[i - 1].end + GAP_S if i else 0.0
+        after = ordered[i + 1].start - GAP_S if i + 1 < len(ordered) else math.inf
+        begin = min(c.start, max(c.start - LEAD_S, before))
+        out[c.id] = max(0.3, (max(c.end, min(c.end + max(RUN_S, c.start + SHORTEST_S - c.end), after)) - begin) * MAX_TEMPO)
+    return out
+
+
+def _short_options(s: Settings, judge: Settings, movie: Movie, rows: list[dict], context: str, spelled: tuple[str, ...], llm) -> dict:
+    people = "\n".join(dict.fromkeys(f"{x['who']}: {x['character_notes']}" for x in rows if x.get("character_notes")))
+    table = common.untrusted("LINES", json.dumps([{k: v for k, v in x.items() if k != "character_notes"} for x in rows], ensure_ascii=False), 16000)
+    scene = common.untrusted("STORY AND NAMES", context, 1800) + "\n" + (common.untrusted("CHARACTERS", people, 4000) + "\n" if people else "")
+    written = llm.generate_json(
+        s,
+        "You write Khmer dialogue for a film dub. Each line below is too long for the picture. Write 5 different shorter versions as a Cambodian actor "
+        "would say them, from closest in meaning to shortest. Stay within syllables_at_most. Drop filler words, a subject that is clear, or a polite particle first; "
+        "use a shorter everyday word or idiom. Keep names, amounts, numbers, negation and the fact that matters for the story. "
+        "Never leave a sentence unfinished, never add anything. Khmer script only. Keep numbers written as they are.\n\n" + scene + table,
+        OPTIONS_SCHEMA, system=common.GUARD, temperature=0.6,
+    )
+    options: dict[int, list[str]] = {}
+    for x in written.get("lines") or []:
+        if not isinstance(x, dict) or type(x.get("id")) is not int or not 0 <= x["id"] < len(rows):
+            continue
+        row = rows[x["id"]]
+        for text in x.get("options") or []:
+            text = " ".join(str(text).split())
+            if (usable(text) and text != row["khmer"] and not khmer_quality.latin_words(text) and not amounts.fault(row["source"], text)
+                    and re.findall(r"\d+|[០-៩]+", row["khmer"]) == re.findall(r"\d+|[០-៩]+", text)
+                    and not any(i["severity"] == "error" for i in khmer_quality.rules(text, spelled)["issues"])):
+                options.setdefault(x["id"], []).append(text)
+    asked = [{"id": i, "option": k, "source": rows[i]["source"], "who": rows[i]["who"], "khmer": text} for i, texts in options.items() for k, text in enumerate(texts)]
+    if not asked:
+        return {"options": {}}
+    verdict = llm.generate_json(
+        judge,
+        "You are a strict Cambodian dubbing director. Each entry is a shortened Khmer version of a film line. same_meaning: true only when the audience "
+        "still learns what the source line says in its scene: who, what, names, amounts, a negation, an order or a question. A shorter wording is fine, a lost fact is not. "
+        "natural: 0 to 10, how a Cambodian would really say it aloud to this person. lost: every place, person, name, time, amount or reason of the source that the version no longer "
+        "says, in a few English words, also when same_meaning is true; an empty text when nothing is missing. Judge every entry.\n\n"
+        + scene + common.untrusted("VERSIONS", json.dumps(asked, ensure_ascii=False), 24000),
+        VERDICT_SCHEMA, system=common.GUARD, temperature=0.1,
+    )
+    good: dict[str, list[dict]] = {}
+    for x in verdict.get("options") or []:
+        if isinstance(x, dict) and x.get("same_meaning") is True and type(x.get("natural")) is int and x["natural"] >= 6:
+            texts = options.get(x.get("id"), []) if type(x.get("id")) is int else []
+            if type(x.get("option")) is int and 0 <= x["option"] < len(texts):
+                good.setdefault(str(x["id"]), []).append({"text": texts[x["option"]], "natural": min(10, x["natural"]), "lost": _missing(x.get("lost")) or _thinner(rows[x["id"]]["khmer"], texts[x["option"]])})
+    for group in good.values():
+        group.sort(key=lambda o: (bool(o["lost"]), -o["natural"]))  # a complete line always comes before one that says less
+    return {"options": good}
+
+
+def _thinner(whole: str, short: str) -> str:
+    """The second model overlooks losses ("back to the office" became "back", nothing missing). A line that lost a third of its syllables is for a person."""
+    return "" if khmer_dict.syllables(short) >= KEPT * khmer_dict.syllables(whole) else "about a third of the line or more"
+
+
+def _missing(said: object) -> str:
+    """What a shorter line no longer says, or an empty text."""
+    text = " ".join(str(said or "").split())[:120]
+    return "" if text.strip(" .-").lower() in ("", "none", "nothing", "nothing missing", "n/a", "no") else text
 
 
 def tone(cue: Cue) -> str:
@@ -908,12 +1248,14 @@ def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
     allowed = times(movie)
     actors = {c.id: c for c in movie.characters}
     wanted, scenes = set(p.get("cues") or []), set(p.get("scenes") or [])
+    reach = devmode.allowed(ctx.settings, pid, movie.lines, wanted)
     work = [
         (n, scene, cue)
         for n, (scene, cues) in enumerate(scene_groups(movie), 1)
         if not scenes or scene.id in scenes
         for cue in cues
-        if (not wanted or cue.id in wanted)
+        if cue.id in reach
+        and (not wanted or cue.id in wanted)
         and (not p.get("character") or cue.character == p["character"])
         and states[cue.id]["state"] not in ("untranslated", "uncast")
         and (
@@ -947,7 +1289,7 @@ def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
         online = _online(lines[i])
         streaks[online] = streaks[online] + 1 if exc else 0
         detail = str(exc) if exc else ""
-        problem = "synthesis" if exc else "long" if seconds / lines[i].seconds > MAX_TEMPO else ""
+        problem = "synthesis" if exc else ""
         record_take(ctx, lines[i], movie.glossary, seconds, detail and "synthesis", detail)
         if problem:
             problems[i] = {"scene": scene.id, "cue": cue.id, "problem": problem, "detail": detail[:300]}
@@ -980,6 +1322,11 @@ def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
             ctx.check()
             for result in waiting.ready(1.0):
                 finish(*result)
+    # Whether a take fits is known when its neighbours are spoken.
+    after = cue_states(ctx.settings, pid, movie)
+    for i, (_, scene, cue) in enumerate(work):
+        if i not in problems and after[cue.id].get("problem") == "long":
+            problems[i] = {"scene": scene.id, "cue": cue.id, "problem": "long", "detail": ""}
     skipped = sum(
         states[c.id]["state"] in ("untranslated", "uncast") for c in movie.lines
     )

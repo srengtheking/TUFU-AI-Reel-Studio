@@ -87,7 +87,7 @@ def _update(settings: Settings, pid: str, **f) -> None:
 # ------------------------------------------------------------------ video helpers
 def video_path(settings: Settings, video_job_id: str, name: str) -> Path:
     job = JobRepo(settings).get(video_job_id)
-    if job and job["kind"] == "anime_dub":
+    if job and job["kind"] in ("anime_dub", "episode_cut"):
         raise PublishError("Episode review copies cannot be published")
     if not job or job["status"] != "done":
         raise PublishError("The video job is not finished")

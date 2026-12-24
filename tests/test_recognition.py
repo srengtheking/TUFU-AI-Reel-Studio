@@ -1,0 +1,158 @@
+"""Character recognition with made-up tracks and voices. Real accuracy is measured on labelled film lines (docs/DUBBING_ACCEPTANCE.md), not here."""
+
+# ruff: noqa: F811
+import numpy as np
+import pytest
+
+from app.assistant import faces, movie_speakers, who_speaks
+from app.providers import gemini, llm
+from tests.test_movie_director import URL, cloud, reopen, save, start  # noqa: F401
+from tests.test_movie_dubbing import movie
+
+
+def axis(n, size=128):
+    v = np.zeros(size, dtype=np.float32)
+    v[n] = 1
+    return v
+
+
+def track(start, seconds, who, moving):
+    n = round(seconds * faces.FPS)
+    return faces.Track(start, [(100, 100, 90, 110)], [moving] * n, axis(who), 0.9, shown=(start, (100, 100, 90, 110)))
+
+
+@pytest.fixture
+def film(client, media_dir, monkeypatch, settings):
+    """Eight lines, two people. A speaks 0-3 and B 4-7; line 3 shows B silent while A speaks, line 7 shows nobody. All lines are saved as A."""
+    doc = movie(client, media_dir, 8)
+    a, b = (c["id"] for c in doc["characters"][:2])
+    for i, line in enumerate(doc["lines"]):
+        line.update(start=i * 0.7, end=i * 0.7 + 0.6, character=a if i < 4 or i == 7 else b, source=f"Line {i}")
+    tracks = [track(i * 0.7, 0.6, 1 if i in (3, 4, 5, 6) else 0, np.float32(0.0 if i == 3 else 2.0)) for i in range(7)]
+    monkeypatch.setattr(faces, "models", lambda s: ())
+    scans = []
+    monkeypatch.setattr(faces, "scan", lambda s, src, x, y, h, step=None, workers=2: scans.append(x) or tracks)
+    voice = {line["id"]: (axis(0 if i < 4 else 1), 0.6) for i, line in enumerate(doc["lines"])}
+    monkeypatch.setattr(movie_speakers, "line_vectors", lambda ctx, m: voice)
+    return doc, a, b, scans
+
+
+def run(client, run_jobs, pid, **more):
+    return start(client, run_jobs, pid, "recognition", authorized=True, **more)
+
+
+def test_silent_face_is_not_the_speaker_and_hidden_speaker_is_found_by_voice(client, run_jobs, film):
+    doc, a, b, scans = film
+    pid = save(client, doc)
+    job = run(client, run_jobs, pid)
+    assert job["status"] == "done", job
+    assert len(scans) == 1
+    seen = client.get(f"{URL}/{pid}/recognition").json()
+    lines = [seen["lines"][x["id"]] for x in doc["lines"]]
+    assert [x["measured"] for x in lines] == [a] * 4 + [b] * 4
+    assert lines[3]["still"] == [b] and lines[3]["moving"] == [] and lines[0]["moving"] == [a]
+    assert lines[7]["moving"] == lines[7]["still"] == []
+    assert "vector" not in seen["people"][0] and {x["character"] for x in seen["people"]} == {a, b}
+    # Without the conversation nothing is certain, and nothing was changed in the project.
+    assert job["result"]["sure"] == [] and len(job["result"]["undecided"]) == 8
+    assert reopen(client, pid)["lines"][7]["character"] == a
+    assert client.get(f"{URL}/{pid}/recognition/{seen['people'][0]['id']}/0.jpg").status_code == 200
+    assert client.get(f"{URL}/{pid}/recognition/{'0' * 32}/0.jpg").status_code == 404
+    run(client, run_jobs, pid)
+    assert len(scans) == 1  # the film is not looked at twice
+    assert [x["id"] for x in client.get(f"{URL}/{pid}/recognition").json()["people"]] == [x["id"] for x in seen["people"]]
+
+
+def test_conversation_and_measurement_make_a_sure_proposal_without_pictures(client, run_jobs, film, monkeypatch, cloud):
+    doc, a, b, _ = film
+    names = {c["id"]: c["name"] for c in doc["characters"]}
+    sent = []
+
+    def answer(s, prompt, schema, **k):
+        sent.append(prompt)
+        return {"lines": [{"id": i, "who": names[a] if i in (0, 1, 2, 6) else names[b] if i != 5 else "unknown"} for i in range(8)]}
+
+    monkeypatch.setattr(llm, "generate_json", answer)
+    pid = save(client, doc)
+    done = run(client, run_jobs, pid, cloud=True)["result"]
+    ids = [x["id"] for x in doc["lines"]]
+    assert done["speakers"] == {ids[3]: {"from": a, "to": b}, ids[6]: {"from": b, "to": a}, ids[7]: {"from": a, "to": b}}
+    assert done["sure"] == [ids[7]]  # for the two others the measurement names another person
+    assert done["confirmed"] == [ids[0], ids[1], ids[2], ids[4]] and done["undecided"] == [ids[5]]
+    assert len(sent) == 1 and "mouth_moves" in sent[0] and "jpg" not in sent[0] and "vector" not in sent[0]
+
+
+def test_named_face_and_confirmed_line_win_in_the_next_analysis(client, run_jobs, film):
+    doc, a, b, _ = film
+    pid = save(client, doc)
+    run(client, run_jobs, pid)
+    root = f"{URL}/{pid}/recognition"
+    c = doc["characters"][2]["id"]
+    people = client.get(root).json()["people"]
+    wrong = next(x for x in people if x["character"] == b)
+    assert client.put(f"{root}/people/{wrong['id']}", json={"character": "f" * 32}).status_code == 404
+    assert client.put(f"{root}/people/{wrong['id']}", json={"character": c}).status_code == 200
+    line = doc["lines"][0]["id"]
+    assert client.put(f"{root}/lines/{line}", json={"character": c}).json()["changed"]
+    saved = {x["id"]: x for x in reopen(client, pid)["lines"]}
+    assert saved[line]["character"] == c and not saved[line]["review"]
+    done = run(client, run_jobs, pid)["result"]
+    seen = client.get(root).json()
+    assert next(x for x in seen["people"] if x["id"] == wrong["id"])["character"] == c
+    assert seen["lines"][line]["measured"] == c and seen["lines"][line]["confirmed"]
+    assert line not in done["undecided"] and line not in done["speakers"]
+
+
+def test_settled_lines_of_another_part_teach_the_voices(client, run_jobs, film, monkeypatch, cloud):
+    """The second part alone would keep its wrong names; the first part, once settled, shows whose voices these are."""
+    doc, a, b, _ = film
+    for line in doc["lines"][4:]:
+        line["character"] = a
+    names = {c["id"]: c["name"] for c in doc["characters"]}
+    truth = [a] * 4 + [b] * 4
+    doc["lines"][4]["character"] = b
+    monkeypatch.setattr(llm, "generate_json", lambda s, prompt, schema, **k: {"lines": [{"id": i, "who": names[truth[i]]} for i in range(5)]})
+    pid = save(client, doc)
+    assert len(run(client, run_jobs, pid, cloud=True, end=3.4)["result"]["confirmed"]) == 5
+    monkeypatch.setattr(faces, "scan", lambda *a, **k: [])
+    assert run(client, run_jobs, pid, start=3.4)["status"] == "done"
+    seen = client.get(f"{URL}/{pid}/recognition").json()["lines"]
+    assert [seen[x["id"]]["measured"] for x in doc["lines"]] == truth
+
+
+def test_quota_keeps_the_measurement(client, run_jobs, film, monkeypatch, cloud):
+    doc, *_ = film
+
+    def empty(*a, **k):
+        raise gemini.QuotaExceeded("The free limit is used up")
+
+    monkeypatch.setattr(llm, "generate_json", empty)
+    pid = save(client, doc)
+    job = run(client, run_jobs, pid, cloud=True)
+    assert job["status"] == "done" and len(job["result"]["failed"][0]["cues"]) == 8 and job["result"]["speakers"] == {}
+
+
+def test_permission_and_models_are_needed(client, film, monkeypatch):
+    doc, *_ = film
+    pid = save(client, doc)
+    assert client.post(f"{URL}/{pid}/recognition", json={"authorized": False}).status_code == 403
+
+    def missing(s):
+        raise faces.ProviderError("not installed")
+
+    monkeypatch.setattr(faces, "models", missing)
+    assert client.post(f"{URL}/{pid}/recognition", json={"authorized": True}).status_code == 409
+
+
+def test_most_useful_lines_are_asked_first():
+    lines = [who_speaks.Spoken(str(i), i, i + 1.0, axis(0 if i < 5 else i), "a") for i in range(8)]
+    result = {x.id: ("a", 0.02 if x.id != "7" else 1.0) for x in lines}
+    asked = who_speaks.ask(lines, result, 3)
+    assert int(asked[0]) < 5 and sum(int(x) < 5 for x in asked) == 1  # one of the five alike lines is enough
+
+
+def test_faster_take_ends_earlier():
+    from app.assistant.dub_review import overrun
+
+    row = {"selected": 2, "attempts": [{"seconds": 9.0, "speed": 1.0}, {"seconds": 2.3, "speed": 1.15}]}
+    assert overrun(row, 1.5) == 0.5 and overrun({"attempts": []}, 1) is None

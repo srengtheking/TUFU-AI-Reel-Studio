@@ -11,7 +11,7 @@ import { ErrorBox, Field, Progress, Toggle } from "./ui.jsx";
 
 const TONES = { ready: "ok", failed: "bad", untranslated: "warn", uncast: "warn", outdated: "warn", waiting: "", empty: "" };
 const EMOTIONS = ["neutral", "happy", "sad", "angry", "fearful", "surprised", "disgusted", "calm", "excited"];
-const STYLES = ["whispering", "shouting", "crying", "laughing", "breathy", "hesitant"];
+const STYLES = ["whispering", "shouting", "crying", "laughing", "breathy", "hesitant", "fighting", "romantic", "sarcastic", "exhausted"];
 const NEUTRAL = { emotion: "", intensity: 0.5, styles: [], pace: 0 };
 // The server uses the same table (CONTROLS in app/assistant/voice_director.py).
 const CONTROLS = { voxcpm: ["emotion", "intensity", "styles", "pace"], edge: ["pace"], recording: [] };
@@ -28,7 +28,7 @@ export function Section({ title, children }) {
   );
 }
 
-function JobLine({ job, error }) {
+export function JobLine({ job, error }) {
   const { t } = useI18n();
   if (error) return <ErrorBox error={error} />;
   if (!job) return null;
@@ -86,12 +86,12 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
   }, [takes.job?.status, direction.job?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function start(action, body) {
-    if (action === "director" && !(await ask(t({ story: "mv_story_share", translate: "mv_draft_share", review: "mv_check_share" }[body.task])))) return;
+    if (action === "director" && !(await ask(t({ story: "mv_story_share", translate: "mv_draft_share", review: "mv_check_share", fit: "mv_fit_share", speakers: "mv_who_share", act: "mv_act_share" }[body.task])))) return;
     wait(true);
     fail(null);
     try {
       await save();
-      const json = action === "director" ? { ...body, consent: true } : { ...body, authorized: rights.authorized, online_voice: rights.online };
+      const json = action === "director" ? { ...body, consent: true, authorized: rights.authorized, online_voice: rights.online } : { ...body, authorized: rights.authorized, online_voice: rights.online };
       const job = await api(root + "/" + action, { method: "POST", json });
       setStarted((old) => ({ ...old, [action]: job.id }));
       refresh();
@@ -134,18 +134,23 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
       </>}
       <div className="row gap wrap">
         <Button variant="secondary" disabled={working || !total} onClick={() => start("director", { task: "story" })}>{t("mv_story_draft")}</Button>
+        <Button variant="secondary" disabled={working || !scenes.some((x) => x.review)} onClick={() => start("director", { task: "speakers" })}>{t("mv_who")}</Button>
         <Button variant="secondary" disabled={working || !count("untranslated")} onClick={() => start("director", { task: "translate" })}>{t("mv_draft_all")}</Button>
         <Button variant="secondary" disabled={working || !total || count("untranslated") === total} onClick={() => start("director", { task: "review" })}>{t("mv_check")}</Button>
+        <Button variant="secondary" disabled={working || !total || count("untranslated") === total} onClick={() => start("director", { task: "act" })}>{t("mv_act")}</Button>
         <Button disabled={working || !rights.authorized || !total} onClick={() => start("voices", {})}>{t("mv_speak_all")}</Button>
         <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("voices", { failed_only: true })}>{t("mv_speak_failed")}</Button>
+        <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("director", { task: "fit" })}>{t("mv_fit")}</Button>
       </div>
       <JobLine {...direction} />
+      {result?.task === "speakers" && <p>{t("mv_who_done", { move: Object.keys(result.speakers).length, same: result.confirmed.length, sure: Object.keys(result.speakers).filter((x) => result.sure?.includes(x)).length, open: result.undecided.length })}</p>}
       {result && pending.count > 0 && <div className="row gap wrap" role="status">
         <span>{t("mv_proposal", { n: pending.count })}</span>
         <Button onClick={() => apply(pending.movie)}>{t("mv_use")}</Button>
       </div>}
       {result?.failed?.length > 0 && <p className="warn small">{t("mv_left", { n: result.failed.reduce((n, x) => n + x.cues.length, 0) })} {result.failed[0].error}</p>}
-      {result?.task === "review" && <Findings rows={findings} checked={result.checked} jumpTo={jumpTo} use={(x) => apply(correctLine(movieDocument(draft, anime), x))} />}
+      {result?.task === "fit" && result.held?.length > 0 && <p className="warn small">{t("mv_fit_held", { n: result.held.length })}</p>}
+      {["review", "fit"].includes(result?.task) && <Findings rows={findings} checked={result.checked} jumpTo={jumpTo} use={(x) => apply(correctLine(movieDocument(draft, anime), x))} />}
       <JobLine {...takes} />
       {scenes.length > PAGE && <div className="row gap wrap">
         <Button small variant="ghost" disabled={!offset} onClick={() => setPage(offset / PAGE - 1)}>{t("back")}</Button>

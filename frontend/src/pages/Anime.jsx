@@ -6,6 +6,7 @@ import { JobPanel, useJob } from "../components/JobPanel.jsx";
 import MovieProject from "../components/MovieProject.jsx";
 import QualityReport from "../components/QualityReport.jsx";
 import EpisodeVoices from "../components/EpisodeVoices.jsx";
+import PictureText from "../components/PictureText.jsx";
 import LocalVideo from "../components/LocalVideo.jsx";
 import VideoLink from "../components/VideoLink.jsx";
 import { useI18n } from "../i18n.jsx";
@@ -15,8 +16,8 @@ import { checkLines, takeKey, characterVoices, assignVoice } from "../lib/episod
 const maxLines = 5000;
 const pageSize = 25;
 const key = "tufu.draft.anime";
-const blank = (start) => ({ start, end: start + 3, speaker: "", source: "", text: "", voice: "Sreymom", rate: 0 });
-const initial = { title: "", lines: [blank(0)], volume: 0.65, container: "mp4", characterNotes: {} };
+const blank = (start) => ({ start, end: start + 3, speaker: "", source: "", text: "", voice: null, rate: 0 });
+const initial = { title: "", lines: [blank(0)], volume: 1, container: "mp4", characterNotes: {} };
 const unlink = line => line.fromVideo ? { ...line, fromVideo: false, preset: null, emotion: "" } : line;
 
 function TakePlayer({ blob, label }) {
@@ -45,6 +46,7 @@ export default function Anime() {
   const [quality, enableQuality] = useState(false);
   const [shorten, allowShortening] = useState(false);
   const [speechOnly, preferAudio] = useState(false);
+  const [subtitles, setSubtitles] = useState("");
   const [video, setVideo] = useState({});
   const [measured, measure] = useState(new Map());
   const [preview, setPreview] = useState(null);
@@ -157,6 +159,7 @@ export default function Anime() {
   }) });
   function chooseVideo(id) {
     if (id === d.asset_id) return;
+    setSubtitles("");
     set({ asset_id: id, inspection: null, audio_index: 0, demucs: false, bed: null });
   }
   async function detectDialogue(translate) {
@@ -168,7 +171,7 @@ export default function Anime() {
     wait(true);
     fail(null);
     try {
-      const json = { continuous:!!d.movie?.id, share_memory:translate && !!d.movie?.id, project_id:d.movie?.id, asset_id: d.asset_id, audio_index: d.audio_index || 0, authorized, translate, speech_only: speechOnly };
+      const json = { continuous:!!d.movie?.id, share_memory:translate && !!d.movie?.id, project_id:d.movie?.id, asset_id: d.asset_id, audio_index: d.audio_index || 0, authorized, translate, speech_only: speechOnly && !subtitles.trim(), subtitles };
       const job = await api("/api/assistant/anime/auto", { method: "POST", json });
       update(current => ({ ...current, autoJob: job.id, awaitDraft: true }));
     } catch (e) {
@@ -273,11 +276,13 @@ export default function Anime() {
           <Button disabled={!d.asset_id || !authorized} onClick={() => detectDialogue(true)}>{t("ad_title")}</Button>
           <Button variant="secondary" disabled={!d.asset_id || !authorized} onClick={() => detectDialogue(false)}>{t("ad_local")}</Button>
         </div>
+        {d.asset_id && <PictureText key={d.asset_id} asset={d.asset_id} authorized={authorized} value={subtitles} change={setSubtitles} />}
         <Toggle checked={speechOnly} onChange={preferAudio} label={t("ad_speech")} />
         <ErrorBox error={detectError || (detection?.status === "failed" && detection.error) || error} />
         {detection?.status === "cancelled" && <p>{t("cancelled")}</p>}
         {detected && <div role="status">
           <p>{t("ad_found")} {detected.lines.length} · {detected.source === "whisper" ? "Whisper" : t("ad_subtitles")} · {t("ad_uncertain")} {detected.uncertain.length}</p>
+          {detected.speaker_error && <p className="danger-text">{t("ad_no_speakers")} {detected.speaker_error}</p>}
           <p>{t("ad_review")}</p>
           {d.lines.some(x => !x.text?.trim() && x.source?.trim()) && <p>{t("ad_retry")}</p>}
         </div>}
@@ -347,7 +352,7 @@ export default function Anime() {
           <Field label={t("an_voice")}>
             <select value={line.recording ? "recording" : line.preset || line.voice || ""} onChange={e => {
               const v = e.target.value;
-              edit(i, { recording: null, preset: v.length === 32 ? v : null, voice: v === "Piseth" ? v : "Sreymom" });
+              edit(i, { recording: null, preset: v.length === 32 ? v : null, voice: ["Piseth", "Sreymom"].includes(v) ? v : null });
             }}>
               <option value="" disabled>{t("an_voice")}</option>
               {line.recording && <option value="recording">{byId[line.recording]?.original_name || t("an_record")}</option>}

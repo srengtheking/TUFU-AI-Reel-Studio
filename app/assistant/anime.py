@@ -1,11 +1,12 @@
 """Review-only episode dubbing. Never infer voice consent from video ownership."""
+import json
 import math
 import shutil
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, StrictBool, model_validator
 
@@ -19,13 +20,13 @@ from ..providers import ProviderError, voxcpm
 from ..voiceclean import client
 from .translate import wrong_letters
 from .movie_dubbing import checkpoint, fingerprint, render_memory, spoken
+from . import scene_sound
+from .timing import MAX_TEMPO, SHORTEST_S, arrange
 from .voice_director import Delivery, control
 
 Asset = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
-MAX_TEMPO = 1.15
 RUN_OVER_S = 0.5
 EDGE_FASTER = 20  # percent the online voice may speak faster by itself, before the finished recording is sped up
-SHORTEST_S = 1.5  # a single word needs this much, although the original "Emo?" took 0.3 s
 TAKES = 3  # attempts for a cloned line that does not stop after its words
 CHUNK_S = 30
 ANCHOR = "សួស្តី ខ្ញុំរីករាយណាស់ដែលបានជួបអ្នកនៅថ្ងៃនេះ។ តោះ យើងអង្គុយនិយាយគ្នាលេងមួយភ្លែតសិន មុនពេលមេឃងងឹត។"
@@ -80,7 +81,7 @@ class Line(BaseModel):
     recording: Asset | None = None
     preset: Asset | None = None
     emotion: str = Field(default="", max_length=80)
-    voice: Literal["Sreymom", "Piseth"] | None = "Sreymom"
+    voice: Literal["Sreymom", "Piseth"] | None = None  # a stock voice speaks only when it was chosen
     rate: int = Field(default=0, ge=-30, le=30)
     delivery: Delivery | None = None
     room: float = Field(default=0, exclude=True)  # silence after the line that speech may use; see give_room
@@ -123,15 +124,18 @@ def line_voice(settings: Settings, line: Line, online: bool) -> voices.VoiceSpec
     return spec
 
 
+def anchor_file(settings: Settings, spec: voices.VoiceSpec) -> Path:
+    return settings.data_dir / "dubbing" / "designed" / f"{fingerprint('anchor-v1', spec.design, spec.seed, spec.cfg, spec.steps, ANCHOR)}.wav"
+
+
 def anchored(settings: Settings, spec: voices.VoiceSpec, check: Callable[[], None] | None = None) -> voices.VoiceSpec:
     """A designed voice speaks one sentence once, and every line is made from that recording.
 
     A description alone gave another person for each line (likeness of ten lines to each other 0.34). No real person is copied."""
     if spec.engine != "voxcpm" or spec.ref_path or not spec.design.strip():
         return spec
-    key = fingerprint("anchor-v1", spec.design, spec.seed, spec.cfg, spec.steps, ANCHOR)
-    root = settings.data_dir / "dubbing" / "designed"
-    saved = root / f"{key}.wav"
+    saved = anchor_file(settings, spec)
+    root = saved.parent
     if not saved.is_file():
         root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=root) as folder:
@@ -206,26 +210,67 @@ def _take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line
     if saved.is_file():
         try:
             info = media_info(saved)
-            if info.has_audio and info.duration > 0:
+            if info.has_audio and info.duration > 0 and (saved.with_suffix(".kept").exists() or not _off(spec, saved)):
                 return saved
         except FFmpegError:
             pass
+    best: tuple[float, Path] | None = None
     for attempt in range(TAKES):
         now = replace(spec, seed=((spec.seed or 0) + 1009 * attempt) % 2147483647) if attempt else spec
         generated = voices.narrate(ctx.settings, now, text, lang, target, ctx.check).path
         if generated.parent != ctx.work:
             return generated
-        done = tidy(generated, ctx.work / f"tidy-{identity[:16]}{saved.suffix}", ctx.check)
-        if spec.engine != "voxcpm" or not runaway(dictionary_text, media_info(done).duration, lang):
+        done = tidy(generated, ctx.work / f"tidy-{identity[:16]}-{attempt}{saved.suffix}", ctx.check)
+        generated.unlink(missing_ok=True)
+        if spec.engine == "voxcpm" and runaway(dictionary_text, media_info(done).duration, lang):
+            continue
+        # The model sometimes speaks a line of a man like a woman. Another seed is tried and the nearest take is kept.
+        off = _off(spec, done)
+        if best is None or off < best[0]:
+            best = (off, done)
+        if not off:
             break
-    else:
+    if best is None:
         raise ProviderError("The voice did not stop after the words of this line. Use a slightly longer sentence or a recording.")
-    shutil.copyfile(done, saved.with_suffix(".part"))
+    shutil.copyfile(best[1], saved.with_suffix(".part"))
     saved.with_suffix(".part").replace(saved)
-    done.unlink()
-    generated.unlink(missing_ok=True)
+    if best[0]:
+        saved.with_suffix(".kept").touch()  # tried often enough; the quality report names it
+    for path in ctx.work.glob(f"tidy-{identity[:16]}-*"):
+        path.unlink()
     checkpoint(ctx, "take", identity, {"file": saved.name, "cue": line.cue_id if line else None})
     return saved
+
+
+def _off(spec: voices.VoiceSpec, take: Path) -> float:
+    """Semitones a take is too far from the voice it is spoken with; 0 when it is near enough or cannot be measured."""
+    from . import take_check
+
+    if spec.engine != "voxcpm" or not spec.ref_path:
+        return 0.0
+    return take_check.strays(*(take_check.height(str(x), x.stat().st_mtime_ns) for x in (spec.ref_path, take)))
+
+
+def seated(ctx: JobContext, take: Path, place: scene_sound.Place, pause: tuple[float, float] | None = None) -> Path:
+    """The take with the loudness and the room of its scene, and with a longer ``pause`` (where, how long). Kept for the next render of a project."""
+    import numpy as np
+
+    pid = ctx.params.get("project_id")
+    root = ctx.settings.data_dir / "dubbing" / pid / "placed" if pid else ctx.work
+    root.mkdir(parents=True, exist_ok=True)
+    done = root / f"{fingerprint('placed-v1', str(take), take.stat().st_mtime_ns, repr(place), *([pause] if pause else []))}.wav"
+    if done.is_file():
+        return done
+    raw = ctx.work / "take.f32le"
+    ctx.ffmpeg(["-i", take, "-vn", "-ac", 1, "-ar", 48000, "-f", "f32le", raw])
+    sound = np.fromfile(raw, dtype="<f4")
+    if pause:
+        sound = scene_sound.wait(sound, *pause, 48000)
+    scene_sound.put(sound, place, 48000).tofile(raw)
+    part = done.with_suffix(".part.wav")
+    ctx.ffmpeg(["-f", "f32le", "-ar", 48000, "-ac", 1, "-i", raw, "-c:a", "pcm_f32le", part])
+    part.replace(done)
+    return done
 
 
 def scene_ranges(lines: list[Line], cuts: list[float] | None = None) -> list[tuple[int, int]]:
@@ -303,11 +348,22 @@ def render_scene(ctx: JobContext, inputs: list, filters: list[str], scene: Path,
         scene.unlink()
 
 
-def fit_speed(line: Line, seconds: float, number: int) -> float:
-    tempo = max(1.0, seconds / line.seconds)
-    if tempo > MAX_TEMPO:
-        raise ProviderError(f"Shorten line {number} or extend its time. Required speed {tempo:.3f}x exceeds {MAX_TEMPO}x.")
-    return tempo
+def place_lines(ordered: list[tuple[int, Line]], seconds: dict[int, float], until: float) -> tuple[list[Line], list[float]]:
+    """The lines at the time they are spoken, and their speed. A line that cannot fit stops the film: it is never left out or cut."""
+    places = arrange([(x.start, x.end, seconds.get(n)) for n, x in ordered], until, [x.character_id or x.speaker for _, x in ordered])
+    late = [n for (n, _), place in zip(ordered, places) if place is None]
+    if late:
+        names = ", ".join(map(str, late[:20])) + (" …" if len(late) > 20 else "")
+        raise ProviderError(f"Shorten line {names} or extend its time. The voice is too long for the picture, also {MAX_TEMPO}x faster.")
+    placed = []
+    for (n, line), place in zip(ordered, places):
+        assert place
+        spoken_end = place.start + seconds.get(n, 0) / place.tempo
+        placed.append(line.model_copy(update={"start": place.start, "end": max(line.end, min(spoken_end, until))}))
+    for i, (line, after) in enumerate(zip(placed, placed[1:])):  # the subtitle leaves when the next one comes, unless both were there at once
+        if ordered[i][1].end <= ordered[i + 1][1].start and line.end > after.start > line.start:
+            line.end = after.start
+    return placed, [place.tempo for place in places if place]
 
 
 class Episode(BaseModel):
@@ -321,10 +377,15 @@ class Episode(BaseModel):
     quality: StrictBool = False
     allow_shortening: StrictBool = False
     character_notes: dict[str, Annotated[str, Field(max_length=240)]] = Field(default_factory=dict, max_length=MAX_EPISODE_LINES)
-    volume: float = Field(default=0.65, ge=0, le=1)
+    volume: float = Field(default=1.0, ge=0, le=1)  # share of the level the music and effects have in the film
+    in_scene: StrictBool = True  # voices follow the loudness and the room of the original ones; needs the separated dialogue
     container: Literal["mp4", "mkv"] = "mp4"
     audio_index: int = Field(default=0, ge=0, le=63)
     lines: list[Line] = Field(min_length=1, max_length=MAX_EPISODE_LINES)
+    # One episode of a longer film. Line times stay those of the film.
+    window: tuple[float, float] | None = None
+    pictures: int = Field(default=0, ge=0)
+    file_name: str = Field(default="review", pattern="^[A-Za-z0-9_-]{1,80}$")
 
     @model_validator(mode="after")
     def check_episode(self) -> Self:
@@ -344,10 +405,12 @@ class Episode(BaseModel):
         return self
 
 
-def separate(ctx: JobContext, src: Path, duration: float, audio_index: int, voice: Path | None = None, share: tuple[float, float] = (51, 80)) -> Path:
+def separate(ctx: JobContext, src: Path, duration: float, audio_index: int, voice: Path | None = None, share: tuple[float, float] = (51, 80),
+             window: tuple[float, float] | None = None) -> Path:
     """Music and effects without the dialogue. ``voice`` also receives the dialogue alone (16 kHz mono) for speaker analysis.
 
-    A saved project keeps both, so the final mix does not separate the film a second time."""
+    A saved project keeps both, so the final mix does not separate the film a second time.
+    ``window``: only this part of the film is separated and returned. ``duration`` stays that of the film."""
     s = ctx.settings
     if not (client.status(s).get("demucs") or {}).get("present"):
         raise ProviderError("Demucs weights unavailable. Supply a music and effects track.")
@@ -359,8 +422,9 @@ def separate(ctx: JobContext, src: Path, duration: float, audio_index: int, voic
         wd = Path(folder)
         paths = {k: client.rel(s, wd / f"{k}.wav") for k in ("path", "vocals", "rest")}
         film = wd / "film.wav"
-        for start in range(0, max(1, int(duration + 0.95)), CHUNK_S):
-            ctx.progress(share[0] + (share[1] - share[0]) * start / duration, f"Demucs · {start}s")
+        starts = [x for x in range(0, max(1, int(duration + 0.95)), CHUNK_S) if not window or window[0] - CHUNK_S < x < window[1]]
+        for done, start in enumerate(starts):
+            ctx.progress(share[0] + (share[1] - share[0]) * done / len(starts), f"Demucs · {start}s")
             bed, speech = f"bed-{start}.flac", f"voice-{start}.flac"
             key = fingerprint("demucs-v3", str(src), src.stat().st_mtime_ns, audio_index, start)
             store = s.data_dir / "dubbing" / str(pid) / "background"
@@ -387,24 +451,47 @@ def separate(ctx: JobContext, src: Path, duration: float, audio_index: int, voic
                         shutil.copyfile(ctx.work / name, temporary)
                         temporary.replace(path)
                     checkpoint(ctx, "background", key, {"sizes": [p.stat().st_size for p, _ in kept]})
-            beds.append(f"file '{bed}'")
-            spoken_parts.append(f"file '{speech}'")
-    (ctx.work / "list.txt").write_text("\n".join(beds), encoding="ascii")
+            beds.append(bed)
+            spoken_parts.append(speech)
     whole = ctx.work / "bed.flac"
+
+    def cut(rate: int) -> list[str]:
+        """Both tracks start at the window. A voice track that starts earlier puts the actors' words into the pauses of the dub."""
+        if not window:
+            return []
+        first = round((window[0] - starts[0]) * rate)
+        return ["-af", f"atrim=start_sample={first}:end_sample={first + round((window[1] - window[0]) * rate)},asetpts=PTS-STARTPTS"]
+
     # Stream copy retains the first chunk's FLAC sample count. Rebuild it for the full track.
-    ctx.ffmpeg(["-f", "concat", "-i", "list.txt", "-c:a", "flac", whole])
+    full = window[1] - window[0] if window else duration
+    _join(ctx, beds, [*cut(44100), "-c:a", "flac"], whole, full)
     if voice:
-        (ctx.work / "voices.txt").write_text("\n".join(spoken_parts), encoding="ascii")
-        ctx.ffmpeg(["-f", "concat", "-i", "voices.txt", "-c:a", "pcm_s16le", voice])
+        _join(ctx, spoken_parts, [*cut(16000), "-c:a", "pcm_s16le"], voice, full)
     return whole
 
 
+def _join(ctx: JobContext, names: list[str], options: list, target: Path, seconds: float) -> None:
+    """Parts saved by another FFmpeg version can have larger FLAC blocks. The decoder then drops them without failing, so the length is checked."""
+    listing = target.with_suffix(".txt")
+    listing.write_text("\n".join(f"file '{x}'" for x in names), encoding="ascii")
+    ctx.ffmpeg(["-f", "concat", "-i", listing, *options, target])
+    if media_info(target).duration >= seconds - 0.5:
+        return
+    for name in names:
+        same = ctx.work / f"same-{name}"
+        ctx.ffmpeg(["-i", name, "-c:a", "flac", "-frame_size", 4096, same])
+        same.replace(ctx.work / name)
+    ctx.ffmpeg(["-f", "concat", "-i", listing, *options, target])
+    if media_info(target).duration < seconds - 0.5:
+        raise ProviderError("The separated sound is shorter than the film. Start the separation again.")
+
+
 def wordless(spans: list[tuple[float, float]], duration: float) -> list[tuple[float, float]]:
-    """Stretches of at least 3 s without any speech, half a second away from it."""
+    """Stretches of at least a second without any speech, a little away from it: laughs, sighs and gasps are mostly in short pauses."""
     found, end = [], 0.0
     for start, stop in [*sorted(spans), (duration, duration)]:
-        a, b = end + (0.5 if end else 0.0), start - (0.5 if start < duration else 0.0)
-        if b - a >= 3:
+        a, b = end + (0.3 if end else 0.0), start - (0.3 if start < duration else 0.0)
+        if b - a >= 1:
             found.append((round(a, 2), round(b, 2)))
         end = max(end, stop)
     return found
@@ -412,23 +499,85 @@ def wordless(spans: list[tuple[float, float]], duration: float) -> list[tuple[fl
 
 def keep_film_sound(ctx: JobContext, bed: Path, src: Path, audio_index: int, parts: list[tuple[float, float]]) -> Path:
     """Separation takes singing, laughter and gasps for dialogue and removes them. Where nobody speaks the film keeps its own sound."""
-    fade = 0.4
-    share = "+".join(f"clip(min((t-{a})/{fade},({b}-t)/{fade}),0,1)" for a, b in parts)
-    step = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asetnsamples=n=256:p=0"
-    graph = (f"[0:a]{step},volume='1-({share})':eval=frame[a];[1:a:{audio_index}]{step},volume='{share}':eval=frame[b];"
-             "[a][b]amix=inputs=2:duration=first:normalize=0[out]")
+    import numpy as np
+
+    fade, rate = 0.06, 400
+    # A film has hundreds of pauses, so the share of the film's own sound is a slow signal and not a formula.
+    share = np.zeros(int((media_info(bed).duration + 2) * rate), dtype="<f4")
+    for a, b in parts:
+        at = np.arange(int(a * rate), min(len(share), int(b * rate) + 1))
+        share[at] = np.clip(np.minimum(at / rate - a, b - at / rate) / fade, 0, 1)
+    curves = {"film": share, "bed": 1 - share}
+    for name, curve in curves.items():
+        curve.astype("<f4").tofile(ctx.work / f"share-{name}.f32le")
+    step = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+    curve_step = "aresample=48000,pan=stereo|c0=c0|c1=c0,aformat=sample_fmts=fltp"
+    graph = (f"[0:a]{step}[a];[1:a:{audio_index}]{step}[b];[2:a]{curve_step}[x];[3:a]{curve_step}[y];"
+             "[a][x]amultiply[c];[b][y]amultiply[d];[c][d]amix=inputs=2:duration=first:normalize=0[out]")
     target = ctx.work / "bed-film.flac"
-    ctx.ffmpeg(["-i", bed, "-i", src, "-filter_complex", graph, "-map", "[out]", "-c:a", "flac", target])
+    raw = [x for name in curves.keys() for x in ("-f", "f32le", "-ar", rate, "-ac", 1, "-i", ctx.work / f"share-{name}.f32le")]
+    ctx.ffmpeg(["-i", bed, "-i", src, *raw[8:], *raw[:8], "-filter_complex", graph, "-map", "[out]", "-c:a", "flac", target])
     return target
+
+
+def pauses_like(ctx: JobContext, ordered: list[tuple[int, Line]], spans: list[tuple[float, float]], checked: dict[int, tuple[Path, float]], said: dict[int, float],
+                tempos: list[float], film: Any) -> dict[int, tuple[float, float]]:
+    """Khmer sentences that end long before the lips wait where the actor waits. Line number -> where in the take, and how much longer."""
+    out = {}
+    for k, ((number, line), (a, b), tempo) in enumerate(zip(ordered, spans, tempos, strict=True)):
+        following = min((x.start for _, x in ordered[k + 1 :]), default=b)
+        spare = min(b, following - 0.05) - (line.start + said[number] / tempo)
+        if line.recording or spare < scene_sound.SPARE:
+            continue
+        ctx.check()
+        wav = ctx.work / "pause.wav"
+        ctx.ffmpeg(["-i", checked[number][0], "-vn", "-ac", 1, "-ar", scene_sound.SR, "-c:a", "pcm_s16le", wav])
+        found = scene_sound.rest(scene_sound.levels(scene_sound.read(wav)), film[int(a * 100) : int(b * 100)], spare)
+        if found:
+            out[number] = found[0], round(found[1] * tempo, 3)
+    return out
+
+
+def loudest(path: Path) -> dict:
+    """Highest sample of a finished track and how many samples are cut off. The file on disk is read, because encoding can lift a peak again."""
+    import subprocess
+
+    import numpy as np
+
+    top, cut = 0.0, 0
+    with subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-"], stdout=subprocess.PIPE) as p:
+        assert p.stdout
+        while raw := p.stdout.read(1 << 22):
+            x = np.abs(np.frombuffer(raw[: len(raw) // 4 * 4], "<f4"))
+            top, cut = max(top, float(x.max(initial=0))), cut + int((x >= 0.9999).sum())
+    return {"peak_db": round(20 * math.log10(max(top, 1e-5)), 1), "clipped": cut}
+
+
+def picture_sum(path: Path) -> str:
+    import subprocess
+
+    return subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:V:0", "-c", "copy", "-f", "md5", "-"], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def render(ctx: JobContext) -> tuple[list[str], dict]:
     from ..sound.mixer import CEILING_DB, gain, loudness
 
+    from .devmode import check_render
+
     ep = Episode.model_validate(ctx.params)
-    src = ctx.asset_path(ep.asset_id, "video")[1]
+    check_render(ctx)
+    film = src = ctx.asset_path(ep.asset_id, "video")[1]
+    if ep.window:
+        from .episodes import clip
+
+        src = clip(ctx, film, ep.window, ep.pictures, ep.audio_index)
+        ep.audio_index = 0
     info = media_info(src)
     duration = info.duration
+    if ep.window:
+        begin, finish = ep.window
+        for line in ep.lines:
+            line.start, line.end = max(0.0, line.start - begin), min(line.end, finish) - begin
     if not info.width or not info.height or not info.has_audio:
         raise ProviderError("Select a video with an audio track")
     give_room(ep.lines, duration)
@@ -438,14 +587,14 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError("Dialogue extends beyond the video")
     # Reject unusable takes before spending time on background separation.
     recordings: dict[str, tuple[Path, float]] = {}
-    for number, line in ordered:
+    for _, line in ordered:
         ctx.check()
         if line.recording:
             if line.recording not in recordings:
                 path = ctx.asset_path(line.recording, "audio")[1]
                 recordings[line.recording] = path, media_info(path).duration
-            if not ep.quality:
-                fit_speed(line, recordings[line.recording][1], number)
+    if not ep.quality:
+        place_lines(ordered, {n: recordings[x.recording][1] for n, x in ordered if x.recording}, duration)
     if any(x.preset for x in lines) and not voxcpm.status(ctx.settings).get("model_present"):
         raise ProviderError("Start the local VoxCPM2 service with installed weights or supply recordings")
     ctx.progress(3, "Extracting original audio")
@@ -457,6 +606,10 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         ctx.ffmpeg(["-i", src, "-map", original, "-c:a", "aac", original_file])
         checkpoint(ctx, "original", original_key, {"bytes": original_file.stat().st_size})
     bed = ctx.asset_path(ep.bed, "audio")[1] if ep.bed else None
+    if bed and ep.window:
+        part = ctx.work / "bed-window.flac"
+        ctx.ffmpeg(["-ss", ep.window[0], "-i", bed, "-t", duration, "-vn", "-c:a", "flac", part])
+        bed = part
     if bed and abs(media_info(bed).duration - duration) > 0.25:
         raise ProviderError("Background must match the episode length within 250 ms")
 
@@ -472,72 +625,102 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         checkpoint(ctx, "quality", fingerprint(ctx.id), {"job": ctx.id, "blocked": report["blocked"], "file": "quality.json", "report": report})
         if report["blocked"]:
             return extras, {"quality": report, "requires_review": True, "rendered": False}
+    for n, (number, line) in enumerate(ordered, 1):
+        if number in checked:
+            continue
+        ctx.progress(5 + 25 * n / len(lines), f"Dialogue {n}/{len(lines)}")
+        if line.recording:
+            checked[number] = recordings[line.recording]
+            continue
+        path = checkpoint_take(ctx, line_voice(ctx.settings, line, ep.online_voice), line.text, ctx.work / f"line-{n}.mp3", line)
+        checked[number] = path, media_info(path).duration
+        if ep.project_id:
+            from .movie_director import record_take
+
+            record_take(ctx, line, render_memory(ctx)["terms"], checked[number][1])
+    said = {number: seconds for number, (_, seconds) in checked.items()}
+    original_spans = [(x.start, max(x.start + 0.1, x.end)) for x in lines]
+    lines, tempos = place_lines(ordered, said, duration)
+    ordered = [(number, line) for (number, _), line in zip(ordered, lines)]
     track = ctx.work / "dialogue.f32le"
     track.write_bytes(b"")
     overlaps = []
     own_sound: list[tuple[float, float]] = []
     last_end = 0.0
-    scenes = scene_ranges(lines, render_memory(ctx).get("cuts") if ep.project_id else None)
+    cuts = render_memory(ctx).get("cuts") if ep.project_id else None
+    scenes = scene_ranges(lines, [x - ep.window[0] for x in cuts or [] if x > ep.window[0]] if ep.window else cuts)
+    seats: list[scene_sound.Place] = []
+    waits: dict[int, tuple[float, float]] = {}
+    if ep.demucs:
+        stem_file = ctx.work / "dialogue-original.wav"
+        with ctx.stage(41 if ep.quality else 30, 60):
+            if ep.window:
+                bed = separate(ctx, film, media_info(film).duration, ctx.params["audio_index"], stem_file, (0, 100), (ep.window[0], ep.window[0] + duration))
+            else:
+                bed = separate(ctx, src, duration, ep.audio_index, stem_file, (0, 100))
+        if abs(media_info(bed).duration - duration) > 0.25:
+            raise ProviderError("Separated background must match the episode length within 250 ms")
+        from .dub_quality import missing_dialogue
+
+        stem = scene_sound.read(stem_file)
+        if ep.in_scene:
+            seats = scene_sound.places(stem, original_spans, scenes)
+        speech = original_spans + [(x["start"], x["end"]) for x in missing_dialogue(ctx, lines, ep.window)]
+        kept_whole = wordless([(x.start, x.end) for x in lines] + speech, duration)
+        own_sound = scene_sound.join(kept_whole, scene_sound.pauses(scene_sound.levels(stem), speech))
+        if own_sound:
+            ctx.progress(61, "Keeping songs, laughter and the sound of the room")
+            bed = keep_film_sound(ctx, bed, src, ep.audio_index, own_sound)
+        if ep.in_scene:
+            waits = pauses_like(ctx, ordered, original_spans, checked, said, tempos, scene_sound.levels(stem))
     for scene_number, (offset, stop) in enumerate(scenes, 1):
         origin = round(lines[offset].start * 1000)
         inputs, filters = [], []
         for i, (number, line) in enumerate(ordered[offset:stop]):
             n = offset + i + 1
-            start_pct = (41 if ep.demucs else 68) if ep.quality else 5
-            ctx.progress(start_pct + ((49 if ep.demucs else 80) - start_pct) * n / len(lines), f"Scene {scene_number}/{len(scenes)} · Dialogue {n}/{len(lines)}")
+            start_pct = 63 if ep.demucs else 68 if ep.quality else 30
+            ctx.progress(start_pct + (80 - start_pct) * n / len(lines), f"Scene {scene_number}/{len(scenes)} · Dialogue {n}/{len(lines)}")
             if line.start < last_end:
                 overlaps.append(number)
             last_end = max(last_end, line.end)
-            if ep.quality:
-                path, seconds = checked[number]
-            elif line.recording:
-                path, seconds = recordings[line.recording]
-            else:
-                path = ctx.work / f"line-{n}.mp3"
-                spec = line_voice(ctx.settings, line, ep.online_voice)
-                path = checkpoint_take(ctx, spec, line.text, path, line)
-                seconds = media_info(path).duration
-                if ep.project_id:
-                    from .movie_director import record_take
-
-                    record_take(ctx, line, render_memory(ctx)["terms"], seconds)
-            tempo = fit_speed(line, seconds, number)
-            inputs.extend(["-i", path])
-            filters.append(f"[{i}:a]aresample=48000,atempo={tempo:.6f},adelay={round(line.start * 1000) - origin}:all=1[v{i}]")
+            take = checked[number][0]
+            if seats and not line.recording and (number in waits or not seats[n - 1].plain):
+                take = seated(ctx, take, seats[n - 1], waits.get(number))
+            inputs.extend(["-i", take])
+            filters.append(f"[{i}:a]aresample=48000,atempo={tempos[offset + i]:.6f},adelay={round(line.start * 1000) - origin}:all=1[v{i}]")
         labels = "".join(f"[v{k}]" for k in range(len(filters)))
         filters.append(f"{labels}amix=inputs={len(filters)}:normalize=0[a]")
         scene = ctx.work / f"group-{offset}.f32le"
         render_scene(ctx, inputs, filters, scene, track, origin)
 
-    if ep.demucs:
-        bed = separate(ctx, src, duration, ep.audio_index)
-        if abs(media_info(bed).duration - duration) > 0.25:
-            raise ProviderError("Separated background must match the episode length within 250 ms")
-        from .dub_quality import missing_dialogue
-
-        spans = [(x.start, x.end) for x in lines] + [(x["start"], x["end"]) for x in missing_dialogue(ctx, lines)]
-        if own_sound := wordless(spans, duration):
-            ctx.progress(81, "Keeping songs and laughter")
-            bed = keep_film_sound(ctx, bed, src, ep.audio_index, own_sound)
     ctx.progress(82, "Mixing dialogue")
     groups = ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", track]
     pad = f"aformat=channel_layouts=stereo,apad=whole_dur={duration},atrim=end={duration}"
-    chain = f"[0:a]apad=whole_dur={duration}"
+    chain = f"[0:a]apad=whole_dur={duration},volume=LEVELdB"
     if bed:
         groups.extend(["-i", bed])
-        chain += f",asplit[v][key];[1:a]volume={ep.volume},{pad}[b];"
-        chain += "[b][key]sidechaincompress=threshold=0.04:ratio=4:release=300[d];[v][d]amix=inputs=2:normalize=0"
+        # The film's own balance: music and effects keep their level and are not lowered under the voices.
+        chain += f"[v];[1:a]volume={ep.volume},{pad}[b];[v][b]amix=inputs=2:normalize=0"
     audio = ctx.out / "khmer.m4a"
 
     def encode(level: float) -> None:
-        ctx.ffmpeg([*groups, "-filter_complex", f"{chain},volume={level:.2f}dB,alimiter=limit={gain(CEILING_DB)}:level=false:attack=2[a]",
+        ctx.ffmpeg([*groups, "-filter_complex", f"{chain.replace('LEVEL', format(level, '.2f'))},alimiter=limit={gain(CEILING_DB)}:level=false:attack=2[a]",
                     "-map", "[a]", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k", audio])
 
     encode(0)
-    if bed:  # voices have one fixed level; the whole track then follows the film, which may be much louder
+    if bed:  # voices have one fixed level; they then follow the film, which may be much louder
         change = level_change(loudness(original_file), loudness(audio))
         if abs(change) >= 1:
             encode(change)
+    sound = loudest(audio)
+    if ep.demucs:  # measured in the finished file, not assumed from the steps before
+        tracks = []
+        for name, source in (("dub", audio), ("film", original_file)):
+            ctx.ffmpeg(["-i", source, "-ac", 1, "-ar", scene_sound.SR, "-c:a", "pcm_s16le", ctx.work / f"check-{name}.wav"])
+            tracks.append(scene_sound.read(ctx.work / f"check-{name}.wav"))
+        # A line ends for this check where its voice ends, not where its subtitle does.
+        said_at = [(x.start, x.start + (said[number] + waits.get(number, (0, 0))[1]) / tempo) for (number, x), tempo in zip(ordered, tempos, strict=True)]
+        sound |= scene_sound.check(*tracks, stem, said_at, own_sound, kept_whole)
     cues = [captions.Cue(x.start, x.end, x.text) for x in lines]
     (ctx.out / "khmer.srt").write_text(captions.to_srt(cues), encoding="utf-8")
     ass = captions.to_ass(cues, (info.width, info.height), font="Noto Sans Khmer", font_size=max(16, round(info.height / 20)))
@@ -548,18 +731,27 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         (ctx.out / "dual.srt").write_text(captions.to_srt(dual), encoding="utf-8")
         subtitles.append("dual.srt")
     ctx.progress(93, "Copying original video")
-    video = ctx.out / f"review.{ep.container}"
+    video = ctx.out / f"{ep.file_name}.{ep.container}"
     extra = ["-movflags", "+faststart"] if ep.container == "mp4" else []
     ctx.ffmpeg(["-i", src, "-i", audio, "-map", "0:V:0", "-map", "1:a:0", "-map", original, "-c", "copy",
                 "-metadata:s:a:0", "language=khm", "-disposition:a:0", "default", "-disposition:a:1", "0", *extra, video])
     if abs(media_info(audio).duration - duration) > 0.1 or len([x for x in probe(video)["streams"] if x["codec_type"] == "audio"]) != 2:
         raise ProviderError("Check audio duration and track count")
+    picture_same = picture_sum(src) == picture_sum(video)
+    if report:
+        report |= {"sound": sound, "picture_same": picture_same}
+        (ctx.out / "quality.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    if ep.window:
+        from .episodes import cover
+
+        extras += cover(ctx, video, duration)
     checkpoint(ctx, "export", fingerprint(ctx.id), {"job": ctx.id, "file": video.name})
     for saved in (ctx.dir / "episode-takes").glob("*"):
         if saved.suffix in {".wav", ".mp3"} and len(saved.stem) == 64:
             saved.unlink(missing_ok=True)
     return [video.name, audio.name, "original.m4a", *subtitles, *extras], {
         **({"quality": report, "rendered": True} if ep.quality else {}),
-        "requires_review": True, "scene_count": len(scenes), "overlapping_lines": overlaps, "background": "demucs" if ep.demucs else "supplied" if bed else "none",
+        "sound": sound, "picture_same": picture_same, "requires_review": True, "scene_count": len(scenes), "overlapping_lines": overlaps, "background": "demucs" if ep.demucs else "supplied" if bed else "none",
         "speakers": sorted({x.speaker for x in lines}), "duration": duration, "film_sound": own_sound,
+        "scene_voice": {"lines": sum(not x.plain for x in seats), "rooms": sorted({x.room for x in seats}), "pauses": len(waits)},
     }

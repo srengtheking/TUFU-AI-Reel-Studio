@@ -132,3 +132,11 @@ Preserve the video bitstream. Processing permission never implies permission to 
 Use explicit consent-bearing presets only for reference voices. Never infer consent from detected speakers.
 Keep review copies blocked from publishing until content-specific rights and Telegram approval exist.
 Check decoded frames and both audio tracks with tests/test_anime.py. Tones and simulated voices cannot establish Khmer quality.
+
+## Movie dubbing: Development Mode (since 2026-12-23)
+
+Read [docs/DEVELOPMENT_MODE.md](docs/DEVELOPMENT_MODE.md) and [docs/PRODUCTION_MODE.md](docs/PRODUCTION_MODE.md) first.
+- Test single scenes, then one episode, then episodes 1 to 3. Never work on episode 4 or later, and never turn on Production Mode, without the owner's clear yes.
+- A new job that translates, speaks or renders dialogue asks `devmode.allowed` or `devmode.check_render` itself.
+- Test a render from the middle of a film too: everything cut from the film must start with the episode.
+- A check must not skip the places a step changed on purpose. Look at the finished file with a second, independent measurement.

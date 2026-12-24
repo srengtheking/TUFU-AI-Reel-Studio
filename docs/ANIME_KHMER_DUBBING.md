@@ -125,10 +125,12 @@ The default worker deadline is 3,600 seconds. Check available storage and JOB_TI
 Open **Scenes, dialogue and voices** in either editor (Khmer projects). The table describes the last saved version. Each action saves first.
 
 - **Draft story notes** (Gemini, asks first) reads the source dialogue once, in parts of about 9,000 characters. Only a short recap goes from one part to the next. The result is a proposal for plot, genre, tone, scene summaries and character notes. It fills empty fields only.
+- **Suggest speakers from the dialogue** (Gemini, asks first) helps with lines whose voice was unclear. Two models read the conversation separately; only when both name the same known character the line is proposed for that character. Confident voices are not questioned. **Use suggestion** moves the lines and they stay marked for review; lines where the voice and both models agree lose the mark. Measured on 379 lines of one drama labelled by hand: right speakers 84.7 % before and 90.5 % after, agreeing lines 98.6 % (142 of 144), moved lines 65 % (33 of 51).
 - **Draft missing Khmer** (Gemini, asks first) sends at most 12 lines per request, never across a scene, with short story, character and glossary notes and up to four earlier Khmer lines. A line refused by the checks is written once more with the reason; the other lines stay. A failed batch is listed and the next scenes continue. Three failures in a row or a quota limit stop new requests. Run it again for the remaining lines.
 - **Review the Khmer** (Gemini, asks first) compares the finished lines with their source, using another model than the translator. It lists wrong meaning, missing meaning, pronouns, names, tone and unnatural wording. For a line whose take is too long it proposes a shorter one. Nothing changes until you choose **Use correction**, and then only that line. The review can be wrong.
 - **Names** get one Khmer spelling for the whole film. Suggestions go into the pronunciation list with **Use suggestion**; a spelling you saved is never replaced.
-- **Time of a line**: speech may run up to 0.5 s into the pause behind a line, and a single word gets up to 1.5 s when the pause is long enough. It never runs into the next line. Silence around a take is cut and all generated voices get one speech level.
+- **Time of a line**: the whole film is planned at once. A voice may begin up to 0.4 s early and run into the pause behind its line. When the same character goes on speaking (gap up to 0.5 s) the parts of one sentence are joined and may shift up to 0.9 s. Speed is 1.00, 1.05, 1.10 or 1.15×, never more. Two voices never run into each other. A take that still does not fit is reported and its text must become shorter; nothing is cut or left out. Subtitles follow the voice.
+- **Shorten lines that are too long** (Gemini, asks first) writes up to five shorter versions of each line that does not fit. A second model checks meaning and wording, the versions are really spoken and measured, and one that fits is proposed. You accept each one. Lines without a good version are listed.
 - **Designed voices** speak one sentence once. All lines are made from that recording, so the character stays one person.
 - **Translation memory** keeps one Khmer text per character and source line. Text you saved replaces a machine draft. A line of at least four words (or 24 characters) is reused for the same character. Short answers are only shown to Gemini as an earlier wording, because their meaning depends on the scene.
 - **Create missing voices** speaks missing or changed lines scene by scene. A line that fails or needs more than 1.15x is marked and the film continues. **Retry failed lines** repeats only those. Five synthesis errors in a row stop the job. Anime and Translator renders use the same takes.
@@ -139,7 +141,7 @@ Open **Scenes, dialogue and voices** in either editor (Khmer projects). The tabl
 - **Names in Latin letters** are refused in a Khmer line and written once more. Abbreviations such as CEO may stay.
 - **Sums of money and other amounts from 1,000** are compared with the source, because "30K" easily becomes ៣០ ម៉ឺន (ten times too much). A clear difference is refused, never reused from the translation memory, and reported by the film review. Vague amounts ("tens of millions") are not checked.
 - **Read the corrections of the film review.** Some of them are wrong themselves, for example the male លោក for a woman. Accept them one by one.
-- **Songs and laughter**: separation removes them with the speech. Where nobody speaks for 3 s or longer, the film keeps its own sound. Speech without a Khmer line stays covered.
+- **Songs and laughter**: separation removes them with the speech. Where nobody speaks for about a second or longer, the film keeps its own sound. **Music and effects** keep the level they have in the film and are not lowered under the voices; the background volume (0 to 1) is a share of that level. Speech without a Khmer line stays covered.
 - **Three online lines at a time** are spoken beside the local voices. When Edge refuses requests, the app goes back to one.
 - **Edge voices** may speak up to 20 % faster when that makes a line fit. An Edge request that hangs is stopped early and repeated.
 - **Loudness**: with a separated background the Khmer track follows the loudness of the original film (at most 6 dB change, between -24 and -14 LUFS).
@@ -151,9 +153,130 @@ A new speaker analysis starts from the voices already linked to your characters,
 
 Open **Processing and reports** to inspect the last 30 linked jobs. Pause takes effect at the next worker cancellation check. Wait for the queued hold before resuming. Retry a failed job to process its original inputs. After editing a line submit a fresh render to use the new inputs. Both paths can reuse completed scene mixes. Job checkpoints include the selected source transcript, local analysis windows, successful Anime translation batches, generated takes, background chunks, compatible speech checks and scene mixes. Some checks, final assembly and encoding run again. A failed in-flight chunk must be recomputed. A worker interruption has been simulated in isolated tests. A container kill and restart passed with a small generated film. A Docker Desktop restart with a real movie still requires verification.
 
-Database migration 32 adds owner-scoped dubbing documents and checkpoints separately from screenplay projects. Migration 33 adds the translation memory and the state of each take. For a saved project the job time limit counts from the last finished piece of work. The project routes are under `/api/assistant/dubbing-projects`. Back up the SQLite database together with library assets, presets, `data/jobs`, `data/dubbing` and `data/cache/translator` while workers are stopped. Treat the database and backups as private. They may contain voice features, text and character relationships. Project files remain until explicitly managed. A three-hour stereo float timeline uses about 4.15 GB, and scene caches and temporary exports require additional space. Check free space before rendering. The three-hour and 5,000-line bounds are input limits. They are not a real-time or feature-length quality guarantee.
+Database migrations: 32 adds owner-scoped dubbing documents and checkpoints separately from screenplay projects, 33 adds the translation memory and the state of each take. For a saved project the job time limit counts from the last finished piece of work. The project routes are under `/api/assistant/dubbing-projects`. Back up the SQLite database together with library assets, presets, `data/jobs`, `data/dubbing` and `data/cache/translator` while workers are stopped. Treat the database and backups as private. They may contain voice features, text and character relationships. Project files remain until explicitly managed. A three-hour stereo float timeline uses about 4.15 GB, and scene caches and temporary exports require additional space. Check free space before rendering. The three-hour and 5,000-line bounds are input limits. They are not a real-time or feature-length quality guarantee.
 
 Measured results and limits: [DUBBING_ACCEPTANCE.md](DUBBING_ACCEPTANCE.md).
+
+## Review center
+
+Open **Review center** in a saved project. It lists each line of the newest finished copy (film or episode) with one class:
+
+| Class | Meaning |
+|---|---|
+| Passed automatic checks | sound, length and recognised words are as expected |
+| Repaired | the same after a second take or a shorter text |
+| Needs human review | recognition understood other words, the voice differs from its reference, or the spelling check objects |
+| Unverified | nobody and nothing has compared the spoken words |
+| Failed | silent, unreadable, too long or not spoken |
+
+Each line also shows why the studio thinks this person speaks, how much later or earlier the Khmer ends than the speech, and on request both sounds on one time axis. **Who speaks** changes the character of this one line and remembers it; **Speak again** makes a new take of this line only.
+
+Play the Khmer line and the original with 0.5 s around it, then accept or reject it with a note. The decision is saved for this voice and this text and ends when one of them changes. Automatic classes never count as acceptance. Speech recognition guesses at single words, so many short lines are listed without a real fault.
+
+During a render an unclear line of at least about four syllables in a local voice is spoken once more with the same voice (at most 24 per copy). The new take is used only when recognition finds clearly more of the words.
+
+## Movie to Episodes
+
+Open **AI Video Translator → Movie to Episodes** (`#/episodes`).
+
+1. Choose a dubbing project or any library video, a title and how to split: **Smart** (pauses, scene changes and dark pictures near the wanted length), **Fixed length**, **Manual** or **Whole film**.
+2. Reading a film of three hours takes about 20 s outside Docker, longer inside. Afterwards other lengths are tried at once.
+3. Confirm permission and choose the source: the original film (copied, not translated), a finished Khmer film (copied with both sound tracks and subtitles), or the project itself, one Khmer episode after the other. An episode starts only when every line in it has a fitting voice.
+4. Watch, approve or reject each episode, move its end, join it with the next one, make it again. An episode whose two ends stay in place keeps its file, texts and review.
+5. **Ask on Telegram** (optional, needs the paired bot) sends a card with title, description and the number of marked lines, with Approve and Reject. The video itself is never sent. A card about an older version decides nothing.
+6. Download single files or everything as ZIP. Names are `Title_EP01.mp4`.
+
+Facts: the picture is always copied, never encoded again, so an episode can only begin at a keyframe (every 3 to 4 s in the tested film). The end of one episode is the beginning of the next: nothing is missing or doubled. All episodes of a project use the same characters, voices, glossary, story notes and finished takes. Titles and descriptions are Gemini proposals from the dialogue of their episode and are sent only after you agree. A second model compares each text with the dialogue; statements the episode does not show are written once more and then noted at the text. Approving an episode publishes nothing.
+
+Routes: `/api/assistant/episodes`. Database: migration 34 (episode plans) and 35 (line decisions).
+
+### Daily production
+
+A long film has more dialogue than Gemini's free daily limit allows. **Daily production** in an episode plan of a movie project makes some episodes a day by itself (default three).
+
+1. The project needs its dialogue, speakers and a voice for each character. Plan the episodes from that project.
+2. Choose episodes per day, start time, most Gemini requests per day, and give both permissions. **Save settings**, then **Start**. Without a start time the day begins just after Google's reset (15:05 in Cambodia in winter, 14:05 in summer).
+3. For each episode the worker writes the missing Khmer lines, lets a second model compare them with the original, prepares the voices, shortens lines that do not fit, renders, and checks the file: every picture, length, both sound tracks, no lost line. The result waits for your review. It is never published.
+
+How it works:
+- **Limit reached:** only texts wait. Voices, separation and rendering of translated episodes go on. Every answered batch is saved. Texts continue at the time Google named, or at the daily reset when it named none. A temporary error is tried again after 1, 2, 5, 15, 30 and 60 minutes, then the episode is shown as failed. **Try this episode again** starts it anew and keeps what is finished.
+- **Your own limit** (default 800 a day) counts every request answered to any job of this studio, but it only stops the daily production. Google's own count can be higher; its refusal always wins.
+- **Pause** holds the running steps, **Resume** continues them. **Stop** cancels them; finished lines, takes and episodes stay. **Process next episode** adds one episode to today.
+- **What is left alone:** finished episodes, and every line that already has a text. A questioned line is marked for a person, not rewritten. Only a voice that is too long for its place gets shorter words, which the second model has compared with the original.
+- **Voices off:** when VoxCPM2 does not run, texts go on and the voices wait.
+- **Restart:** settings, queue, counters and job numbers are in SQLite (`episode_schedules`, `gemini_requests`, migration 36). After a restart the same jobs are found again; an episode is not made twice.
+- A failed episode uses up its place of that day, so a common cause cannot spoil the whole film overnight.
+- "Days left" is an estimate from the open episodes and the measured requests per line.
+
+Routes: `GET/PUT /api/assistant/episodes/{id}/schedule`, `POST …/schedule/{start|pause|resume|stop|next|retry|revoice}`. Code: `app/assistant/production.py`, `app/gemini_quota.py`. Tests: `tests/test_production.py`.
+
+## Who is who
+
+Open **Who is who** in a saved project (`app/assistant/recognition.py`, `faces.py`, `who_speaks.py`, job `dub_people`).
+
+1. The film is looked at 12.5 times a second. YuNet finds faces, SFace gives each one a vector, and faces that belong together become one person. The movement of the mouth is measured against the upper face, so a turning head does not count as speaking.
+2. Every line gets its evidence: whose mouth moves, who is visible but silent, and whose voice it resembles (the saved ECAPA vectors). **A visible person is never simply taken for the speaker.** With nobody visible, or a silent face in a reaction shot, the voice and the conversation decide.
+3. If you allow it, Gemini weighs the conversation with these results. It gets names and numbers, never a picture or a sound.
+4. The result is a proposal. A line is called certain only when the measurement and the conversation name the same person and the measurement has a clear lead.
+
+Name the faces first (**Who is who** shows up to three pictures of each) and recognise again; this helps most. "Nobody" is for hands, animals and strangers. Names, and lines you confirm in the review center, are kept for every later analysis and episode and always win. Lines already settled in one part teach the voices for the next part. Every two minutes of film are saved, so a stopped analysis goes on where it was.
+
+**Models.** Both come from the OpenCV Zoo and are not installed by the studio: `data/models/faces/yunet.onnx` (0.2 MB, MIT) and `data/models/faces/sface.onnx` (39 MB, Apache-2.0). Without them the button says so. Face vectors and pictures are biometric data: they stay in `data/` and in the project database, and are used for this film only.
+
+**Accuracy**: see "Characters by face, voice and conversation" in DUBBING_ACCEPTANCE.md. 95 % is not reached on film parts the method has not seen, so uncertain lines need a person.
+
+## Exact speech times
+
+A translated subtitle often starts early and stays too long. Some films also carry the original-language subtitle in the picture, and it stands there just while somebody speaks. Under **Who is who > Exact speech times** give the band of that one line in percent of the picture height, press **Look first**, then **Move the lines** (`speech_times.py`, job `dub_times`). A line is cut at a pause only when its Khmer has one sentence for each spoken part. Places with speech but no line are listed; nothing is added by itself. Moved lines must be spoken again.
+
+This is **timing with the picture unchanged** (mode A): Khmer begins and ends with the speech, and pauses stay pauses. It cannot make mouth shapes match Khmer sounds.
+
+**Changing the mouths (mode B)** is not part of film dubbing here. It would alter the faces of real actors, which needs their permission, and the only model that fits 4 GB (MuseTalk) handles one front-facing person for ten seconds. The existing preview for your own clips is described in VIDEO_MODEL_COMPATIBILITY.md.
+
+## Character voices
+**AI Video Translator > Character voices** gives each character of a film project one lasting voice. It belongs to the project, so every episode of every day uses the same one.
+
+1. Choose the film and confirm your permission. **Design voices** makes three versions for everyone who has a stock voice or none. **Design three new voices** does it for one character.
+2. Listen to the original line, the voice and the Khmer line. **Use this voice** takes a version over. You can also describe a voice yourself, take a saved voice, or take a voice cloned with a recorded permission. A stock voice (Edge, online) speaks only when somebody chose it here or in the editor.
+3. **Lock voice** protects it: casting, saving an old page or another choice is refused until it is unlocked.
+4. **Speak only this character again** repeats only the missing or changed lines of that character.
+
+How a voice is designed (`app/assistant/voice_cast.py`): the pitch, pace, loudness and liveliness measured in the original lines, plus age, person and temper **from your notes**, become an English description. VoxCPM2 speaks one Khmer sentence with it. That recording is the voice for all lines. No actor's recording goes into it. Without a note, the description names only the register ("feminine voice"), never a sex or age.
+
+The proposed version is clear to speech recognition, at most 5 semitones from the original pitch, not in the register of the other sex (a man above 175 Hz, a woman below 165 Hz, measured in the finished voice), and least like the voices already cast. If none passes, nobody is cast and you choose. "Hard to tell apart" lists pairs with a likeness of 0.75 or more (ECAPA cosine); two characters with the same stock voice are listed too.
+
+**Who speaks each line** shows provider, model, voice, state, and whether the newest finished copy has the present voice.
+
+Emotion: neutral, happy, sad, angry, fearful, surprised, disgusted, calm, excited, plus whispering, shouting, crying, laughing, breathy, hesitant, fighting, tender, sarcastic, exhausted. VoxCPM2 gets them as words, so the effect differs from line to line; "shouting" had no reliable effect in our Khmer tests. Edge follows only the speed.
+
+Checks of the sound (`app/assistant/take_check.py`): distorted, flat (machine-like) and very fast. A distorted or flat local take is made a second time and the better one is used. The limits come from takes of one film; they are hints. A wrong emotion is not detected: the installed emotion model learned from acted English.
+
+With daily production: a new character without a voice is cast once by itself. **Speak finished episodes again with the new voices** remakes finished episodes whose voices changed. Texts stay, the old file stays until the new one is finished, and it does not count as one of today's episodes.
+
+Routes: `GET/POST /api/assistant/dubbing-projects/{id}/cast`, `PUT …/cast/{character}`, `GET …/cast/lines`, `…/cast/{character}/voice.wav`, `…/cast/original/{line}.mp3`, `POST …/schedule/revoice`. Tests: `tests/test_voice_cast.py`, `frontend/tests/e2e/voicecast.spec.mjs`.
+
+## Acting, room and loudness
+
+- **Suggest the acting** sends the dialogue with character names, short story notes and measured loudness and pace to Gemini, no sound and no picture. It proposes emotion, strength, style and pace for every line. A delivery you set yourself stays.
+  The local voice program understands these only as a written description. Its strength cannot be guaranteed, so listen.
+- Each Khmer line follows the loudness of the original line (at most 4 dB louder or 6 dB softer) and gets a small amount of the room measured in its scene. Without clear evidence it stays dry.
+- Breath and the quiet of the room between the words come back from the film. The finished track is then searched for words of the original actors (`sound` in the report).
+- When an actor waits inside a line, the Khmer sentence waits too: its own longest pause is made longer, by at most 0.6 s and never beyond 1.2 s (`scene_voice.pauses` in the report). A sentence without a pause stays as it is.
+- A take that sits 5.5 semitones or more away from the character's own pitch (8 with a strong feeling) is flagged `unsteady` and spoken again, up to three takes. Very short lines cannot be measured and are not judged.
+- **Character voices** shows a portrait, the permission of a copied voice and **Find clean original speech**: the cleanest original lines without music, ranked. They are for listening. Nothing is copied, and no voice preset is made from them.
+- Not built: filters per scene, distance and left/right placement of a voice. The dialogue stays in the middle.
+- Telephone voices are not recognised. A test found normal lines that sound just as thin in the separated track, so the effect was removed.
+
+## Shorter texts for long lines
+Gemini writes several shorter versions, the second model judges them and the studio speaks them to see which one fits. The second model must also name what a version no longer says. A complete version is always preferred. A version that loses something shows what it loses, and the daily production never applies it by itself. The second model overlooks losses, so a version that keeps less than 70 % of the syllables counts as one too. (Until 2026-12-24 that answer was ignored: "Head back to the office first" became "go back first".)
+
+## Subtitles in the picture
+**Subtitles for the analysis** (under the video) takes an SRT or VTT file, or reads English subtitles that are part of the picture. Enter where the text begins and ends (percent from the top), press **Read from the picture**, take over the lines and correct them: the reader makes mistakes ("Hels" for "He's"). The analysis then uses these lines instead of listening for words.
+- The text reader is part of Windows, so nothing is downloaded and nothing leaves the PC. It runs through `scripts\host-helper.ps1`; restart the studio once so that the helper knows this task. Other languages need their own text reader in Windows and are not offered yet.
+- Measured: 130 s of a drama in 9 to 17 s. Routes: `/api/assistant/picture-text/{asset}`.
+
+## Texts beside a render
+The worker has a second, light lane (`WORKER_TEXT_LANE=true`): story notes, Khmer lines, film review, speaker suggestions and episode texts only wait for Gemini, so they no longer wait for a running render. Everything that needs a local model stays in the main lane, one after the other.
 
 ## Recovery check
 `powershell -ExecutionPolicy Bypass -File scripts\dubbing_restart_check.ps1` kills and restarts an isolated container while it dubs a small test film. It uses no network, no ports and nothing from `data/`, and removes only its own container. The voice is a tone, so it proves recovery, not speech quality.

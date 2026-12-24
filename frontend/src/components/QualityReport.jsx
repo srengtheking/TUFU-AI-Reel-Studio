@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { useI18n } from "../i18n.jsx";
-import { Button, Card } from "./kit.jsx";
+import { Badge, Button, Card } from "./kit.jsx";
+import { CLASS_TONES } from "./ReviewCenter.jsx";
 import { Toggle } from "./ui.jsx";
 import { fmtTime } from "../api.js";
+
+const ENGINES = { voxcpm: "VoxCPM2", edge: "Edge", recording: "" };
 
 /** Measured takes of one render. Shown after the render and later from the saved project. */
 export default function QualityReport({ report, url, jumpTo }) {
@@ -16,6 +19,11 @@ export default function QualityReport({ report, url, jumpTo }) {
     similarity: t("aq_similarity"),
     wording: t("aq_wording"),
     pronunciation: t("aq_pronunciation"),
+    distorted: t("aq_distorted"),
+    flat: t("aq_flat"),
+    register: t("aq_register"),
+    unsteady: t("aq_unsteady"),
+    fast: t("aq_fast"),
   };
   const [onlyIssues, filter] = useState(false);
   return (
@@ -34,6 +42,27 @@ export default function QualityReport({ report, url, jumpTo }) {
           </a>
         )}
       </div>
+      {report.classes && (
+        <div className="row gap-s wrap">
+          {Object.entries(report.classes)
+            .filter(([, n]) => n)
+            .map(([k, n]) => (
+              <Badge key={k} tone={CLASS_TONES[k]}>
+                {t(`rc_c_${k}`)} {n}
+              </Badge>
+            ))}
+        </div>
+      )}
+      {report.sound &&
+        ["leaks", "quieter", "unspoken"]
+          .filter((k) => report.sound[k]?.length)
+          .map((k) => (
+            <p key={k} className={k === "leaks" ? "warn" : ""}>
+              {t(`aq_sound_${k}`)} · {report.sound[k].map(fmtTime).join(", ")}
+            </p>
+          ))}
+      {report.sound?.clipped > 0 && <p className="warn">{t("aq_sound_clipped", { n: report.sound.clipped })}</p>}
+      {report.picture_same === false && <p className="warn">{t("aq_picture_changed")}</p>}
       <p>{t("aq_limits")}</p>
       {report.missing?.length > 0 && (
         <details>
@@ -69,13 +98,24 @@ export default function QualityReport({ report, url, jumpTo }) {
                 {t("an_emotion")} · {r.emotion}
               </p>
             )}
+            {r.engine && (
+              <p>
+                {t("aq_engine")} · {ENGINES[r.engine] || r.engine}
+                {r.hz && r.voice_hz && (
+                  <>
+                    {" "}
+                    · {t("aq_pitch", { line: Math.round(r.hz), voice: Math.round(r.voice_hz) })}
+                  </>
+                )}
+              </p>
+            )}
             {r.spoken !== r.text && (
               <p>
                 {t("aq_spoken")} · {r.spoken}
               </p>
             )}
             <p>
-              {t("aq_heard")} · {r.heard || t("aq_unchecked")}
+              {t("aq_heard")} · {r.heard || t("aq_no_transcript")}
             </p>
             {r.attempts.map((take, index) => (
               <p key={index}>

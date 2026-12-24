@@ -96,7 +96,7 @@ def report() -> None:
     done = SPOKEN.read_text(encoding="utf-8").split("\n")[:-1] if SPOKEN.exists() else []
     board = api.get(f"{URL}/{state['project']}/scenes").json()["scenes"]
     print(json.dumps({"jobs": {k: [v["status"], v["error"][:200]] for k, v in jobs.items()}, "takes": sum(x.startswith("voice") for x in done),
-                      "distinct_takes": len({x for x in done if x.startswith("voice")}), "scene_mixes": sum(x.startswith("scene") for x in done),
+                      "distinct_takes": len({x for x in done if x.startswith("voice")}), "spoken_again": [f"{x} (entry {i + 1})" for i, x in enumerate(done) if x.startswith("voice") and x in done[:i]], "scene_mixes": sum(x.startswith("scene") for x in done),
                       "distinct_scenes": len({x for x in done if x.startswith("scene")}), "expected_takes": LINES, "scene_states": [x["state"] for x in board],
                       "verify_files": jobs["film"]["files"]}))
 

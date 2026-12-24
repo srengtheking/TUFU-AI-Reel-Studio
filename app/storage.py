@@ -19,7 +19,7 @@ from .videogen import QuotaPaused
 # category -> (folders under DATA_DIR, default budget GB, safe to clean automatically)
 CATEGORIES: dict[str, tuple[tuple[str, ...], float, bool]] = {
     "models": (("models",), 35, False),
-    "projects": (("jobs", "movies", "realvideo", "sound", "voiceclean", "tutorials", "dubbing"), 35, False),
+    "projects": (("jobs", "movies", "realvideo", "sound", "voiceclean", "tutorials", "dubbing", "faces"), 35, False),
     "assets": (("assets", "characters"), 10, False),
     "cache": (("cache", "tmp", "scene_cache"), 15, True),
     "backups": (("backups",), 10, False),
@@ -29,6 +29,8 @@ HEAVY_KINDS = {
     "anime_dub",
     "anime_auto",
     "dub_voices",
+    "dub_cast",
+    "episode_cut",
     "anime_voices",
     "story",
     "long",

@@ -370,3 +370,55 @@ def test_model_links_are_repaired_only_for_undamaged_weights(tmp_path):
     mod.repair(tmp_path, apply=True)
     assert good.read_bytes() == b"weights" and not bad.exists()
     assert "ok" in {r["state"] for r in mod.repair(tmp_path)}
+
+
+def test_sound_separation_uses_the_windows_program_and_falls_back(settings, monkeypatch):
+    import dataclasses
+
+    from app.providers import native
+    from app.voiceclean import client
+
+    s = dataclasses.replace(settings, voiceclean_url="http://clean:8120", separate_gpu_url="http://win:8130")
+    code, posts = {"win": 200}, []
+
+    class R:
+        def __init__(self, status):  # noqa: ANN001
+            self.status_code = status
+
+        def json(self):  # noqa: ANN202
+            return {"separate_ready": True}
+
+    def post(url, **kw):  # noqa: ANN001, ANN003, ANN202
+        posts.append(url)
+        return R(code["win"] if "win" in url else 200)
+
+    monkeypatch.setattr(native, "_seen", {})
+    monkeypatch.setattr(client.httpx, "get", lambda url, **kw: R(200))
+    monkeypatch.setattr(client.httpx, "post", post)
+    client.call(s, "/separate", {"path": "x"})
+    client.call(s, "/speakers", {"path": "x"})  # everything else stays in the container
+    assert posts == ["http://win:8130/separate", "http://clean:8120/speakers"]
+    posts.clear()
+    code["win"] = 500
+    client.call(s, "/separate", {"path": "x"})
+    client.call(s, "/separate", {"path": "x"})  # not asked again at once
+    assert posts == ["http://win:8130/separate", "http://clean:8120/separate", "http://clean:8120/separate"]
+    assert client.gpu_url(dataclasses.replace(s, separate_gpu_url="off")) == ""
+
+
+def test_the_separation_program_stays_in_its_folder(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    import pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    spec = importlib.util.spec_from_file_location("separate_server", Path(__file__).parents[1] / "services/separate/server.py")
+    server = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(server)
+    for bad in ("../x.wav", "voiceclean/../studio.db", "C:/Windows/win.ini"):
+        with pytest.raises(HTTPException) as e:
+            server._path(bad, False)
+        assert e.value.status_code == 400
+    assert server._path("voiceclean/a/b.wav", False) == tmp_path / "voiceclean/a/b.wav"

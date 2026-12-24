@@ -103,3 +103,27 @@ def test_batch_review_keeps_segment_boundaries(settings, monkeypatch):
     rows = [dict(start=i, end=i+1, text="Test") for i in range(2)]
     assert khmer_subtitles(settings, rows, None)[0] == ["សួស្តី", "បាទ"]
     assert calls == ["សួស្តី\nបាទ"]
+
+
+def test_a_daily_limit_is_asked_once_and_names_its_end(settings, monkeypatch):
+    import httpx
+    import pytest
+
+    from app.providers import gemini
+
+    monkeypatch.setattr(gemini, "api_key", lambda s: "test")
+    asked = []
+
+    def post(url, **kw):
+        asked.append(url.split("models/")[1].split(":")[0])
+        return httpx.Response(429, json={"error": {"message": "quota", "details": [
+            {"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}, {"retryDelay": "21600s"}]}})
+
+    monkeypatch.setattr(gemini.httpx, "post", post)
+    with pytest.raises(gemini.ProviderError, match=r"about 6\.0 hours"):
+        gemini.generate_json(settings, "x", {"type": "object"})
+    first = len(asked)
+    assert first == len(set(asked)) >= 2  # every model once
+    with pytest.raises(gemini.QuotaExceeded, match=r"about 6\.0 hours.*Finished work is kept"):
+        gemini.generate_json(settings, "x", {"type": "object"})
+    assert len(asked) == first

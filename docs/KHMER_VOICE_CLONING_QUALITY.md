@@ -17,6 +17,8 @@ The worker uses the existing reference conversion, preset delivery, pronunciatio
 
 ## Current results
 
+Drama film, 2026-12-24: every dialogue line of Episodes 1 to 3 is spoken by VoxCPM2 with a designed (invented) voice per character. No actor was cloned: there is no permission. `references.py` finds clean original lines for listening (for example Qin Xu 17 good of 24 measured, Jiang Suihe 22 of 24, Mother none), but never makes a voice of them. Copying a voice across languages is therefore built and **not tested on a real, permitted voice**. Speaking with a transcript of the reference was tried on a designed voice and was not steadier.
+
 The owner found the first English-to-Khmer Sintel stock-voice review inadequate for naturalness, phrasing and emotion. A second stock-voice mix awaits review. Neither is a cloning benchmark. No explicit authorization to clone the Sintel performers was supplied. Translation accuracy, voice similarity, emotion fidelity and separation quality remain unscored.
 
 The isolated tests in `tests/test_episode_voices.py` exercise track selection, grouping, consent and reference quality with harmonic audio and simulated ECAPA. After a frontend build, `node tests/episode_browser.mjs` checks extraction, preset creation and line assignment in Chrome. It uses a separate temporary data directory and never synthesizes a voice.

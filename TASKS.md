@@ -16,6 +16,12 @@ Delegation: `scripts\codex_task.ps1` (see "Codex assistant workflow" in CLAUDE.m
 | T6 | Local GPU images (imagegen native) + Ollama gemma3:4b Khmer writing benchmark | Claude | — | in progress | |
 | T7 | Complete interface redesign | Claude | — | done | 2026-12-15, see docs/IMPLEMENTATION_PROGRESS.md |
 | T8 | Review of the redesign and bug fixes | Claude + Codex (read-only) | — | done | 2026-12-15, see docs/CODEX_REVIEW_REPORT.md |
+| T9 | Movie dubbing V3: finish the full film (EP10 to EP17) | Claude | — | blocked | EP01 to EP09 finished as drafts. Text waits for the free Gemini limit (about 15:00). docs/FULL_MOVIE_REVIEW_REPORT.md |
+| T10 | Second model checks the 67 lines by Claude | Claude | — | blocked | marked as unchecked in the review center; waits for the Gemini limit |
+| T11 | Speaker recognition to 95 % | Claude | — | not reached | 90.8 % at best; lines settled by voice and dialogue 98.5 % right |
+| T12 | GPU sound separation in the studio | Claude | — | done | 3.3 s instead of 24.9 s per 30 s, tested from the container |
+| T13 | New image with a copy of the real data | Claude | — | done | tested without network on a copy; the real studio is not updated yet |
+| T14 | Native Khmer listening | User | — | todo | review center: 243 lines pending |
 
 ## Backlog (from PROGRESS.md "Next action")
 - Footage cut per sentence inside a long scene (one-click pacing follow-up).
@@ -69,3 +75,67 @@ Continue existing edits. Sequence owner-scoped storage and revision conflicts, s
 - [ ] (User) Voice references with written consent for each character to be cloned, one of them not in Khmer.
 - [ ] Follow acting instructions better in Khmer: "shouting" has no reliable effect in VoxCPM2.
 - [ ] Two people speaking at once: not detected from the sound.
+
+## Movie dubbing and episodes V3 | 2026-12-23
+Report: docs/MORNING_DUBBING_REPORT.md. Codex is not installed on this PC, so Claude does all of it.
+- [x] Backup and hardware check
+- [x] Phase 2: the 47 missing lines (whole-film timing, `fit` task)
+- [x] Phase 8: classes per line and scene, review center with saved decisions
+- [x] Phase 11, 12: episodes (plan, jobs, page, texts, ZIP)
+- [ ] Phase 10: full film: analysis, story, Khmer, voices, episodes (limited by the free Gemini quota) | EP01 to EP09 of 17 done, start scripts again after the quota reset
+- [x] Phase 6: subtitles from a file or read from the picture (English) as input of the analysis
+- [x] Phase 13: Telegram review of finished episodes (words only, publishing stays off)
+- [x] Film texts are written while another job renders
+- [ ] Offer the graphics card for sound separation in the app (today: scratch script)
+- [x] Phase 15: all test suites on the final code, new image
+- [ ] (User) A Khmer speaker listens to the 59 marked lines and the film
+- [ ] (User) Permission and recordings for voices that should be cloned
+
+## Character Voice Director V3 | 2026-12-23
+- [x] Audit: the two leads of the drama spoke with Piseth and Sreymom by choice at casting, 1,684 of 2,653 lines; no automatic fallback existed while dubbing
+- [x] No implied stock voice any more (`Line.voice`, editor); Edge only when chosen
+- [x] Designed voices from measured traits and notes, three versions, comparison, lock, history (`app/assistant/voice_cast.py`)
+- [x] Report for every line: provider, model, voice, state, finished copy
+- [x] Four more delivery styles; hints for distorted, flat and very fast takes
+- [x] Page "Character voices" (English and Khmer); browser test
+- [x] Scheduler: casts new characters, speaks finished episodes again with new voices
+- [ ] Pilot on Episode 1 with ten or more characters against Piseth/Sreymom
+- [ ] EP01 to EP09 again with the new voices, without translating again
+- [ ] (User) A Khmer speaker listens to the voices and locks the good ones
+
+## Movie Dubbing V4: characters and timing | 2026-12-23
+- [x] Root causes in EP04 with evidence (speakers grouped by sound only, times from the translated subtitle, short subtitles skipped, stock voices for the leads)
+- [x] Labels for EP04 (144 lines) and an unseen part (91 lines), made by Claude
+- [x] Faces, mouths, voices and conversation (`faces.py`, `who_speaks.py`, `recognition.py`), page "Who is who", names and confirmed lines are kept
+- [x] Exact speech times from the original-language subtitle (`speech_times.py`), page
+- [x] Review center: who speaks, why, both sounds on one axis, speak one line again, ends too late or too early
+- [x] EP04 corrected: 34 speakers, 7 missing lines, new voices, new times
+- [x] EP04 in four versions, measured: starts better, ends not (docs/DUBBING_ACCEPTANCE.md)
+- [ ] EP04: ends more than 0.5 s off (39 lines), 3.5 s of loud original speech
+- [ ] 95 % right speakers on an unseen part (now 85.7 %)
+- [ ] The same for EP05 to EP17: recognition, speech times, check, voices, render
+- [x] Changing mouths in the picture (mode B): not done for real actors; reason and limits in docs/ANIME_KHMER_DUBBING.md
+- [ ] (User) Name the faces, check uncertain lines
+- [ ] (User) A Khmer speaker listens to EP04
+
+## Daily episode production | 2026-12-23
+- [x] Schedule and queue in SQLite (migration 36), settings, Start, Pause, Resume, Stop, Process next episode, try again
+- [x] Daily workflow: Khmer lines, second model, voices, shorter lines, render, check of the file
+- [x] Gemini count across restarts, own daily limit, wait until the time Google names, bounded retries; voices and rendering go on meanwhile
+- [x] Page "Daily production" in the episode plan (English and Khmer)
+- [x] Tests: days, limit, resume, crash and restart, no episode twice, continuity, owner's lines untouched
+- [ ] Drama film: EP10 to EP17 through the schedule (test studio)
+- [ ] (User) A Khmer speaker listens; approve or reject each episode
+- [ ] (User) OK to update the studio on port 8090 (database 33 to 36, backup first)
+
+## Movie Dubbing V6: quality on Episodes 1 to 3 | 2026-12-24
+- [x] Development Mode on by default, stop behind episode 3 in the jobs themselves (`devmode.py`)
+- [x] Acting per line from Gemini (`acting.py`), room, loudness, breath and pauses of the scene (`scene_sound.py`)
+- [x] Check of the finished track: leaked words, missing room, speech without Khmer, clipping, picture unchanged
+- [x] Unsteady voices found with a better pitch meter and spoken again
+- [x] Clean original speech per character for listening (`references.py`); portrait and permission in the voice manager
+- [x] A shorter line that loses a fact is never applied by itself
+- [x] Voice program starts clean once after a lack of graphics memory
+- [ ] (User) Listen to Episodes 1 to 3 and the short clips, decide the marked speakers
+- [ ] (User) Decide about voice permission, Production Mode, Episode 4 and later, the update of the studio on port 8090, commit
+- [ ] Not built: filters per scene, distance, left/right placement; mouth movement for real actors (permission and hardware)

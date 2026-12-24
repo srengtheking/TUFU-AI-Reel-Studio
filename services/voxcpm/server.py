@@ -245,6 +245,18 @@ def _release_cache() -> None:
         torch.cuda.empty_cache()
 
 
+def _speak(model, seed: int | None, kwargs: dict):  # type: ignore[no-untyped-def]
+    if seed is not None:  # generate() has no seed argument; seed torch's global RNG
+        import torch
+
+        torch.manual_seed(seed)
+    if LOWMEM:
+        from lowmem import generate_lowmem
+
+        return generate_lowmem(model, **kwargs)  # streaming decode: smaller audio-decoder peak
+    return model.generate(**kwargs)
+
+
 @app.post("/synthesize")
 def synthesize(req: SynthRequest) -> Response:
     import numpy as np
@@ -271,19 +283,18 @@ def synthesize(req: SynthRequest) -> Response:
             if prompt and req.prompt_text:
                 kwargs["prompt_wav_path"] = prompt
                 kwargs["prompt_text"] = req.prompt_text
-            if (
-                req.seed is not None
-            ):  # generate() has no seed argument; seed torch's global RNG
-                import torch
-
-                torch.manual_seed(req.seed)
             t = time.time()
-            if LOWMEM:
-                from lowmem import generate_lowmem
-
-                wav = generate_lowmem(model, **kwargs)  # streaming decode: smaller audio-decoder peak
-            else:
-                wav = model.generate(**kwargs)
+            try:
+                wav = _speak(model, req.seed, kwargs)
+            except Exception as e:  # noqa: BLE001
+                if type(e).__name__ != "OutOfMemoryError":
+                    raise
+                # Another program took memory of the card for a moment. Start clean once; the caller would go on with the slow CPU for a long time.
+                e.__traceback__ = None  # it holds the tensors of the failed try
+                model = None
+                _unload()
+                model = _load()
+                wav = _speak(model, req.seed, kwargs)
             gen_s = time.time() - t
         sr = int(model.tts_model.sample_rate)
         wav = np.asarray(wav, dtype=np.float32).reshape(-1)

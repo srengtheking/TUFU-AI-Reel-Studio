@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from .config import Settings, get_settings
 from .context import DubbingPaused, JobContext, TimedOut, WorkerShutdown
-from . import heavy, owner, storage
+from . import gemini_quota, heavy, owner, storage
 from .videogen import QuotaPaused
 from .realvideo.production import NeedsOwner
 from .db import migrate
@@ -197,6 +197,18 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .assistant.anime import render
 
         return render(ctx)
+    if kind == "dub_times":
+        from .assistant import speech_times
+
+        return speech_times.run_times(ctx)
+    if kind == "dub_people":
+        from .assistant import recognition
+
+        return recognition.run_people(ctx)
+    if kind == "dub_cast":
+        from .assistant import voice_cast
+
+        return voice_cast.run_cast(ctx)
     if kind in ("dub_director", "dub_voices"):
         from .assistant import movie_director
 
@@ -205,6 +217,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
             if kind == "dub_director"
             else movie_director.run_voices
         )(ctx)
+    if kind in ("episode_plan", "episode_cut", "episode_text"):
+        from .assistant import episodes
+
+        return {"episode_plan": episodes.run_plan, "episode_cut": episodes.run_cut, "episode_text": episodes.run_text}[kind](ctx)
     if kind == "translate_draft":
         from .assistant.translate import run_draft
 
@@ -369,18 +385,21 @@ def _aivideo_fallback(ctx: JobContext, req, reason: str) -> tuple[list[str], dic
 
 
 class Worker:
-    def __init__(self, settings: Settings | None = None, worker_id: str | None = None):
+    def __init__(self, settings: Settings | None = None, worker_id: str | None = None, text_only: bool = False):
         self.s = settings or get_settings()
         self.repo = JobRepo(self.s)
         self.id = (
             worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         )
+        self.text_only = text_only  # the second lane: never touches the models, the picture or the health file
         self.stop = threading.Event()
         self.current: str | None = None
         self.last_loop = 0.0
 
     def touch_alive(self) -> None:
         """Write data/worker.alive (read by /api/health, the supervisor and the Compose health check)."""
+        if self.text_only:
+            return
         try:
             (self.s.data_dir / "worker.alive").write_text(
                 f"{time.time()}\n{self.id}\n{self.current or ''}"
@@ -391,7 +410,7 @@ class Worker:
     def run_once(self) -> bool:
         """Claim and process one job. Returns True if a job was processed."""
         self.repo.recover_stale(self.s.heartbeat_stale_s)
-        job = self.repo.claim_next(self.id)
+        job = self.repo.claim_next(self.id, self.text_only)
         if not job:
             return False
         self.process(job)
@@ -422,10 +441,12 @@ class Worker:
             with heavy.patient(ctx.waiting):
                 spent: dict = {}
                 counting = gemini.usage.set(spent)
+                book = gemini.ledger.set(gemini_quota.Ledger(self.s, int(ctx.params.get("gemini_limit") or 0)))
                 try:
                     outputs, result = handle(ctx)
                 finally:
                     gemini.usage.reset(counting)
+                    gemini.ledger.reset(book)
                 if spent:
                     result = (result or {}) | {"gemini_usage": spent}
             self.repo.finish(job["id"], outputs, result)
@@ -518,6 +539,12 @@ class Worker:
         except Exception:  # noqa: BLE001
             log.exception("scheduler tick failed")
         try:
+            from .assistant import production
+
+            production.tick(self.s)  # daily episodes: starts the next step, never waits for one
+        except Exception:  # noqa: BLE001
+            log.exception("episode production tick failed")
+        try:
             from . import supervisor
 
             if (
@@ -573,6 +600,17 @@ class Worker:
         while not self.stop.wait(every):
             self.background_once()
 
+    def _text_loop(self) -> None:
+        lane = Worker(self.s, f"{self.id}-text", text_only=True)
+        lane.stop = self.stop
+        while not self.stop.wait(2):
+            try:
+                while not self.stop.is_set() and lane.run_once():
+                    pass
+            except Exception:  # noqa: BLE001 - keep the lane alive
+                log.exception("text lane error")
+                self.stop.wait(5)
+
     def run_forever(self, poll: float = 1.0) -> None:
         log.info("worker %s started", self.id)
         threading.Thread(
@@ -581,6 +619,8 @@ class Worker:
         threading.Thread(
             target=self._agent_loop, name="tufu-agent", daemon=True
         ).start()
+        if self.s.worker_text_lane:
+            threading.Thread(target=self._text_loop, name="tufu-text", daemon=True).start()
         last_cleanup = 0.0
         while not self.stop.is_set():
             self.last_loop = time.time()

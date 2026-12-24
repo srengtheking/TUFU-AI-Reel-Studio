@@ -52,6 +52,7 @@ def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from app.providers import gemini, llm
 
     monkeypatch.setattr(gemini, "_slow", {})
+    monkeypatch.setattr(gemini, "_closed", {})
     monkeypatch.setattr(llm, "_gemini_failed_at", 0.0)  # no Gemini cooldown carried over from another test
     monkeypatch.setenv("WORKER_MODE", os.getenv("TEST_WORKER_MODE", "off"))
     monkeypatch.setenv("OLLAMA_URL", "http://127.0.0.1:9")  # unreachable unless a test overrides

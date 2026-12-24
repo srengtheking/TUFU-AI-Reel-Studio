@@ -71,6 +71,8 @@ export const SECTIONS = {
     pages: [
       ["translator", "n_translator"],
       ["anime", "n_anime"],
+      ["episodes", "n_episodes"],
+      ["voicecast", "n_voicecast"],
       ["watch", "n_watch"],
       ["language", "nav_language"],
     ],

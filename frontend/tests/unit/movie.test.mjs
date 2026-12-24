@@ -191,3 +191,36 @@ test("new name spellings are added, saved ones stay", () => {
   assert.deepEqual(next.movie.glossary, { Emo: "ក", Proog: "គ" });
   assert.equal(next.count, 1);
 });
+
+test("speaker proposals move only lines the owner has not decided meanwhile", () => {
+  const movie = { characters: [{ id: "a" }, { id: "b" }, { id: "c" }], lines: [{ id: "1", character: "a" }, { id: "2", character: "c" }, { id: "3", character: "a" }, { id: "4", character: "b", review: true }] };
+  const result = { task: "speakers", confirmed: ["4"], speakers: { 1: { from: "a", to: "b" }, 2: { from: "a", to: "b" }, 3: { from: "a", to: "gone" } } };
+  const { count, movie: next } = applyDirection(movie, result);
+  assert.equal(count, 2);
+  assert.deepEqual(next.lines.map((x) => x.character), ["b", "c", "a", "b"]);
+  assert.equal(next.lines[3].review, false);
+});
+
+test("a moved line is closed only when the voice says the same", () => {
+  const movie = { characters: [{ id: "a" }, { id: "b" }], lines: [{ id: "1", character: "a", review: true }, { id: "2", character: "a", review: true }] };
+  const to = { from: "a", to: "b" };
+  const { movie: next } = applyDirection(movie, { task: "speakers", confirmed: [], sure: ["1"], speakers: { 1: to, 2: to } });
+  assert.deepEqual(next.lines.map((x) => [x.character, x.review]), [["b", false], ["b", true]]);
+});
+
+test("a line loses its unchecked mark only when this very text was found good", () => {
+  const movie = { characters: [], lines: [{ id: "1", text: "x", unchecked: "x" }, { id: "2", text: "y", unchecked: "y" }, { id: "3", text: "z", unchecked: "z" }] };
+  const { count, movie: next } = applyDirection(movie, { task: "review", issues: { 3: {} }, clean: { 1: "x", 2: "older" } });
+  assert.equal(count, 1);
+  assert.deepEqual(next.lines.map((x) => x.unchecked), ["", "y", "z"]);
+});
+
+test("acting suggestions fill lines without an own delivery", () => {
+  const own = { emotion: "sad", intensity: 0.5, styles: [], pace: 0 };
+  const next = { emotion: "calm", intensity: 0.3, styles: [], pace: 0 };
+  const movie = { lines: [{ id: "a", emotion: "happy" }, { id: "b", delivery: own }, { id: "c" }] };
+  const { count, movie: done } = applyDirection(movie, { task: "act", deliveries: { a: next, b: next } });
+  assert.equal(count, 1);
+  assert.deepEqual(done.lines[0], { id: "a", emotion: "", delivery: next });
+  assert.equal(done.lines[1].delivery, own);
+});

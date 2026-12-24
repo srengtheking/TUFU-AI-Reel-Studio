@@ -967,6 +967,33 @@ MIGRATIONS: list[str] = [
         updated REAL NOT NULL, PRIMARY KEY(project, cue)
     )
     """,
+    """
+    CREATE TABLE episode_plans (
+        id TEXT PRIMARY KEY, owner INTEGER NOT NULL, asset TEXT NOT NULL, project TEXT, title TEXT NOT NULL,
+        revision INTEGER NOT NULL, updated REAL NOT NULL, document TEXT NOT NULL, facts TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX episode_plan_owner ON episode_plans(owner, updated)
+    """,
+    """
+    CREATE TABLE dub_reviews (
+        project TEXT NOT NULL REFERENCES dub_projects(id), cue TEXT NOT NULL, input TEXT NOT NULL, verdict TEXT NOT NULL,
+        note TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(project, cue)
+    )
+    """,
+    """
+    CREATE TABLE episode_schedules (
+        plan TEXT PRIMARY KEY REFERENCES episode_plans(id) ON DELETE CASCADE, owner INTEGER NOT NULL, status TEXT NOT NULL,
+        settings TEXT NOT NULL, state TEXT NOT NULL, lease REAL NOT NULL DEFAULT 0, updated REAL NOT NULL
+    );
+    CREATE TABLE gemini_requests (
+        day TEXT NOT NULL, model TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, closed_until REAL NOT NULL DEFAULT 0, PRIMARY KEY(day, model)
+    );
+    CREATE TABLE dub_voice_log (
+        project TEXT NOT NULL REFERENCES dub_projects(id) ON DELETE CASCADE, character TEXT NOT NULL, preset TEXT NOT NULL, why TEXT NOT NULL,
+        facts TEXT NOT NULL DEFAULT '{}', at REAL NOT NULL
+    );
+    CREATE INDEX dub_voice_log_project ON dub_voice_log(project, at)
+    """,
 ]
 
 

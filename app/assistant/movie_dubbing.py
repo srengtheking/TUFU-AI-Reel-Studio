@@ -55,6 +55,7 @@ class Character(Record):
     engine: Name = ""
     links: list[VoiceLink] = Field(default_factory=list, max_length=16)
     generation: int = Field(default=0, ge=0)
+    locked: bool = False  # the owner approved this voice; nothing replaces it until it is unlocked
 
 
 class Proposal(Record):
@@ -88,6 +89,12 @@ class Cue(Record):
     generation: int = Field(default=0, ge=0)
     confidence: float | None = Field(default=None, ge=0, le=1)
     review: bool = True
+    # The Khmer text that no second model has judged. It counts only as long as it is still the text of the line.
+    unchecked: str = Field(default="", max_length=2000)
+
+    @property
+    def text_open(self) -> bool:
+        return bool(self.text.strip()) and self.unchecked == self.text
 
 
 class Scene(Record):
@@ -110,6 +117,7 @@ class Movie(Record):
     scenes: list[Scene] = Field(default_factory=list, max_length=5000)
     lines: list[Cue] = Field(max_length=5000)
     revision: int = Field(default=0, ge=0)
+    production: bool = False  # the owner accepted the quality; until then see devmode.py
 
     @model_validator(mode="after")
     def validate_links(self) -> Self:
@@ -163,7 +171,7 @@ def projects() -> list[dict]:
         return [
             dict(row)
             for row in db.execute(
-                "SELECT id,title,revision,updated FROM dub_projects WHERE owner=? ORDER BY updated DESC",
+                "SELECT id,title,revision,updated,json_extract(document,'$.asset_id') AS asset_id,json_extract(document,'$.audio_index') AS audio_index FROM dub_projects WHERE owner=? ORDER BY updated DESC",
                 (owner(),),
             )
         ]
@@ -257,6 +265,15 @@ def save_project(movie: Movie, pid: Id | None = None) -> dict:
             raise HTTPException(
                 422, "Choose a valid designed voice or an authorized reference"
             )
+    before: dict[str, dict] = {}
+    if pid:
+        with session(s) as db:
+            row = db.execute("SELECT json_extract(document,'$.characters') FROM dub_projects WHERE id=? AND owner=?", (pid, uid)).fetchone()
+        before = {c["id"]: c for c in json.loads(row[0])} if row else {}
+        for actor in movie.characters:
+            old = before.get(actor.id, {})
+            if old.get("locked") and actor.locked and old["voice"] != actor.voice:
+                raise HTTPException(409, f"The voice of {actor.name} is locked. Unlock it first.")
     revision = movie.revision + 1 if pid else 1
     body = movie.model_copy(update={"revision": revision}).model_dump_json()
     if len(body.encode()) > 32 * 1024 * 1024:
@@ -279,6 +296,10 @@ def save_project(movie: Movie, pid: Id | None = None) -> dict:
                 "INSERT INTO dub_projects(id,owner,title,revision,updated,document) VALUES(?,?,?,?,?,?)",
                 (pid, uid, movie.title, revision, time.time(), body),
             )
+        db.executemany(
+            "INSERT INTO dub_voice_log(project,character,preset,why,at) VALUES(?,?,?,'saved',?)",
+            [(pid, c.id, c.voice, time.time()) for c in movie.characters if c.voice and before.get(c.id, {}).get("voice", "") != c.voice],
+        )
         remember(
             db,
             pid,

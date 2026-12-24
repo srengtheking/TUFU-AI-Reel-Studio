@@ -82,6 +82,7 @@ export function movieDocument(draft, anime) {
       generation: x.generation || 0,
       confidence: x.confidence ?? null,
       review: x.review ?? true,
+      unchecked: x.unchecked || "",
       turns: x.turns || [],
     };
   });
@@ -161,6 +162,7 @@ export function editorPatch(movie, anime, projectId) {
       fromVideo: x.fromVideo,
       confidence: x.confidence,
       review: x.review,
+      unchecked: x.unchecked || "",
       turns: x.turns,
     };
     return anime
@@ -266,7 +268,42 @@ export function applyDirection(movie, result) {
     count++;
     return next;
   };
-  if (result.task === "review") return { count: 0, movie };
+  if (result.task === "review") {
+    // The second model found nothing wrong with exactly this text.
+    const lines = movie.lines.map((x) => {
+      if (!x.unchecked || result.clean?.[x.id] !== x.text) return x;
+      count++;
+      return { ...x, unchecked: "" };
+    });
+    return { count, movie: count ? { ...movie, lines } : movie };
+  }
+  if (result.task === "fit") return { count: 0, movie };
+  if (result.task === "act") {
+    // A delivery the owner has set stays. The guessed mood of the old analysis is replaced.
+    const lines = movie.lines.map((x) => {
+      const next = result.deliveries?.[x.id];
+      if (!next || x.delivery) return x;
+      count++;
+      return { ...x, delivery: next, emotion: "" };
+    });
+    return { count, movie: count ? { ...movie, lines } : movie };
+  }
+  if (result.task === "speakers") {
+    const known = new Set(movie.characters.map((x) => x.id));
+    const agreed = new Set(result.confirmed || []); // the voice and both models named the same person
+    const sure = new Set(result.sure || []); // the sound of the line and the dialogue name the same person
+    const lines = movie.lines.map((x) => {
+      if (agreed.has(x.id) && x.review) {
+        count++;
+        return { ...x, review: false };
+      }
+      const move = result.speakers[x.id];
+      if (!move || x.character !== move.from || !known.has(move.to)) return x; // the owner has decided meanwhile
+      count++;
+      return { ...x, character: move.to, review: !sure.has(x.id) };
+    });
+    return { count, movie: { ...movie, lines } };
+  }
   // New names and film terms get one spelling for the whole film. A spelling the owner has saved stays.
   const glossary = { ...movie.glossary };
   const saved = new Set(Object.keys(glossary).map((k) => k.toLowerCase()));
@@ -301,7 +338,7 @@ export function applyDirection(movie, result) {
 
 /** Findings of the film review that still belong to the present text, in film order. */
 export function openFindings(movie, result) {
-  if (result?.task !== "review") return [];
+  if (!["review", "fit"].includes(result?.task)) return [];
   return movie.lines
     .filter((x) => result.issues[x.id]?.text === x.text)
     .map((x) => ({ ...result.issues[x.id], id: x.id, start: x.start, source: x.source }))

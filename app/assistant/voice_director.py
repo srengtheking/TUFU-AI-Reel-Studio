@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..voiceclean.expressive import EMOTION_CONTROL
 
 Emotion = Literal["", "neutral", "happy", "sad", "angry", "fearful", "surprised", "disgusted", "calm", "excited"]
-Style = Literal["whispering", "shouting", "crying", "laughing", "breathy", "hesitant"]
+Style = Literal["whispering", "shouting", "crying", "laughing", "breathy", "hesitant", "fighting", "romantic", "sarcastic", "exhausted"]
 
 # VoxCPM2 takes a free English description. It has no pitch, pause or breath parameter.
 STYLES: dict[str, str] = {
@@ -26,6 +26,10 @@ STYLES: dict[str, str] = {
     "laughing": "laughing while speaking",
     "breathy": "breathy, audible breaths",
     "hesitant": "hesitant, with short pauses",
+    "fighting": "aggressive, confrontational, tense",
+    "romantic": "tender, affectionate, intimate",
+    "sarcastic": "sarcastic, mocking tone",
+    "exhausted": "exhausted, weary, low energy",
 }
 CONTROLS: dict[str, tuple[str, ...]] = {
     "voxcpm": ("emotion", "intensity", "styles", "pace"),
@@ -40,6 +44,8 @@ ANNOTATIONS: dict[str, re.Pattern[str]] = {
     "laughing": re.compile(r"laugh|chuckl|giggl", re.I),
     "breathy": re.compile(r"pant|gasp|breath|sigh", re.I),
     "hesitant": re.compile(r"stammer|stutter|hesitat", re.I),
+    "sarcastic": re.compile(r"sarcas|mocking", re.I),
+    "exhausted": re.compile(r"exhaust|weary|wearily", re.I),
 }
 BRACKETS = re.compile(r"\[([^\]]{1,60})\]|\(([^)]{1,60})\)")
 

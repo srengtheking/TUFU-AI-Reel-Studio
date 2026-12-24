@@ -93,12 +93,15 @@ class JobRepo:
             ).fetchall()
         return [_row_to_job(r) for r in rows], total  # type: ignore[misc]
 
-    def claim_next(self, worker_id: str) -> dict | None:
+    # Jobs that only wait for answers of an online text service. "fit" speaks its proposals, so it belongs to the others.
+    TEXT_ONLY = " AND (kind='episode_text' OR (kind='dub_director' AND json_extract(params,'$.task') IN ('story','translate','review','speakers')))"
+
+    def claim_next(self, worker_id: str, text_only: bool = False) -> dict | None:
         """Atomically move the oldest queued job to running for this worker."""
         now = time.time()
         with session(self.s) as c, immediate(c):
             row = c.execute(
-                "SELECT id FROM jobs WHERE status='queued' AND (not_before IS NULL OR not_before <= ?) ORDER BY created_at LIMIT 1",
+                f"SELECT id FROM jobs WHERE status='queued' AND (not_before IS NULL OR not_before <= ?){self.TEXT_ONLY if text_only else ''} ORDER BY created_at LIMIT 1",
                 (now,),
             ).fetchone()
             if not row:

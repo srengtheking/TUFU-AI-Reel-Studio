@@ -1,4 +1,5 @@
 """Prepare editable episode dialogue. No references, voice synthesis or rendering."""
+import logging
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from .translate import wrong_letters
 from .movie_dubbing import checkpoint, director, fingerprint, load_memory
 
 
+log = logging.getLogger("tufu.dubbing")
 EDGE = {"male": "Piseth", "female": "Sreymom"}  # voice names chosen by the owner in the other editor
 
 
@@ -25,6 +27,7 @@ class AutoDialogue(Extract):
     speech_only: StrictBool = False
     continuous: StrictBool = False
     share_memory: StrictBool = False
+    subtitles: str = Field(default="", max_length=2_000_000)  # SRT or VTT checked by the owner; used instead of the film's own
 
 
 def _subtitles(ctx: JobContext, src: Path, streams: list[dict], language: str) -> list[dict]:
@@ -142,6 +145,8 @@ def join_short(lines: list[dict]) -> list[dict]:
     """"Emo?" and "Emo!" of one speaker are one breath for a dubbing voice. Different or unknown speakers are never joined."""
     out: list[dict] = []
     for line in lines:
+        for key, value in (("confidence", 0.0), ("turns", []), ("review", True)):
+            line.setdefault(key, value)
         last = out[-1] if out else None
         if (last and line.get("group") and line.get("group") == last.get("group") and not last.get("overlap") and not line.get("overlap")
                 and 0 <= line["start"] - last["end"] <= 0.5 and line["end"] - last["start"] <= 6
@@ -180,9 +185,19 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         raise ProviderError("Select an episode up to three hours long")
     language = audio[req.audio_index].get("tags", {}).get("language", "")
     ctx.progress(2, "Reading episode subtitles")
-    source_key = fingerprint("source-v1", req.asset_id, req.audio_index, req.speech_only, ctx.settings.whisper_model, *(["words-v4"] if req.continuous else []))
+    source_key = fingerprint("source-v1", req.asset_id, req.audio_index, req.speech_only, ctx.settings.whisper_model, *(["words-v4"] if req.continuous else []), *([req.subtitles] if req.subtitles.strip() else []))
     stored = checkpoint(ctx, "transcript", source_key)
-    cues = stored["cues"] if stored else [] if req.speech_only else _subtitles(ctx, src, streams, language)
+    if stored:
+        cues = stored["cues"]
+    elif req.subtitles.strip():
+        try:
+            cues = [{"start": c.start, "end": c.end, "text": c.text} for c in captions.parse_subtitles(req.subtitles)]
+        except ValueError as exc:
+            raise ProviderError("The subtitles cannot be read. Use the SRT or VTT format.") from exc
+        if not cues:
+            raise ProviderError("The subtitles hold no lines. Use the SRT or VTT format.")
+    else:
+        cues = [] if req.speech_only else _subtitles(ctx, src, streams, language)
     source = stored["source"] if stored else "subtitles" if cues else "whisper"
     voice = None
     if req.continuous and req.project_id:
@@ -238,8 +253,9 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
                 result = scan(ctx, src, req.audio_index, duration, lines, voice)
             else:
                 _, result = episode_voices.run(ctx, request, emotions=True)
-    except (ProviderError, FFmpegError):
-        result = {"method": "unavailable", "labels": {}}
+    except (ProviderError, FFmpegError) as exc:
+        log.warning("speaker analysis failed: %s", exc)
+        result = {"method": "unavailable", "labels": {}, "error": str(exc)[:500]}
     for i, line in enumerate(lines):
         label = result["labels"].get(str(i))
         line["speaker"] = f"S{label}" if label else f"?{i + 1}"
@@ -253,7 +269,9 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             line.update({"preset": chosen} if len(chosen) == 32 else {"voice": EDGE.get(chosen, chosen or None)})
         line["emotion"] = result.get("emotions", {}).get(i, "")
     if req.continuous and source == "whisper":
-        lines = join_short(join_clauses(lines))
+        lines = join_clauses(lines)
+    if req.continuous:  # subtitles are cut into pieces too short for a voice as well
+        lines = join_short(lines)
     for i, line in enumerate(lines, 1):
         if line["speaker"].startswith("?"):
             line["speaker"] = f"?{i}"
@@ -262,4 +280,4 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
         _translate(ctx, lines)
     return [], {"lines": lines, "source": source, "method": result["method"], "uncertain": uncertain,
                 "missing": sum(not x["text"] for x in lines), "title": Path(asset["original_name"]).stem[:120],
-                "known_characters": sorted({x["name"] for x in result.get("known", {}).values()}), "requires_review": True, "unheard": unheard[:200], "separated": bool(voice), "voices": result.get("voices")}
+                "known_characters": sorted({x["name"] for x in result.get("known", {}).values()}), "requires_review": True, "unheard": unheard[:200], "separated": bool(voice), "voices": result.get("voices"), "speaker_error": result.get("error", "")}

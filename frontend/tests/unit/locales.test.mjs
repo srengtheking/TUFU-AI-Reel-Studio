@@ -39,3 +39,11 @@ test("Khmer labels are Khmer, apart from names and technical words", () => {
   const share = Object.values(km).filter((v) => khmer.test(v)).length / Object.keys(km).length;
   assert.ok(share > 0.93, `only ${(share * 100).toFixed(1)}% contain Khmer`);
 });
+
+test("no label name is used twice in one file", () => {
+  for (const lang of ["en", "km"])
+    for (const f of readdirSync(join(SRC, "locales", lang))) {
+      const names = [...readFileSync(join(SRC, "locales", lang, f), "utf8").matchAll(/^ {2}"([^"]+)":/gm)].map((m) => m[1]);
+      assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], `${lang}/${f}`);
+    }
+});

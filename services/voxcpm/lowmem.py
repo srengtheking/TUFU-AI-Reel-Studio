@@ -123,6 +123,20 @@ def trim_memory() -> None:
         pass
 
 
+def return_file_pages() -> None:
+    """Windows counts every page of the memory-mapped 4.6 GB checkpoint that was read as used memory until the file is closed, and the PC had
+    under 100 MB free for a moment. Give them back: they stay in the file cache and cost nothing to forget. Other systems do this themselves."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.SetProcessWorkingSetSize.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t]
+    everything = ctypes.c_size_t(-1).value
+    kernel.SetProcessWorkingSetSize(kernel.GetCurrentProcess(), everything, everything)
+
+
 def generate_lowmem(model, **kwargs):  # type: ignore[no-untyped-def]
     """Like ``VoxCPM.generate`` but decodes audio in streaming chunks (official generate_streaming),
     which avoids the large float32 AudioVAE decode of the whole sentence at once."""
@@ -183,12 +197,17 @@ def load_model_cuda(path: str, mode: str = "int8-lm", max_length: int = 2048, lo
     with _weights_on_meta():
         model = VoxCPM2Model(cfg, tok, vae, None, device="cuda")
     n_q = n_b = 0
+    read = 0
     with safe_open(str(Path(path) / "model.safetensors"), "pt", device="cpu") as f:
         keys = set(f.keys())
         for name, mod in list(model.named_modules()):
             if name.startswith("audio_vae") or not isinstance(mod, (nn.Embedding, nn.Linear)) or not mod.weight.is_meta:
                 continue
+            if read > 400e6:
+                return_file_pages()
+                read = 0
             w = f.get_tensor(name + ".weight")
+            read += w.nbytes
             keys.discard(name + ".weight")
             if isinstance(mod, nn.Embedding):
                 _set(model, name, HostEmbedding(w.clone(), mod.padding_idx))

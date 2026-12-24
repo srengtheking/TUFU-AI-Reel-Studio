@@ -370,9 +370,10 @@ test("movie project: scene voices, delivery and casting work on a saved film", a
   };
   const video = await send(make("film.mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-f", "lavfi", "-i", "sine=f=300:d=8", "-t", "8", "-pix_fmt", "yuv420p"), "film.mp4", "video/mp4");
   const take = await send(make("take.wav", "-f", "lavfi", "-i", "sine=f=500:d=1"), "take.wav", "audio/wav");
+  const long = await send(make("long.wav", "-f", "lavfi", "-i", "sine=f=500:d=6"), "long.wav", "audio/wav");
   await store(page,"tufu.draft.anime",{title:"Scene test",asset_id:video,volume:.65,container:"mp4",characterNotes:{},lines:[
     {speaker:"Dara",start:0,end:2,source:"[sobbing] Wait for me",text:"រង់ចាំខ្ញុំ",voice:null,recording:take},
-    {speaker:"Sok",start:5,end:5.5,source:"Go",text:"ទៅ",voice:null,recording:take},
+    {speaker:"Sok",start:5,end:5.5,source:"Go",text:"ទៅ",voice:null,recording:long},
     // Follows at once: the line before it has no pause to run into, so its take stays too long.
     {speaker:"Dara",start:5.6,end:7,source:"Home",text:"ទៅផ្ទះ",voice:"Piseth"}]});
   await page.goto("/#/anime");

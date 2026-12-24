@@ -37,6 +37,7 @@ JUDGE_MODEL = "gemini-3.5-flash-lite"
 PATIENCE_S = 60  # longest wait for a model while another one can still be asked
 SLOW_S = 600  # after such a failure the backup answers first for this long
 _slow: dict[str, float] = {}  # model -> time of its last failure
+_closed: dict[str, float] = {}  # model -> time when its daily limit ends, as Google said
 PRIVACY_NOTE = (
     "Gemini free tier: Google states that content sent on the free tier is used to improve its products. "
     "Do not send private or confidential text."
@@ -44,9 +45,13 @@ PRIVACY_NOTE = (
 
 # Requests and tokens of the running job, as Gemini reports them. The worker stores them with the result.
 usage: ContextVar[dict | None] = ContextVar("gemini_usage", default=None)
+# The daily count of the whole studio (app/gemini_quota.py). The worker sets it for every job.
+ledger: ContextVar[Any] = ContextVar("gemini_ledger", default=None)
 
 
 def count(model_id: str, data: object) -> None:
+    if book := ledger.get():
+        book.add(model_id)
     total = usage.get()
     if total is None:
         return
@@ -111,8 +116,7 @@ def quota_error(response: httpx.Response, model_id: str) -> str:
     label = f"Gemini {model_id} quota reached (HTTP 429)."
     if re.search(r"limit:\s*0\b", message, re.I):
         return f"{label} This model reports a zero limit. Choose another available model or check project access."
-    if "perday" in scope or "daily" in scope:
-        return f"{label} Daily limit reached. Retry after the daily reset or choose another available model."
+    daily = "perday" in scope or "daily" in scope
     delays = [getattr(response, "headers", {}).get("Retry-After", "")]
     delays.extend(d.get("retryDelay", "") for d in details if isinstance(d, dict))
     delays.extend(re.findall(r"retry in ([0-9.]+s)", message, re.I))
@@ -121,6 +125,9 @@ def quota_error(response: httpx.Response, model_id: str) -> str:
         for value in map(str, delays)
         if re.fullmatch(r"[0-9]{1,8}(?:\.[0-9]+)?s?", value)
     ]
+    if daily:
+        when = f" It opens again in about {max(seconds) / 3600:.1f} hours." if seconds else ""
+        return f"{label} Daily limit reached.{when} Retry after the daily reset or choose another available model."
     if seconds:
         return f"{label} Wait at least {max(1, max(seconds))} seconds before retrying."
     return f"{label} No reset time supplied. Check the project quota or choose another available model."
@@ -257,6 +264,8 @@ def _parse(content: str) -> dict:
 class Unavailable(ProviderError):
     """This model cannot answer now (timeout, overload, limit, removed): another model may."""
 
+    closed_s = 0.0  # seconds until the daily limit ends
+
 
 def generate_json(
     settings: Settings,
@@ -270,6 +279,8 @@ def generate_json(
     key = api_key(settings)
     if not key:
         raise ProviderError("No Gemini API key (GEMINI_API_KEY)")
+    if book := ledger.get():
+        book.allow()
     first = model(settings)
     models = [first, *(m for m in BACKUP_MODELS if m != first)]
     if settings.text_judge:  # a model is a poor judge of its own mistakes
@@ -277,6 +288,11 @@ def generate_json(
     models.sort(
         key=lambda m: m in _slow and time.monotonic() - _slow[m] < SLOW_S
     )  # stable: failed ones last
+    now = time.monotonic()
+    if all(_closed.get(m, 0) > now for m in models):  # asking again would only be refused
+        hours = (min(_closed[m] for m in models) - now) / 3600
+        raise QuotaExceeded(f"The free daily limit of every Gemini model is used up. The first one opens again in about {hours:.1f} hours. Finished work is kept.")
+    models = [m for m in models if _closed.get(m, 0) <= now]
     errors: list[str] = []
     garbled: dict | None = None
     if all(
@@ -309,6 +325,10 @@ def generate_json(
             return d | {"_model": m}
         except Unavailable as e:
             _slow[m] = time.monotonic()
+            if e.closed_s:
+                _closed[m] = time.monotonic() + e.closed_s
+                if book:
+                    book.shut(m, e.closed_s)
             errors.append(f"{m}: {e}")
     if garbled:
         return garbled  # no model did better: the quality director reports it and the owner decides
@@ -319,6 +339,8 @@ def subtitle_text(settings: Settings, model_id: str, prompt: str, system: str) -
     key = api_key(settings)
     if not key:
         raise ProviderError("Configure Gemini before translating subtitles.")
+    if book := ledger.get():
+        book.allow()
     body = _body(prompt, None, system, 0.3)
     body["generationConfig"]["responseMimeType"] = "text/plain"
     try:
@@ -413,7 +435,12 @@ def _ask(
                 1, body
             )  # one retry of the same request on a transient server error
             continue
-        if r.status_code in (404, 429, 500, 503):
+        if r.status_code == 429:
+            limit = Unavailable(quota_error(r, m))
+            if hours := re.search(r"opens again in about ([0-9.]+) hours", str(limit)):
+                limit.closed_s = float(hours[1]) * 3600
+            raise limit
+        if r.status_code in (404, 500, 503):
             raise Unavailable(_error(r))
         if r.status_code >= 400:
             raise ProviderError(_error(r))

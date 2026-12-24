@@ -43,6 +43,7 @@ def test_long_film_is_translated_without_resending_it(client, media_dir, run_job
     from app import khmer_quality
 
     doc = movie(client, media_dir, 2100)
+    doc["production"] = True  # the whole film, not only the test episodes
     doc["scenes"] = [{"id": uuid4().hex, "start": i * 420, "summary": f"Part {i}"} for i in range(10)]
     for i, line in enumerate(doc["lines"]):
         line.update(text="", source=f"Sentence number {i} of the film")
@@ -141,6 +142,7 @@ def test_story_notes_persist_and_continue_after_a_stop(client, media_dir, run_jo
     assert job["status"] == "done" and len(prompts) == result["parts"] > kept
     assert "plot 2" in prompts[2] and "\n" + doc["lines"][0]["source"][:40] not in prompts[2]
     assert len(result["scenes"]) == 6 and result["scenes"][doc["scenes"][5]["id"]] == "scene 6"
+    assert result["plot"].startswith("plot 1 plot 2") and result["plot"].endswith(f"plot {len(prompts)}")  # the whole film, not its last part
     assert list(result["characters"]) == [doc["characters"][0]["id"]]
     assert reopen(client, pid)["plot"] == "My own plot"  # a proposal, never an edit
 
@@ -599,3 +601,139 @@ def test_a_paused_film_stops_its_online_lines(client, media_dir, run_jobs, monke
     monkeypatch.setattr(tts, "synthesize", fake_tts)
     run_jobs()
     assert client.get("/api/jobs/" + reply.json()["id"]).json()["result"]["ready"] == 8
+
+
+def test_fit_speaks_shorter_versions_and_proposes_one_that_fits(client, media_dir, run_jobs, monkeypatch, cloud, fake_tts):
+    from app.providers import llm
+
+    doc = movie(client, media_dir, 3)
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM * (8 if i else 1), source=f"Go home {i}")
+    for actor in doc["characters"]:
+        actor["voice"] = "Piseth"
+    pid = save(client, doc)
+    late = [x["cue"] for x in start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)["result"]["problems"]]
+    assert late == [x["id"] for x in doc["lines"][1:]]
+    asked = []
+
+    def model(s, prompt, schema, **k):
+        asked.append(prompt)
+        if "same_meaning" in json.dumps(schema):
+            if len(asked) > 2:  # second round, line 2 alone
+                return {"options": [{"id": 0, "option": 0, "same_meaning": False, "natural": 9}]}
+            # Line 1: the longer version was judged better, and does not fit. Line 2: no version keeps the meaning.
+            return {"options": [{"id": 0, "option": 0, "same_meaning": True, "natural": 9}, {"id": 0, "option": 1, "same_meaning": True, "natural": 7},
+                                {"id": 1, "option": 0, "same_meaning": False, "natural": 9}]}
+        return {"lines": [{"id": 0, "options": [KM * 6, KM, "Go"]}, {"id": 1, "options": [KM]}]}
+
+    monkeypatch.setattr(llm, "generate_json", model)
+    assert client.post(f"/api/assistant/dubbing-projects/{pid}/director", json={"task": "fit", "consent": True}).status_code == 403
+    result = start(client, run_jobs, pid, "director", task="fit", consent=True, authorized=True, online_voice=True)["result"]
+    assert result["issues"][late[0]]["better"] == KM and result["issues"][late[0]]["kind"] == "long"
+    assert result["held"] == [late[1]] and result["checked"] == 2  # reported, not dropped
+    assert "syllables_at_most" in asked[0] and len(asked) == 4
+    # A proposal changes nothing by itself.
+    board = client.get(f"/api/assistant/dubbing-projects/{pid}/scenes").json()["scenes"]
+    assert sum(x["counts"].get("failed", 0) for x in board) == 2
+
+
+def test_a_complete_short_line_comes_before_one_that_loses_a_fact(settings, monkeypatch):
+    from app.assistant import movie_director
+    from app.providers import llm
+
+    def model(s, prompt, schema, **k):
+        if "same_meaning" in json.dumps(schema):
+            return {"options": [{"id": 0, "option": 0, "same_meaning": True, "natural": 10, "lost": "to the office"},
+                                {"id": 0, "option": 1, "same_meaning": True, "natural": 7, "lost": "None."},
+                                {"id": 0, "option": 2, "same_meaning": True, "natural": 9, "lost": ""}]}
+        return {"lines": [{"id": 0, "options": [KM * 3, KM * 4, KM * 2]}]}
+
+    monkeypatch.setattr(llm, "generate_json", model)
+    movie = movie_director.Movie.model_construct(characters=[], lines=[], scenes=[])
+    rows = [{"id": 0, "who": "Dara", "source": "Head back to the office first", "khmer": KM * 5}]
+    good = movie_director._short_options(settings, settings, movie, rows, "", (), llm)["options"]["0"]
+    assert [(x["natural"], x["lost"]) for x in good] == [(7, ""), (10, "to the office"), (9, "about a third of the line or more")]
+
+
+def test_speakers_are_proposed_only_when_two_models_agree(client, media_dir, run_jobs, cloud, monkeypatch):
+    from app.providers import llm
+
+    doc = movie(client, media_dir, 6)
+    a, b = doc["characters"][:2]
+    doc["characters"] = [a, b]
+    for i, line in enumerate(doc["lines"]):
+        line.update(character=a["id"], review=i in (1, 2, 3), source=f"Words {i}")
+    pid = save(client, doc)
+    prompts = []
+
+    def read(s, prompt, schema, **kw):
+        prompts.append(prompt)
+        judge = s.text_judge
+        # 1: both say the other person. 2: they disagree. 3: both keep the voice's choice. 0 was not asked and is ignored.
+        return {"lines": [{"id": 0, "who": b["name"]}, {"id": 1, "who": b["name"]}, {"id": 2, "who": a["name"] if judge else b["name"]}, {"id": 3, "who": a["name"].upper()}]}
+
+    monkeypatch.setattr(llm, "generate_json", read)
+    job = start(client, run_jobs, pid, "director", task="speakers", consent=True)
+    result = job["result"]
+    ids = [x["id"] for x in doc["lines"]]
+    assert result["speakers"] == {ids[1]: {"from": a["id"], "to": b["id"]}} and result["undecided"] == [ids[2]] and result["confirmed"] == [ids[3]]
+    assert len(prompts) == 2 and prompts[0].count('"who": "?"') == 3
+    assert [x["character"] for x in reopen(client, pid)["lines"]] == [a["id"]] * 6  # a proposal changes nothing
+
+
+def test_the_voice_settles_a_speaker_only_together_with_the_dialogue(client, media_dir, run_jobs, cloud, monkeypatch, settings):
+    from app.providers import llm
+
+    doc = movie(client, media_dir, 8)
+    a, b = doc["characters"][:2]
+    doc["characters"] = [a, b]
+    # 0 to 3 are certain. 4: both models and the voice say b. 5: one model and a clear voice. 6: one model, unclear voice. 7: the voice alone.
+    sound = [[1, 0], [1, 0], [0, 1], [0, 1], [0.1, 1], [0, 1], [0.99, 1], [0, 1]]
+    for i, line in enumerate(doc["lines"]):
+        line.update(character=(a if i < 2 or i > 3 else b)["id"], review=i > 3, source=f"Words {i}")
+    pid = save(client, doc)
+    with session(settings) as db:
+        for stage, key, body in (
+            ("turn", "k", {"features": [{"start": x["start"], "end": x["end"], "embedding": v} for x, v in zip(doc["lines"], sound)]}),
+            ("voices", "latest", {"method": "ecapa", "pieces": [[0, "k"]]}),
+        ):
+            db.execute("INSERT INTO dub_checkpoints VALUES(?,?,?,?,0)", (pid, stage, key, json.dumps(body)))
+    said = {False: {4: b, 5: b, 6: b}, True: {4: b, 5: a, 6: a, 7: a}}
+    monkeypatch.setattr(llm, "generate_json", lambda s, *x, **k: {"lines": [{"id": i, "who": w["name"]} for i, w in said[s.text_judge].items()]})
+    result = start(client, run_jobs, pid, "director", task="speakers", consent=True)["result"]
+    ids = [x["id"] for x in doc["lines"]]
+    assert result["sure"] == ids[4:6] and set(result["speakers"]) == set(ids[4:6]) and result["undecided"] == ids[6:]
+
+
+def test_a_text_no_second_model_has_seen_stays_pending(client, media_dir, run_jobs, cloud, monkeypatch):
+    from app.providers import llm
+
+    doc = movie(client, media_dir, 3)
+    for line, text in zip(doc["lines"], ("រង់ចាំខ្ញុំ", "តោះទៅ", "បាទ")):
+        line.update(text=text, unchecked=text, source="Words")
+    doc["lines"][2]["unchecked"] = "older text"  # the owner has written another one since
+    pid = save(client, doc)
+    ids = [x["id"] for x in doc["lines"]]
+    seen = client.get(f"{URL}/{pid}/review").json()
+    assert seen["unchecked"] == 2 and seen["pending"] >= 2
+    monkeypatch.setattr(llm, "generate_json", lambda *x, **k: {"issues": [{"id": 1, "kind": "tone", "severity": "minor", "why": "flat", "better": ""}]})
+    result = start(client, run_jobs, pid, "director", task="review", consent=True)["result"]
+    assert result["clean"] == {ids[0]: "រង់ចាំខ្ញុំ"} and list(result["issues"]) == [ids[1]]
+
+
+def test_a_lonely_line_in_a_foreign_conversation_is_asked_about_and_pitch_can_refuse():
+    from app.assistant import movie_director as md
+    from app.assistant.movie_dubbing import Cue
+
+    a, b, dad = (uuid4().hex for _ in range(3))
+
+    def cue(at, who, hz=None):
+        turns = [{"start": at, "end": at + 1, "label": 1, "confidence": 0.9, "pitch_hz": hz, "level_db": -20}] if hz else []
+        return Cue.model_validate({"id": uuid4().hex, "character": who, "start": at, "end": at + 1.5, "source": "x", "turns": turns, "review": False})
+
+    talk = [cue(i * 3, (a, b)[i % 2], (120, 250)[i % 2]) for i in range(8)]
+    odd = cue(25, dad, 118)
+    later = [cue(300 + i * 3, dad, 160) for i in range(3)]
+    assert md.lonely([*talk, odd, *later]) == {odd.id}
+    line, usual = md._pitches(type("M", (), {"lines": [*talk, odd, *later]})())
+    assert md._other_voice(odd, b, line, usual) and not md._other_voice(odd, a, line, usual)

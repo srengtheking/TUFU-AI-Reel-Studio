@@ -1,8 +1,9 @@
 # Windows helper for the studio running in Docker. A container can neither see the NVIDIA GPU (Docker VMM engine) nor start
 # Windows programs, so this small loop does both through files in data\host (no network port is opened):
 #   status.json   written every 3 s: live GPU load and memory, which local AI services run, the last start/stop
+#   request.json  also {"id", "action": "read-text", "asset", "top", "bottom", "at"}: read-picture-text.ps1 for one library video
 #   request.json  written by the studio: {"id", "action": "start"|"stop", "services": ["comfyui","imagegen","voxcpm"], "at"}
-# Only these two actions and these service names are accepted; nothing from the file is ever run as a command.
+# Only these actions and these service names are accepted; nothing from the file is ever run as a command.
 # After Windows slept it also renews the CPU limits of the studio's own containers, which can otherwise stay frozen.
 # start-studio.ps1 starts it hidden. By hand:
 #   powershell -ExecutionPolicy Bypass -File scripts\host-helper.ps1         (-Stop ends the running helper)
@@ -57,11 +58,23 @@ function Write-Status($services) {
   } catch { }  # the studio is reading the file right now: the next round writes it
 }
 
+function Start-Reading($r) {
+  $top = $r.top -as [int]; $bottom = $r.bottom -as [int]
+  if ("$($r.id)" -notmatch '^[0-9a-f]{32}$' -or "$($r.asset)" -notmatch '^[0-9a-f]{32}$' -or $top -lt 0 -or $bottom -gt 100 -or $bottom -le $top) { Write-TufuLog "Request refused" "host-helper"; return }
+  if ([math]::Abs((Get-Now) - [double]$r.at) -gt 120) { Write-TufuLog "Old request ignored" "host-helper"; return }
+  $a = "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\read-picture-text.ps1`" -Asset $($r.asset) -Top $top -Bottom $bottom"
+  Write-TufuLog "read-text: $($r.asset)" "host-helper"
+  $script:action = [ordered]@{ id = "$($r.id)"; action = "read-text"; services = @(); asset = "$($r.asset)"; state = "running"; message = ""; started_at = (Get-Now); finished_at = $null }
+  $script:proc = Start-Process -FilePath "powershell.exe" -ArgumentList $a -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $dir "read-text.log")
+  $null = $script:proc.Handle
+}
+
 function Read-Request {
   if (-not (Test-Path $requestFile)) { return }
   try { $r = Get-Content -Raw -LiteralPath $requestFile | ConvertFrom-Json } catch { $r = $null }
   Remove-Item $requestFile -Force -ErrorAction SilentlyContinue
   if (-not $r) { return }
+  if ($r.action -ceq "read-text") { Start-Reading $r; return }
   $names = @($r.services | Where-Object { $known.Contains([string]$_) } | Select-Object -Unique)
   if ($r.action -cnotin @("start", "stop") -or -not $names.Count -or "$($r.id)" -notmatch '^[0-9a-f]{32}$') { Write-TufuLog "Request refused" "host-helper"; return }
   if ([math]::Abs((Get-Now) - [double]$r.at) -gt 120) { Write-TufuLog "Old request ignored" "host-helper"; return }
@@ -75,6 +88,14 @@ function Read-Request {
 
 function Update-Action($services) {
   if (-not $script:proc -or -not $script:proc.HasExited) { return }
+  if ($script:action.action -eq "read-text") {
+    $script:action.state = $(if ($script:proc.ExitCode -eq 0) { "done" } else { "failed" })
+    if ($script:proc.ExitCode -ne 0) { $script:action.message = [string](Get-Content (Join-Path $dir "read-text.log") -TotalCount 1 -ErrorAction SilentlyContinue) }
+    $script:action.finished_at = Get-Now
+    Write-TufuLog "read-text: $($script:action.state)" "host-helper"
+    $script:proc = $null
+    return
+  }
   $want = ($script:action.action -eq "start")
   $wrong = @($script:action.services | Where-Object { $services[$_].running -ne $want })
   if ($wrong.Count) {

@@ -136,3 +136,11 @@ Check decoded frames and both audio tracks with tests/test_anime.py. Tones and s
 ## Owner without login
 
 The owner removed the login on 2026-12-22. `app/owner.py` gives every request the owner's identity and answers only on this computer. Never open the port to a network and never weaken the address and origin checks. Keep the studio_* tables and migrations: projects refer to the owner's row. Tests use disposable databases.
+
+## Movie dubbing: Development Mode (since 2026-12-23)
+
+Read [docs/DEVELOPMENT_MODE.md](docs/DEVELOPMENT_MODE.md) and [docs/PRODUCTION_MODE.md](docs/PRODUCTION_MODE.md) first.
+- Test single scenes, then one episode, then episodes 1 to 3. Never work on episode 4 or later, and never turn on Production Mode, without the owner's clear yes.
+- A new job that translates, speaks or renders dialogue asks `devmode.allowed` or `devmode.check_render` itself.
+- Test a render from the middle of a film too: everything cut from the film must start with the episode.
+- A check must not skip the places a step changed on purpose. Look at the finished file with a second, independent measurement.

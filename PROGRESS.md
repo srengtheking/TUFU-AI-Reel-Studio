@@ -1700,3 +1700,73 @@ Numbers and limits: docs/DUBBING_ACCEPTANCE.md, "Second film". Review film: `dat
 - Tests on the final code, film sound fix included: backend 856 passed, 1 skipped, 0 failed (three parts, 9 min). The image was rebuilt with the same code.
 - Not verified: the Khmer by a native listener, the full film.
 - Next action: a Khmer speaker listens to the review film.
+
+### Dubbing and episodes V3, night of 2026-12-23 (uncommitted, on top of d32f25d)
+Measurements: docs/MORNING_DUBBING_REPORT.md. How it works: docs/ANIME_KHMER_DUBBING.md.
+- `timing.py`: the whole film is placed at once; 40 of the 47 missing lines fit with their old takes, 6 through the new `fit` task, 1 by hand. 30-minute film rendered with 457 of 457 lines.
+- `episode_split.py`, `episodes.py`, page `#/episodes`, migration 34. `dub_review.py`, review center, film status, migration 35.
+- All backend tests in three parts (01:42 to 02:01): 332 + 259 + 289 passed, 1 skipped. Later changes were tested on their own; a last full run follows.
+- `speakers` task measured on 379 hand-labelled lines: 84.7 % to 90.5 %. Lines the voice and both models agree on: 142 of 144.
+- Second worker lane for texts (`WORKER_TEXT_LANE`), Telegram questions for episodes (words only), episode texts checked against the dialogue by a second model.
+- Sound separation on the graphics card (scratch script): 3 to 4 s per 30 s instead of 25 s; difference to the processor result -33 to -40 dB.
+- Bug found with the full film: sound parts written by another FFmpeg version (larger FLAC blocks) were dropped without an error when joined, 20 s of 30 in the counter-check. The join now checks its length and repairs itself (`anime._join`, test). The reason of a failed speaker analysis is kept (`speaker_error`) and shown.
+- Subtitles from a file or read from the picture as input of the analysis (`picture_text.py`, `scripts/read-picture-text.ps1`, helper action `read-text`). Real check: 130 s of the drama in 9 s through a scratch copy of the helper.
+- Whole browser suite (02:07 to 02:14): 37 of 38 passed. The one failure expected a line to be too long that now fits; test changed to a longer take, passes. Pages: 6 combinations of size, language and theme.
+- Migration 33 to 35 on a copy of the real database: 0.05 s, integrity ok, 87,503 rows unchanged, second run changes nothing.
+- Lesson: never open the SQLite file of a running container from Windows ("disk I/O error"). Run the query inside the container.
+- Last full runs on the final code: backend 299 + 347 + 243 = 889 passed, 1 skipped (04:29 to 04:43); browser suite 38 of 38; frontend unit 36. Image rebuilt with `INSTALL_ML=true` (without it speech recognition is missing) and checked without network; the image before is `tufu-reel-studio:before-v3`.
+- Story of a long film now comes from all parts. Very short pieces of one subtitle sentence are joined (`anime_auto.join_short`).
+- Full film: 17 episodes, texts of EP01 to EP09 complete, EP10 to EP17 wait for the Gemini quota. EP01 to EP09 rendered and compared with the film (EP09 was held three times: the listening check chose a longer take than the check before the render had measured). 67 lines were written or shortened by Claude, without a second model, and are marked for a person (`data-scratch/phase3/drama/byhand.txt`).
+- Next action: after the quota reset run `film17.sh` in `data-scratch/phase3` again (finished work is kept), then a Khmer speaker listens.
+
+### Dubbing V3, continued on 2026-12-23 by day (uncommitted)
+Report: docs/FULL_MOVIE_REVIEW_REPORT.md. Speaker numbers: docs/DUBBING_ACCEPTANCE.md.
+- `dub_quality._settle`: a take is chosen only when it fits together with its neighbours (cause of the three failed EP09 renders).
+- `Cue.unchecked`: text no second model has judged. 67 lines marked; review center 243 pending, 67 unchecked, 853 speakers not certain.
+- `movie_speakers.line_voices` and `sure`: 129 of 131 right on labelled lines, 103 lines of the film settled, no speaker changed. 95 % not reached (90.8 %).
+- `services/separate` (port 8130) and `voiceclean.client`: sound separation on the graphics card, fallback to the container. 2.2 to 2.5 s per 30 s, 967 MB.
+- `gemini`: a used-up daily limit is named with its end and not asked again.
+- Fixed before release: the label `aq_unchecked` existed twice, so "No transcript" was overwritten; a unit test now finds double names.
+- Real database backed up (`backups/v3-20261223/real-data/`); upgrade 33 to 35 on a copy without loss.
+- Docker: Desktop was started from inside the Claude app, whose private AppData view breaks its socket files (error 10022). Lesson: start Docker Desktop from the Start menu, never from here.
+- Next action: Docker back, then at 15:00 `recheck.py start`, `fullrun.py texts 10 17`, `film17.sh` in `data-scratch/phase3`; image test on a copy of the data.
+- After the restart (09:18): Docker healthy. Backend 898 passed, 1 skipped; browser 38 of 38; frontend unit 39; ruff clean. New image tested without network on a copy of the real data. GPU separation called from the container: 3.3 s instead of 24.9 s.
+
+### Movie Dubbing V4, 2026-12-23 afternoon (uncommitted)
+How it works: docs/ANIME_KHMER_DUBBING.md ("Who is who", "Exact speech times"). Numbers: docs/DUBBING_ACCEPTANCE.md.
+- New: `faces.py` (YuNet, SFace, mouth movement), `who_speaks.py` (decision and confidence), `recognition.py` (job `dub_people`, names and confirmed lines kept, Gemini gets names and numbers only), `speech_times.py` (job `dub_times`), page "Who is who", review center with evidence, change of speaker, both sounds, one line again.
+- The two face models were downloaded with the owner's approval (`data/models/faces`, 39 MB, hashes checked).
+- Speakers: EP04 76.4 % before; the method reaches 95.1 % there (tuned on it) and 85.7 % on 91 unseen lines (48.4 % before). 95 % is not reached on unseen film.
+- EP04 against the original export: starts more than 0.5 s off 13 to 4 lines; ends more than 0.5 s off 34 to 39 (not better); speech without Khmer 6.2 to 3.6 s; about 3.5 s of loud original speech remain. Picture identical (MD5 of the video stream). Files: `data-scratch/phase3/review-ep04/`.
+- `timing.arrange` slows a short sentence by up to 8 %; a second plan of the same film does not read the pictures again.
+- Fixed: "ends too late" ignored the playback speed; face numbers could not be saved as JSON; two dubbing tests failed because the sound check calls their test tone flat (check left out there).
+- Tests on this code: backend 931 passed, 1 skipped (six parts, 48 min); browser 38 of 40 in the full run, the other two passed when run again (one expectation changed, one memory check failed only under full load); frontend unit 41; ruff clean.
+- The voice program stopped once at 13:37 without an error text, probably from lack of memory, and was started again.
+
+### Owner's report on EP04: "older man has a female voice, keep the background" (2026-12-23)
+- **Father**: true. The voice from the first tests was described as "man of fifty-five, deep" and came out at 225 Hz (actor 159 Hz); his lines were spoken at about 245 Hz. Only the leads had been cast by measurement. Jiang Hao (98 Hz) had 190 Hz.
+- **The first repair (version 5) failed**: his takes still had a median of 213 Hz. The pitch used for choosing came from the voice service, which counts frames without a voice; it said 135 Hz for a voice of about 200 to 220 Hz. Two other methods agree with each other (`take_check.pitch_track`, YIN), so voices are now measured with the first of them. Earlier voice pitches in these notes that came from the service (leads, V3 pilot) may be too low.
+- Now: a voice in the register of the other sex is never chosen and is reported in the voice manager; a line that leaves its voice by more than 6 semitones towards the other sex is spoken again (up to 3 takes) and marked; shouting no longer makes an older man "light, higher".
+- **Background**: true. Music dropped 4 to 5 dB under every Khmer line (a compressor in the mix), and laughs and gasps in pauses under 3 s were lost. Now no lowering, and the film's own sound from pauses of about 1 s (99 instead of 68 of 103 such sounds in EP04, 0.4 s more of the original dialogue).
+- **Version 6** (`review-ep04/EP04-6-father-fixed.mp4`): Father's 43 lines have a median of 140 Hz in the finished sound (222 in version 5), one line above 175 Hz. Background -0.9 dB under Khmer and between lines (version 4: -3.3 and +1.0). Starts more than 0.5 s off 3, ends 41. Original voices audible: 22.8 s between the subtitled dialogue (laughs, sighs, gasps; version 4: 13.2 s) and 0.2 s during it (at 398 s). 34 lines to listen to. Picture MD5 unchanged.
+- His slower voice needed shorter text in two lines (Gemini). "He plays chess with me every day after work" lost "every day"; "Okay. Then you hold onto it" lost "then". For the owner to accept or change.
+- New voices for Jiang Hao (106 Hz, was 190), Aunt, Zhou Cheng, Radio voice, S12, S23, S31, S49: all within 2.3 semitones of the actor. Their lines are not spoken again yet.
+- Still to do: Qin Xu has 5 lines above 175 Hz; the other episodes keep the old voices and background until they are rendered again.
+- The owner approved the Father's voice of version 6 ("Yes, use this voice"); it is locked. EP05 to EP09: speakers of 220 of 809 lines changed by the recognition, 243 left for review.
+- **Paused at the owner's request, 2026-12-23 evening.** The schedule (test studio, `auto_next` off) redoes EP01 to EP03; EP01 voices were at 82 %. To go on: start the voice program (port 8100, see LOCAL_GPU_SETUP.md), then Resume on "Daily production". After that `revoice` for EP05 to EP09.
+- Dubbing tests on this code: 94 passed.
+
+### Movie Dubbing V6, night of 2026-12-23/24 (uncommitted, Development Mode, Episodes 1 to 3 only)
+The owner stopped production ("don't start next ep"): the schedule is paused and stays paused. Database backup before the work: `data-scratch/phase3/data/backup-before-v6.db`.
+- New: Development Mode (`devmode.py`, on by default, stops behind episode 3 in the jobs themselves), acting director (`acting.py`), room and loudness of the scene, breath and pauses kept, check of the finished track (`scene_sound.py`), clean original speech per character for listening (`references.py`), portrait and permission in the voice manager.
+- **A fault of my own, found by measuring twice**: in a job from the middle of the film the separated voice track was not cut to the episode, so the wrong moments counted as pauses and words of the actors came back at nearly full level in five places of the test minute. The check in the program did not see it, because it left those moments out on purpose. Fixed; the check now searches the pauses too (`leaks`). The older copies of Episodes 1 to 3 do not have this fault.
+- **Correction**: "the high lines of Qin Xu are mostly a fault of the meter" was wrong. The old meter was faulty in short lines, but two independent methods agree that seven of his 47 measured lines in Episode 1 are 6 to 8 semitones above his voice. No limit caught them because they stay under 190 Hz. New flag `unsteady` (5.5 semitones, 8 with a strong feeling); such a line is spoken again, up to 3 takes.
+- Timing: no line of Episode 1 is missing. Speech without Khmer is the end of longer original sentences. A Khmer sentence now waits in its own pause when the actor waits (`scene_sound.rest`), and a full line is never directed to be slow (`acting.tight`).
+- Speakers: a lonely line in a conversation of others is asked about (`movie_director.lonely`), and a clearly wrong pitch refuses a proposal.
+- Restart check (`scripts/dubbing_restart_check.ps1`): killed once, restarted once, 24 takes for 24 lines, 6 mixes for 6 scenes.
+- Tests before the last changes: backend 954 passed, 1 skipped; browser 40 of 40; frontend unit 42.
+- **Result (03:30)**: Episodes 1 to 3 rendered with V6: 502 of 502 lines, 0 failed, 73 for a person, picture identical. Numbers, clips and open points: [MORNING_REPORT.md](MORNING_REPORT.md).
+- Later fixes: a shorter line that loses a fact is never applied by itself (second model and a syllable limit), a long line gets a third take and then one without acting, model loading keeps memory free (73 MB before, 2.5 GB after), one clean start after a lack of graphics memory.
+- Final tests: `pytest` in two groups 472 + 494 = 966 passed, 1 skipped; Playwright 40 passed; frontend unit 42 passed; `ruff` clean; restart check six runs.
+- Stopped at the end: voice program, test containers `tufu-phase3`, logger. The owner's studio (8090) and `oracle12c` were not touched. Nothing committed.
+- Next action: the owner listens (clips, then Episode 1) and decides the open speakers. Then repair the named scenes only.

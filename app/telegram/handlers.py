@@ -607,7 +607,27 @@ def a_movie_reject(ctx: Ctx, tok: dict) -> str:
     return _movie_decide(ctx, tok, False)
 
 
-ACTIONS = {"movie_approve": a_movie_approve, "movie_reject": a_movie_reject, "approve": a_approve, "approve_platform": a_approve_platform, "reject_menu": a_reject, "reason": a_reason,
+def _episode_decide(ctx: Ctx, tok: dict, approve: bool) -> str:
+    from ..assistant import episodes
+
+    name = episodes.decide_on_telegram(ctx.s, json.loads(tok["arg"]), approve)
+    if ctx.message_id:
+        ctx.client.edit_keyboard(ctx.chat, ctx.message_id, None)
+    if not name:
+        return t(ctx.s, "stale")
+    ctx.say(f"{'✅' if approve else '❌'} {name}")
+    return name
+
+
+def a_episode_approve(ctx: Ctx, tok: dict) -> str:
+    return _episode_decide(ctx, tok, True)
+
+
+def a_episode_reject(ctx: Ctx, tok: dict) -> str:
+    return _episode_decide(ctx, tok, False)
+
+
+ACTIONS = {"episode_approve": a_episode_approve, "episode_reject": a_episode_reject, "movie_approve": a_movie_approve, "movie_reject": a_movie_reject, "approve": a_approve, "approve_platform": a_approve_platform, "reject_menu": a_reject, "reason": a_reason,
            "regen_menu": a_regen_menu, "regen": a_regen, "improve_menu": a_improve_menu, "improve_meta": a_improve_meta, "edit": a_edit,
            "cover_menu": a_cover_menu, "cover": a_cover, "lang_menu": a_lang_menu, "schedule_menu": a_schedule_menu, "schedule": a_schedule,
            "accounts_menu": a_accounts_menu, "accounts_toggle": a_accounts_toggle, "accounts_save": a_accounts_save, "details": a_details,

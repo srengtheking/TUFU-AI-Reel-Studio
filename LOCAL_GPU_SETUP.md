@@ -13,6 +13,7 @@ listen on `127.0.0.1` only.
 | ComfyUI (portable, NVIDIA build) | local AI video: Wan 2.1 T2V 1.3B template | `..\tufu-local-ai\ComfyUI_windows_portable` | 127.0.0.1:8188 |
 | Image service (`services\imagegen`) | AI pictures: posters, character sheets, storyboard frames (LCM Dreamshaper v7) | `..\tufu-local-ai\imagegen-venv` | 127.0.0.1:8110 |
 | Voice service (`services\voxcpm`) | VoxCPM2 speech and authorised cloning, int8 language model for 4 GB cards | `..\tufu-local-ai\voxcpm-venv` | 127.0.0.1:8100 |
+| Sound separation (`services\separate`) | Demucs for film dialogue, 2.2 to 2.5 s per 30 s of film instead of about 25 s in the container. Optional | `..\tufu-local-ai\voxcpm-venv` + `..\tufu-local-ai\separate-lib` | 127.0.0.1:8130 |
 | Ollama for Windows | story/screenplay writing (gemma3:4b, Khmer + English) | per-user install, tray app | 127.0.0.1:11434 |
 
 ## One-time setup (owner-approved downloads, 2026-12-11)
@@ -79,3 +80,18 @@ Docker Desktop on this PC runs with the **Docker VMM** engine (`"EngineTypeWindo
 - The RTX 2050 is **not passed into containers** (no `nvidia-smi` inside; GPU passthrough needs the WSL2 engine).
   The Docker app therefore encodes with libx264, which is expected: NVENC measured slower than libx264 on this GPU
   anyway (HARDWARE_BENCHMARK_REPORT.md). GPU AI work runs natively on Windows as described above.
+
+## Sound separation on the graphics card (optional, prepared 2026-12-23)
+
+The studio uses `services\separate` while it runs (`SEPARATE_GPU_URL=auto`) and the container otherwise, also after an error.
+It needs four plain Python packages that are **not installed** by the studio: `demucs`, `einops`, `julius`, `tqdm` (about 2 MB) in the folder
+`..\tufu-local-ai\separate-lib`. The model (161 MB) is already in `data\models\hf-cache`. The test copied the packages out of the voice cleaner container.
+
+```powershell
+.\scripts\start-local-ai.ps1 -Services separate
+```
+
+- Measured on the RTX 2050: 967 MB graphics memory at most, -35 to -68 dB difference to the parts the container made.
+- It shares the card: before another engine starts, `heavy.py` asks it to free its memory. It frees itself after 120 idle seconds.
+- It works only inside `data\voiceclean`, listens on this computer only and downloads nothing.
+- From the studio container (`host.docker.internal`): 3.3 s per 30 s of film (12 s the first time), 24.9 s without the Windows program. The switch back to the container was tested with the program off.

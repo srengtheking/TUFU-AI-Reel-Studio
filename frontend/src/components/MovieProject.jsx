@@ -23,6 +23,10 @@ import {
 } from "./MovieStudio.jsx";
 import { ErrorBox, Field, Toggle } from "./ui.jsx";
 import { JobPanel } from "./JobPanel.jsx";
+import FilmStatus from "./FilmStatus.jsx";
+import WorkMode from "./WorkMode.jsx";
+import Recognition from "./Recognition.jsx";
+import ReviewCenter from "./ReviewCenter.jsx";
 
 const root = "/api/assistant/dubbing-projects";
 
@@ -144,6 +148,7 @@ export default function MovieProject({
   async function save(copy) {
     const doc = movieDocument(draft, anime);
     const update = id && !copy;
+    if (copy) doc.production = false; // a new film is tested first
     const result = await api(update ? root + "/" + id : root, {
       method: update ? "PUT" : "POST",
       json: doc,
@@ -158,6 +163,14 @@ export default function MovieProject({
       }));
     apply({ ...doc, revision: result.revision }, result.id);
     select(result.id);
+    refresh();
+  }
+  /** Work that changes the saved project: first the open changes are saved, afterwards the saved project is shown. */
+  async function resync(work) {
+    await save(false);
+    await work();
+    const { movie } = await api(root + "/" + id);
+    apply(movie);
     refresh();
   }
   function meta(patch) {
@@ -239,6 +252,8 @@ export default function MovieProject({
       {!id && <p className="muted">{t("mv_hint")}</p>}
       {id && (
         <>
+          <WorkMode key={"mode" + id} project={id} changed={(x) => meta({ production: x.production, ...(draft.movie.revision === x.revision - 1 && { revision: x.revision }) })} />
+          <FilmStatus key={"status" + id} root={root + "/" + id} />
           <History key={id} id={id} />
           <Toggle
             checked={authorized}
@@ -267,6 +282,30 @@ export default function MovieProject({
               />
             </Section>
           )}
+          <Section key={"people" + id} title={t("rg_title")}>
+            <Recognition
+              root={root + "/" + id}
+              jobs={live.data?.jobs}
+              authorized={authorized}
+              draft={draft}
+              anime={anime}
+              apply={(doc) => apply(doc)}
+              resync={resync}
+            />
+          </Section>
+          <Section key={"review" + id} title={t("rc_title")}>
+            <ReviewCenter
+              root={root + "/" + id}
+              characters={project?.characters || []}
+              authorized={authorized}
+              online={online}
+              resync={resync}
+              jumpTo={(start) => {
+                const at = rows.findIndex((x) => x.start >= start);
+                if (at >= 0) show(at);
+              }}
+            />
+          </Section>
           <Section key={"reports" + id} title={t("mv_reports")}>
             <SavedReports
               root={root + "/" + id}

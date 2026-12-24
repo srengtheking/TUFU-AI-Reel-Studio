@@ -13,7 +13,7 @@ from ..context import JobContext
 from ..heavy import heavy
 from ..providers import ProviderError
 from ..voiceclean import client, expressive, measure, pipeline
-from .diarize import cluster
+from .diarize import cluster, unit
 from .episode_voices import _emotions, pitch
 from .movie_dubbing import Movie, checkpoint, fingerprint, load_memory, voice_links
 
@@ -179,6 +179,56 @@ def known_voices(ctx: JobContext, method: str) -> tuple[Movie | None, list[tuple
     return movie, found
 
 
+def line_vectors(ctx: JobContext, movie: Movie) -> dict[str, tuple[np.ndarray, float]]:
+    """The measured voice of every line and how many seconds of it were heard, from the saved speaker analysis."""
+    turns: list[tuple[float, float, np.ndarray]] = []
+    saved = checkpoint(ctx, "voices", "latest") or {}
+    for offset, key in saved.get("pieces", []) if saved.get("method") == "ecapa" else []:
+        for x in (checkpoint(ctx, "turn", key) or {}).get("features", []):
+            if x.get("embedding"):
+                turns.append((offset + x["start"], offset + x["end"], unit(np.asarray(x["embedding"], dtype=np.float64))))
+    if not turns:
+        return {}
+    turns.sort(key=lambda t: t[0])
+    starts, longest = np.array([t[0] for t in turns]), max(b - a for a, b, _ in turns)
+    voice: dict[str, tuple[np.ndarray, float]] = {}
+    for cue in movie.lines:
+        parts = [(min(b, cue.end) - max(a, cue.start), v) for a, b, v in
+                 turns[int(np.searchsorted(starts, cue.start - longest)) : int(np.searchsorted(starts, cue.end))] if min(b, cue.end) - max(a, cue.start) > 0.05]
+        if parts:
+            voice[cue.id] = unit(sum(w * v for w, v in parts)), sum(w for w, _ in parts)
+    return voice
+
+
+def line_voices(ctx: JobContext, movie: Movie) -> dict[str, tuple[str, float]]:
+    """For every line the character whose certain lines sound most like it, with the lead over the next character.
+
+    The line itself never counts for its own character. Lines that wait for a person teach nothing."""
+    voice = line_vectors(ctx, movie)
+    sums: dict[str, np.ndarray] = {}
+    count: dict[str, int] = {}
+    certain = {c.id for c in movie.lines if not c.review and c.id in voice and voice[c.id][1] > 0.6}
+    for cue in movie.lines:
+        if cue.id in certain:
+            v, w = voice[cue.id]
+            sums[cue.character] = sums.get(cue.character, 0) + v * w
+            count[cue.character] = count.get(cue.character, 0) + 1
+    out = {}
+    for cue in movie.lines:
+        if cue.id not in voice:
+            continue
+        v, w = voice[cue.id]
+        near = []
+        for who, total in sums.items():
+            own = cue.id in certain and who == cue.character
+            if count[who] - own > 0:
+                near.append((float(v @ unit(total - v * w if own else total)), who))
+        near.sort(reverse=True)
+        if len(near) > 1:
+            out[cue.id] = near[0][1], round(near[0][0] - near[1][0], 3)
+    return out
+
+
 def annotate(lines: list[dict], turns: list[dict]) -> dict:
     """Never divide subtitle text by guessed word positions. Keep all proposed turn boundaries for editing."""
     labels, emotions = {}, {}
@@ -240,6 +290,7 @@ def scan(
     root = s.data_dir / "voiceclean"
     root.mkdir(exist_ok=True)
     turns: list[dict] = []
+    heard_in: list[list] = []  # which saved piece holds the voice vectors of which part of the film
     vectors: list[list[float] | None] = []
     ordered = sorted(lines, key=lambda x: x["start"])
     with TemporaryDirectory(dir=root) as directory:
@@ -291,6 +342,7 @@ def scan(
                     )[:80]
                 record = {"features": features}
                 checkpoint(ctx, "turn", key, record)
+            heard_in.append([offset, key])
             for x in record["features"]:
                 pause = (
                     max(0.0, offset + x["start"] - turns[-1]["end"]) if turns else 0.0
@@ -324,6 +376,7 @@ def scan(
         fingerprint(ctx.id),
         {"method": provider.method, "vectors": found["centers"]},
     )
+    checkpoint(ctx, "voices", "latest", {"method": provider.method, "pieces": heard_in})
     names = {c.id: c for c in movie.characters} if movie else {}
     heard = {t["label"] for t in turns}
     return {

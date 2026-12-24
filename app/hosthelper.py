@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from urllib.parse import urlparse
@@ -76,7 +77,7 @@ def report(settings: Settings) -> dict:
         action = {
             "id": r["id"],
             "action": r["action"],
-            "services": r["services"],
+            "services": r.get("services", []),
             "state": "waiting",
             "message": "",
         }
@@ -105,6 +106,25 @@ def request(settings: Settings, action: str, services: list[str]) -> dict:
     names = [n for n in SERVICES if n in services]
     if action not in ACTIONS or not names or len(names) != len(set(services)):
         raise ValueError("Unknown action or service")
+    _send(settings, {"action": action, "services": names})
+    return report(settings)
+
+
+def read_text(settings: Settings, asset: str, top: int, bottom: int) -> None:
+    """Ask Windows to read the subtitles in the picture of one library video (percent of the height)."""
+    if not re.fullmatch(r"[0-9a-f]{32}", asset) or not 0 <= top < bottom <= 100:
+        raise ValueError("Unknown video or area")
+    _send(settings, {"action": "read-text", "services": [], "asset": asset, "top": top, "bottom": bottom})
+
+
+def reading(settings: Settings, asset: str) -> dict | None:
+    """The request for this video that waits or was handled last."""
+    pending = _pending(settings) if _status(settings) else None
+    action = pending | {"state": "waiting", "message": ""} if pending else _status(settings).get("action")
+    return action if action and action.get("action") == "read-text" and action.get("asset") == asset else None
+
+
+def _send(settings: Settings, body: dict) -> None:
     now = report(settings)
     if not now["helper"]:
         raise HelperError(
@@ -118,14 +138,8 @@ def request(settings: Settings, action: str, services: list[str]) -> dict:
     tmp = d / f"request-{uuid.uuid4().hex}.tmp"
     tmp.write_text(
         json.dumps(
-            {
-                "id": uuid.uuid4().hex,
-                "action": action,
-                "services": names,
-                "at": time.time(),
-            }
+            body | {"id": uuid.uuid4().hex, "at": time.time()}
         ),
         encoding="utf-8",
     )
     os.replace(tmp, d / "request.json")
-    return report(settings)

@@ -63,6 +63,8 @@ The tests ran while other programs and the backend test suite were using the com
 
 - Docker showed 1.9 GB until 2026-12-12 because the Docker VMM engine starts with 2 GB and ignores `.wslconfig`. Docker Desktop is now set to 10 GB (9.8 GB visible). The limits in `compose.yaml` are maximums per container, not use.
 - Measured 2026-12-16: studio 139 MB, worker 49 MB, VoxCPM2 4.8 GB while loaded in Docker (on the GPU: 3.6 GB VRAM and 2.5 GB RAM), voice cleaner up to 1.4 GB, Whisper base 0.6 GB and small 1.6 GB.
+- Measured 2026-12-24: loading VoxCPM2 on the graphics card left as little as 73 MB of free memory for some seconds, because Windows counts the mapped 4.6 GB file as used. The loader now gives these pages back while it reads: at least 2.5 GB stayed free, and loading takes 16 instead of 10 s.
+- After a lack of graphics memory the voice program unloads, loads again and repeats the line once. Only a second failure sends the line to the slow processor version.
 - During a ComfyUI clip Windows had 1.2 GB free at the lowest point. Start VoxCPM2, the voice cleaner and other large containers only when needed.
 
 ## Storage

@@ -58,6 +58,25 @@ def queue_approval(settings: Settings, aid: str) -> int:
                     approval_id=aid, delay=APPROVAL_DELAY)
 
 
+def queue_episode(settings: Settings, ask: dict) -> int:
+    """One question per finished version of an episode and per press of the button."""
+    return _enqueue(settings, f"episode:{ask['job']}:{int(time.time() // 60)}", "episode_review", ask)
+
+
+def send_episode(settings: Settings, client, chat_id: str, ask: dict) -> str:  # type: ignore[no-untyped-def]
+    from ..assistant import episodes
+    from . import cards
+
+    lang = tgconfig.load(settings).language
+    text = episodes.telegram_card(settings, ask, lang)
+    if not text:
+        return ""
+    yes, no = ("✅ អនុម័ត", "❌ បដិសេធ") if lang == "km" else ("✅ Approve", "❌ Reject")
+    arg = json.dumps(ask)
+    return str(client.send_message(chat_id, text, [[cards.btn(yes, cards.cb(settings, chat_id, "episode_approve", arg=arg)),
+                                                   cards.btn(no, cards.cb(settings, chat_id, "episode_reject", arg=arg))]])["message_id"])
+
+
 def send_text_now(settings: Settings, chat_id: str, text: str, key: str = "") -> int:
     """For direct replies the handler cannot send itself (rare): still goes through the outbox for retries."""
     now = time.time()
@@ -108,6 +127,8 @@ def send_due(settings: Settings, client, limit: int = 10) -> int:  # type: ignor
                 from ..moviestudio import review
 
                 mid = review.send_telegram(settings, client, row["chat_id"], payload["review_id"])
+            elif row["kind"] == "episode_review":
+                mid = send_episode(settings, client, row["chat_id"], payload)
             else:
                 mid = str(client.send_message(row["chat_id"], payload["text"], payload.get("keyboard"))["message_id"])
             _done(settings, row["id"], mid)

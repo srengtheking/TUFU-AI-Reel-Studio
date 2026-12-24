@@ -142,7 +142,7 @@ export default function LocalAI() {
             )}
           </div>
         ))}
-      {data.helper && action && (
+      {data.helper && ["start", "stop"].includes(action?.action) && (
         <p
           className={action.state === "failed" ? "warn" : "muted small"}
           role="status"

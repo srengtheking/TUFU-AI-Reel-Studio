@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 
 from ..config import Settings
-from ..providers import ProviderError
+from ..providers import ProviderError, native
 
 
 def status(settings: Settings, timeout: float = 2.0) -> dict:
@@ -27,7 +27,20 @@ def rel(settings: Settings, p: Path) -> str:
     return p.resolve().relative_to(settings.data_dir.resolve()).as_posix()
 
 
+def gpu_url(settings: Settings) -> str:
+    """The Windows program that separates sound with the graphics card, when one may be used."""
+    return native.gpu_url(settings.voiceclean_url, settings.separate_gpu_url, 8130)
+
+
 def call(settings: Settings, route: str, body: dict) -> dict:
+    if route == "/separate" and not body.get("shifts") and (url := native.choose("", gpu_url(settings), "separate_ready")):
+        try:
+            r = httpx.post(url + route, json=body, timeout=settings.voiceclean_timeout)
+            if r.status_code == 200:
+                return r.json()
+        except (httpx.HTTPError, ValueError):
+            pass
+        native.failed(url)  # the container does the same work, only slower
     try:
         r = httpx.post(settings.voiceclean_url + route, json=body, timeout=settings.voiceclean_timeout)
     except httpx.HTTPError as e:
@@ -42,9 +55,4 @@ def call(settings: Settings, route: str, body: dict) -> dict:
 
 
 def unload(settings: Settings) -> bool:
-    if not settings.voiceclean_url:
-        return False
-    try:
-        return httpx.post(settings.voiceclean_url + "/unload", timeout=60).status_code == 200
-    except httpx.HTTPError:
-        return False
+    return native.unload([settings.voiceclean_url, gpu_url(settings)])

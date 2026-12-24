@@ -133,6 +133,88 @@ Eleven speakers, lines from the English subtitles in the picture, Edge for the t
 - Peaks: worker 2.4 GB, voice cleaner 3.0 GB, GPU 3,952 of 4,096 MB. Files: 0.9 GB.
 - **Estimate for all 2 h 54 min, not measured**: 13 to 21 hours, about 1,200 Gemini requests, 5 to 6 GB, and about 1,600 lines whose speaker a person has to check.
 
+## The 30 minutes again, and episodes (2026-12-23)
+
+| | 2026-12-22 | now |
+|---|---|---|
+| lines with a Khmer voice | 410 of 457 | 457 of 457 |
+| lines passed / for a person / failed | - | 398 / 59 / 0 |
+| speed 1.0 / 1.05 / 1.10 / 1.15 | - | 337 / 95 / 13 / 12 |
+| labelled lines with the right speaker | 317 to 321 of 379 (84 to 85 %) | 343 of 379 (90.5 %) after the `speakers` task |
+| film with checked takes | 559 s | 665 s |
+
+- The missing lines came back through placing the whole film at once (40), shorter wording that was spoken and measured (6) and one line by hand. None is faster than 1.15.
+- Speaker suggestions: 142 of 144 agreeing lines right, 33 of 51 moved lines right, 13 of 23 undecided lines right as they were. The limit of 95 % is not reached.
+- Episodes of the whole film from the original: 262,038 of 262,038 pictures in the same order, in 10 and 15 minute parts. Khmer episodes 1 to 3: pictures, original sound and Khmer sound equal to the 30-minute film (0 ms, correlation 1.0), 177 + 114 + 166 = 457 subtitles.
+- Separating the sound on the RTX 2050 instead of the processor: 3 to 4 s per 30 s instead of 25 s, result 33 to 40 dB apart. Scratch script, not yet in the app.
+
+### Who speaks: voice and dialogue together (2026-12-23)
+The same 379 hand-labelled lines (first 30 minutes). Settings were chosen on other parts of the film than the one measured.
+
+| Way | Right |
+|---|---|
+| First assignment by voice groups | 321 (84.7 %) |
+| Both models read the dialogue (already built in) | 342 (90.2 %) |
+| Voice compared with each character alone | 303 (79.9 %) |
+| Best mix of voice, models and neighbouring lines | 343 to 344 (90.5 to 90.8 %) |
+| Only lines where voice and dialogue name the same person | **129 of 131 (98.5 %)** |
+
+The target of 95 % is not reached. Most mistakes are lines under 1.3 s, and people without one certain line (mother, Jiang Hao).
+So the studio closes a line by itself only in the last case (`line_voices`, `sure`). All others wait for a person.
+In the full film the voice alone is much weaker (268 of 379) because 14 unnamed voice groups compete. 103 lines were settled there; no speaker was changed.
+Outside the first 30 minutes there are no hand labels, so accuracy there is not known.
+
+## Characters by face, voice and conversation (V4, 2026-12-23)
+
+Labels: made by Claude from picture strips and the dialogue, not by a person. Lines nobody could tell were left out. Faces were named by Claude in the test studio, as the owner would do on the page.
+
+| Way | EP04, 144 lines (settings were chosen here) | 2501 to 2801 s, 91 lines (labelled before looking at any result) |
+|---|---|---|
+| Saved assignment before | 110 (76.4 %) | 44 (48.4 %) |
+| Voices alone, with the right labels of all other lines | 86 % | not measured |
+| Faces, mouths and voices, faces not named | 79 % | 67 % |
+| The same with the conversation, faces not named | not measured | 72.5 % |
+| Faces named, voices learned from the settled first 30 minutes and EP04, conversation read by a lite model | - | **78 (85.7 %)** |
+| The same evidence read by the stronger Gemini model | 137 (95.1 %) | not measured: its free daily limit was used up |
+| Certain lines: measurement and conversation agree, clear lead | 113 of 115 | **53 of 55 (96.4 %)** |
+
+**The target of 95 % is reached only on EP04, where the settings were chosen, and only with the stronger model. On the unseen part it is not reached.** The largest group of errors there (41 to 49) is one scene in which the father pulls the two leads apart and speaks behind the camera. Agreement without a clear lead was right in only 64 of 71 lines, so the rule was made stricter; that choice was made with these labels.
+
+**Second run on the same unseen part (afternoon of 2026-12-23, answered by `gemini-3.1-flash-lite`): 77 of 91 right (84.6 %), certain lines 59 of 63 (93.7 %).** The certain lines are therefore right in about 94 to 96 % and still need a person for important scenes. The stronger model did not answer this run, so its result on unseen film is still not measured.
+
+Time: 120 s of film in about 45 s on the processor inside the container. Gemini: one request for 40 lines.
+
+### EP04 in four versions
+
+Same measurement for all four (`data-scratch/phase3/ep04/compare.py`). The picture stream of all four has the same MD5. Speech in the original was found by the separated voice track, so small errors of that track are in every row.
+
+| | 1 before | 2 characters corrected | 3 and own voices | 4 and new times |
+|---|---|---|---|---|
+| Lines | 153 | 153 | 153 | 162 |
+| Right speaker, 144 labelled lines | 106 | 139 | 139 | 140 |
+| Start off, median / lines over 0.5 s | 0.20 s / 13 | 0.20 s / 14 | 0.18 s / 16 | **0.10 s / 4** |
+| End off, median / lines over 0.5 s | 0.31 s / 34 | 0.28 s / 34 | 0.26 s / 34 | 0.29 s / **39** |
+| Speech without Khmer | 6.2 s | 3.1 s | 5.1 s | 3.6 s |
+| Khmer while nobody speaks | 12.2 % | 12.5 % | 12.4 % | 10.9 % |
+| Lines spoken faster than 1.05 | 21 | 31 | 32 | 39 |
+| Original speech still loud (over -12 dB) | 3.5 s | 4.5 s | 4.0 s | 3.5 s |
+| Background level | +2.1 dB | +2.1 dB | +2.1 dB | +2.0 dB |
+
+**The right speakers in versions 2 to 4 come from the labels, so that row shows the repair and not the accuracy of the recognition.** Only the starts became clearly better. The ends did not: more lines end more than 0.5 s off than before, and more lines are spoken faster. Own voices alone changed no timing figure clearly. In version 3 one shout is said twice instead of four times, because the voice did not stop after the longer text. No figure here says how the voices sound; nobody who speaks Khmer has listened yet.
+
+## Episodes 1 to 3 with V6 (2026-12-24)
+502 lines, 32 minutes, all spoken by VoxCPM2 with designed voices. None failed or missing, picture stream identical, 73 lines for a person. The full table, before and after, is in [MORNING_REPORT.md](../MORNING_REPORT.md).
+
+| Better | Same or slightly worse |
+|---|---|
+| Loudness follows the actor: 0.69 to 0.80 instead of -0.26 to 0.11 | Words recognised: 0.875 to 0.897 |
+| Room sound missing in pauses: 1.0 to 1.5 s per episode instead of 3.0 to 4.5 s | Lines ending more than 0.5 s off: 162 instead of 147 |
+| Actor speaks without Khmer: 44 s instead of 51.5 s | Likeness of a voice to its character: 0.594 to 0.655 |
+
+- The check of the finished track must also search the moments the mixer changed. It once skipped them and missed the actors' words in five places.
+- An older statement that the high lines of the male lead were a measuring fault was wrong. Two methods confirmed about seven of them.
+- The second model that judges shorter texts overlooks lost facts. Do not rely on its answer alone.
+
 ## Not verified
 
 - Real crying, whispering, fighting and people talking at the same time.

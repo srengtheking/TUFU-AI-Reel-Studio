@@ -1734,3 +1734,61 @@
 .mv-timeline i.ok { background: var(--success); }
 .mv-timeline i.warn { background: var(--warning); }
 .mv-timeline i.bad { background: var(--error); }
+
+/* Episodes of one film */
+.ep-item {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.ep-cover {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  min-height: 72px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+}
+.ep-cover img { display: block; width: 100%; height: auto; }
+.ep-player { max-width: 320px; }
+.ep-plans { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ep-plans li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+@media (max-width: 560px) {
+  .ep-item { grid-template-columns: minmax(0, 1fr); }
+  .ep-cover { width: 96px; }
+}
+
+/* Line by line review */
+.rc-lines { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.rc-lines li { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.rc-lines p { margin: 0; }
+.rc-sound { display: grid; gap: 4px; }
+.rc-sound audio { width: 250px; max-width: 100%; height: 36px; }
+.film-status { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.dp-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 16px; margin: 0; }
+.dp-facts dt { color: var(--muted); font-size: 0.85rem; }
+.dp-facts dd { margin: 2px 0 0; font-weight: 600; }
+.dp-queue { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.dp-queue li { display: grid; gap: 6px; }
+.vc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; align-items: start; }
+.vc-actor .field:has(audio) { flex: 1 1 260px; }
+.vc-actor audio, .vc-actor select, .vc-actor input { width: 100%; }
+.rc-wave { display: grid; gap: 4px; margin: 0; max-width: 640px; }
+.rc-wave svg { display: block; width: 100%; height: 44px; background: var(--field); border-radius: 4px; }
+.rc-wave .speech { fill: var(--line); }
+.rc-wave .original { fill: var(--muted); }
+.rc-wave .khmer { fill: var(--accent); }
+.rg-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.rg-people li { display: grid; gap: 8px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.rg-people img { border-radius: 4px; background: var(--line); }
+
+.vc-face {
+  object-fit: cover;
+  border-radius: 4px;
+}

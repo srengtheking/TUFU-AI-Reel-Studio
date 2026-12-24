@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import AfterValidator, BaseModel, Field, StrictBool, model_validator
 
 from .api import _asset_file, job_out
-from .assistant import line_review, movie_director, movie_dubbing
+from .assistant import devmode, dub_review, episodes, line_review, movie_director, movie_dubbing, picture_text, production, recognition, references, speech_times, voice_cast
 from .assistant.anime import Episode, Extract, LinePreview, anchored, line_voice, tidy
 from .assistant.anime_auto import AutoDialogue
 from .assistant.episode_voices import SourceVoices
@@ -27,6 +27,15 @@ from .repository import JobRepo
 
 router = APIRouter()
 router.include_router(movie_director.router)
+router.include_router(episodes.router)
+router.include_router(production.router)
+router.include_router(references.router)
+router.include_router(voice_cast.router)
+router.include_router(speech_times.router)
+router.include_router(recognition.router)
+router.include_router(picture_text.router)
+router.include_router(dub_review.router)
+router.include_router(devmode.router)
 router.include_router(movie_dubbing.router)
 JOB = r"^[0-9a-f]{32}$"
 
