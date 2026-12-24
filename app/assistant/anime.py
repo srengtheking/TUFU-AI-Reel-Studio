@@ -19,7 +19,7 @@ from ..media.ffmpeg import FFmpegError, media_info, probe, run
 from ..providers import ProviderError, voxcpm
 from ..voiceclean import client
 from .translate import wrong_letters
-from .movie_dubbing import checkpoint, fingerprint, render_memory, spoken
+from .movie_dubbing import checkpoint, fingerprint, pronunciation, render_memory, spoken
 from . import scene_sound
 from .timing import MAX_TEMPO, SHORTEST_S, arrange
 from .voice_director import Delivery, control
@@ -68,6 +68,12 @@ def extract(ctx: JobContext) -> tuple[list[str], dict]:
     return files, {"tracks": tracks, "duration": data["format"].get("duration")}
 
 
+LEAD_IN = "ស្តាប់ខ្ញុំនិយាយសិន។"  # "Listen to me first." Spoken before a very short line and cut off again
+LEAD_SYLLABLES = 5  # lines up to this length
+Way = Literal["", "alone", "after", "whole"]  # how the local voice is asked; "" = the best known way for the length
+SAMPLE_SYLLABLES = 6  # an accepted take this short serves every line of the character with the same words
+
+
 class Line(BaseModel):
     cue_id: Asset | None = None
     character_id: Asset | None = None
@@ -84,6 +90,7 @@ class Line(BaseModel):
     voice: Literal["Sreymom", "Piseth"] | None = None  # a stock voice speaks only when it was chosen
     rate: int = Field(default=0, ge=-30, le=30)
     delivery: Delivery | None = None
+    says: dict[Annotated[str, Field(max_length=80)], Annotated[str, Field(max_length=80)]] = Field(default_factory=dict, max_length=100)  # the character's own readings
     room: float = Field(default=0, exclude=True)  # silence after the line that speech may use; see give_room
 
     @property
@@ -175,9 +182,37 @@ def tidy(take: Path, target: Path, check: Callable[[], None] | None = None) -> P
     return target
 
 
-def checkpoint_take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line: Line | None = None, lang: str = "km") -> Path:
+def behind_lead(take: Path, syllables: int) -> float | None:
+    """Where the line begins behind the lead-in: the longest silence that leaves a believable length. None when there is no clear one."""
+    import numpy as np
+
+    from ..voiceclean import measure
+
+    level = scene_sound.levels(measure.load(take))
+    quiet = level < level.max(initial=-90.0) - 32
+    heard = np.flatnonzero(~quiet)
+    if not len(heard):
+        return None
+    edges = np.flatnonzero(np.diff(np.r_[0, quiet.astype(int), 0]))
+    gaps = [(b - a, (a + b) / 200) for a, b in zip(edges[::2], edges[1::2], strict=True) if b - a >= 12 and a > heard[0] + 40 and b <= heard[-1]
+            and max(0.12, 0.06 * syllables) <= (heard[-1] - b) / 100 <= 0.6 + 0.4 * syllables]
+    return max(gaps)[1] if gaps else None
+
+
+def usual_way(spec: voices.VoiceSpec, syllables: int) -> Way:
+    """Six very short lines of two voices, alone and behind a lead-in: the deep voice went from 3.8 to 0.2 semitones off its own pitch and from
+    73 to 92 % understood; the high voice was steady before, and understood less (78 to 61 %). So only a deep voice gets it unasked."""
+    from . import take_check
+
+    if spec.engine != "voxcpm" or not spec.ref_path or syllables > LEAD_SYLLABLES:
+        return "alone"
+    hz = take_check.height(str(spec.ref_path), spec.ref_path.stat().st_mtime_ns)
+    return "after" if hz and hz < take_check.WOMAN_LINE else "alone"
+
+
+def checkpoint_take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line: Line | None = None, lang: str = "km", way: Way = "") -> Path:
     """The take of a line. An online voice says a line that is too long again, a little faster, when that is enough to fit."""
-    take = _take(ctx, spec, text, target, line, lang)
+    take = _take(ctx, spec, text, target, line, lang, way)
     if spec.engine != "edge" or not line or not line.cue_id or "end" not in line.model_fields_set:  # the Translator fits its speech itself
         return take
     need = media_info(take).duration / line.seconds
@@ -187,21 +222,47 @@ def checkpoint_take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: 
     return _take(ctx, replace(spec, rate=min(50, spec.rate + faster)), text, target, line, lang)
 
 
-def _take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line: Line | None, lang: str) -> Path:
+def sample_key(line: Line, text: str) -> str:
+    """The same words of the same voice. A line changes its key when its voice, its text or a reading changes."""
+    return fingerprint("sample-v1", line.character_id, line.preset or line.voice, line.character_generation, pronunciation(text, line.says).strip())
+
+
+def approved(ctx: JobContext, line: Line | None, text: str) -> Path | None:
+    """The take a person accepted for this line, or for the same short words of this character elsewhere in the film.
+
+    Short answers are the hardest words of the local voice, so a good one is used again. "Speak again" asks for a new one."""
+    pid = getattr(ctx, "params", {}).get("project_id")
+    if not pid or not line or line.recording:
+        return None
+    sample = checkpoint(ctx, "sample", sample_key(line, text))
+    if not sample or (sample["generation"] < line.generation if sample["cue"] == line.cue_id else khmer_dict.syllables(text) > SAMPLE_SYLLABLES):
+        return None
+    path = ctx.settings.data_dir / "dubbing" / pid / "takes" / Path(sample["file"]).name
+    return path if path.is_file() else None
+
+
+def _take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line: Line | None, lang: str, way: Way = "") -> Path:
     """Reuse a complete take only after the caller has resolved current voice permission."""
     ctx.check()
     pid = getattr(ctx, "params", {}).get("project_id")
     # The first quality attempt is the ordinary take. Only a second attempt needs another recording of the same words.
     again = target.stem.startswith("quality-") and not target.stem.endswith("-0")
     slot = (line.cue_id, line.character_id, line.generation, line.character_generation, "again" if again else "main") if line and line.cue_id else target.stem
+    if not again and line and lang == "km" and (sample := approved(ctx, line, text)):
+        return sample
     spec = anchored(ctx.settings, spec, ctx.check)
-    text = spoken(ctx, text)
+    text = spoken(ctx, pronunciation(text, line.says) if line and line.says else text)
     dictionary_text = text
     if pid:
         from ..lexicon import spoken_for
 
         dictionary_text = spoken_for(ctx.settings, text, lang)[0]
-    identity = fingerprint("tidy-v2", slot, repr(spec), text, dictionary_text)
+    syllables = khmer_dict.syllables(dictionary_text) if lang == "km" else 0
+    if spec.engine != "voxcpm" or lang != "km":
+        way = "alone"
+    elif not way:
+        way = usual_way(spec, syllables)
+    identity = fingerprint("tidy-v2", slot, repr(spec), text, dictionary_text, *([] if way == "alone" else [way, LEAD_IN]))
     if pid:
         checkpoint(ctx, "take", identity)
     root = ctx.settings.data_dir / "dubbing" / pid / "takes" if pid else ctx.dir / "episode-takes"
@@ -217,9 +278,19 @@ def _take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line
     best: tuple[float, Path] | None = None
     for attempt in range(TAKES):
         now = replace(spec, seed=((spec.seed or 0) + 1009 * attempt) % 2147483647) if attempt else spec
-        generated = voices.narrate(ctx.settings, now, text, lang, target, ctx.check).path
+        lead = way == "after" and attempt < TAKES - 1  # when the line cannot be told from the lead-in, it is spoken alone
+        words = f"{LEAD_IN} {text}" if lead else text
+        generated = voices.narrate(ctx.settings, now, words, lang, target, ctx.check, **({"whole": True} if lead or way == "whole" else {})).path
         if generated.parent != ctx.work:
             return generated
+        if lead:
+            begin = behind_lead(generated, syllables)
+            if begin is None:
+                generated.unlink(missing_ok=True)
+                continue
+            part = generated.with_name(f"part-{generated.name}")
+            ctx.ffmpeg(["-i", generated, "-af", f"atrim=start={begin:.3f},asetpts=PTS-STARTPTS", "-c:a", "pcm_s16le", part])
+            part.replace(generated)
         done = tidy(generated, ctx.work / f"tidy-{identity[:16]}-{attempt}{saved.suffix}", ctx.check)
         generated.unlink(missing_ok=True)
         if spec.engine == "voxcpm" and runaway(dictionary_text, media_info(done).duration, lang):
@@ -258,7 +329,7 @@ def seated(ctx: JobContext, take: Path, place: scene_sound.Place, pause: tuple[f
     pid = ctx.params.get("project_id")
     root = ctx.settings.data_dir / "dubbing" / pid / "placed" if pid else ctx.work
     root.mkdir(parents=True, exist_ok=True)
-    done = root / f"{fingerprint('placed-v1', str(take), take.stat().st_mtime_ns, repr(place), *([pause] if pause else []))}.wav"
+    done = root / f"{fingerprint('placed-v2', str(take), take.stat().st_mtime_ns, repr(place), *([pause] if pause else []))}.wav"
     if done.is_file():
         return done
     raw = ctx.work / "take.f32le"
@@ -266,9 +337,12 @@ def seated(ctx: JobContext, take: Path, place: scene_sound.Place, pause: tuple[f
     sound = np.fromfile(raw, dtype="<f4")
     if pause:
         sound = scene_sound.wait(sound, *pause, 48000)
-    scene_sound.put(sound, place, 48000).tofile(raw)
+    sound = scene_sound.put(sound, place, 48000)
+    if place.pan:
+        sound = scene_sound.stereo(sound, place.pan)
+    sound.tofile(raw)
     part = done.with_suffix(".part.wav")
-    ctx.ffmpeg(["-f", "f32le", "-ar", 48000, "-ac", 1, "-i", raw, "-c:a", "pcm_f32le", part])
+    ctx.ffmpeg(["-f", "f32le", "-ar", 48000, "-ac", sound.ndim, "-i", raw, "-c:a", "pcm_f32le", part])
     part.replace(done)
     return done
 
@@ -559,7 +633,34 @@ def picture_sum(path: Path) -> str:
     return subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:V:0", "-c", "copy", "-f", "md5", "-"], capture_output=True, text=True, check=True).stdout.strip()
 
 
+def give_way(ctx: JobContext, bed: Path, track: Path, spans: list[tuple[float, float]], volume: float) -> tuple[Path, list[float]]:
+    """The background, a little quieter just under the lines it would cover. Returns the track and the dB for every line."""
+    import numpy as np
+
+    heard = []
+    for name, source in (("voice", ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", track]), ("music", ["-i", bed])):
+        ctx.ffmpeg([*source, "-ac", 1, "-ar", scene_sound.SR, "-c:a", "pcm_s16le", ctx.work / f"level-{name}.wav"])
+        heard.append(scene_sound.read(ctx.work / f"level-{name}.wav"))
+    lower = scene_sound.ducking(heard[0], heard[1] * volume, spans)
+    if not any(lower):
+        return bed, lower
+    rate, fade = 400, 0.18
+    curve = np.zeros(int((media_info(bed).duration + 2) * rate), dtype="<f4")
+    for (a, b), db in zip(spans, lower, strict=True):
+        if db:
+            at = np.arange(max(0, int((a - fade) * rate)), min(len(curve), int((b + fade) * rate)))
+            curve[at] = np.maximum(curve[at], db * np.clip(np.minimum(at / rate - a + fade, b + fade - at / rate) / fade, 0, 1))
+    (10 ** (-curve / 20)).astype("<f4").tofile(ctx.work / "way.f32le")
+    target = ctx.work / "bed-way.flac"
+    ctx.ffmpeg(["-i", bed, "-f", "f32le", "-ar", rate, "-ac", 1, "-i", ctx.work / "way.f32le", "-filter_complex",
+                "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a];[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,aformat=sample_fmts=fltp[g];[a][g]amultiply[out]",
+                "-map", "[out]", "-c:a", "flac", target])
+    return target, lower
+
+
 def render(ctx: JobContext) -> tuple[list[str], dict]:
+    import numpy as np
+
     from ..sound.mixer import CEILING_DB, gain, loudness
 
     from .devmode import check_render
@@ -664,10 +765,15 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
 
         stem = scene_sound.read(stem_file)
         if ep.in_scene:
-            seats = scene_sound.places(stem, original_spans, scenes)
+            sides = ctx.work / "film-sides.s16"
+            ctx.ffmpeg(["-i", src, "-map", original, "-ac", 2, "-ar", scene_sound.SR, "-f", "s16le", sides])
+            both = np.memmap(sides, dtype="<i2", mode="r").reshape(-1, 2)
+            seats = scene_sound.places(stem, original_spans, scenes, [x.character_id or x.speaker for x in lines], both)
+            del both
         speech = original_spans + [(x["start"], x["end"]) for x in missing_dialogue(ctx, lines, ep.window)]
         kept_whole = wordless([(x.start, x.end) for x in lines] + speech, duration)
         own_sound = scene_sound.join(kept_whole, scene_sound.pauses(scene_sound.levels(stem), speech))
+        music = bed
         if own_sound:
             ctx.progress(61, "Keeping songs, laughter and the sound of the room")
             bed = keep_film_sound(ctx, bed, src, ep.audio_index, own_sound)
@@ -694,9 +800,14 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         render_scene(ctx, inputs, filters, scene, track, origin)
 
     ctx.progress(82, "Mixing dialogue")
+    said_at = [(x.start, x.start + (said[number] + waits.get(number, (0, 0))[1]) / tempo) for (number, x), tempo in zip(ordered, tempos, strict=True)]
+    lowered: list[float] = []
+    if ep.demucs and ep.in_scene and bed:
+        bed, lowered = give_way(ctx, bed, track, said_at, ep.volume)
     groups = ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", track]
     pad = f"aformat=channel_layouts=stereo,apad=whole_dur={duration},atrim=end={duration}"
-    chain = f"[0:a]apad=whole_dur={duration},volume=LEVELdB"
+    # The words end inside the film (place_lines); the room and the fade behind the last one may not make the track longer.
+    chain = f"[0:a]apad=whole_dur={duration},atrim=end={duration},volume=LEVELdB"
     if bed:
         groups.extend(["-i", bed])
         # The film's own balance: music and effects keep their level and are not lowered under the voices.
@@ -708,19 +819,43 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
                     "-map", "[a]", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k", audio])
 
     encode(0)
+    change = 0.0
+    sound: dict = {}
     if bed:  # voices have one fixed level; they then follow the film, which may be much louder
         change = level_change(loudness(original_file), loudness(audio))
         if abs(change) >= 1:
             encode(change)
-    sound = loudest(audio)
     if ep.demucs:  # measured in the finished file, not assumed from the steps before
-        tracks = []
-        for name, source in (("dub", audio), ("film", original_file)):
+
+        def heard_in(source: Path, name: str) -> Any:
             ctx.ffmpeg(["-i", source, "-ac", 1, "-ar", scene_sound.SR, "-c:a", "pcm_s16le", ctx.work / f"check-{name}.wav"])
-            tracks.append(scene_sound.read(ctx.work / f"check-{name}.wav"))
+            return scene_sound.read(ctx.work / f"check-{name}.wav")
+
+        def faults(x: dict) -> int:
+            return len(x["quieter"]) + 2 * len(x["leaks"])
+
+        film_track = heard_in(original_file, "film")
         # A line ends for this check where its voice ends, not where its subtitle does.
-        said_at = [(x.start, x.start + (said[number] + waits.get(number, (0, 0))[1]) / tempo) for (number, x), tempo in zip(ordered, tempos, strict=True)]
-        sound |= scene_sound.check(*tracks, stem, said_at, own_sound, kept_whole)
+        checks = scene_sound.check(heard_in(audio, "dub"), film_track, stem, said_at, own_sound, kept_whole)
+        before = faults(checks)
+        for turn in range(2):  # a hole or a word of an actor is repaired at its place; the rest of the track stays as it is
+            better = scene_sound.repaired(own_sound, checks, stem, said_at, duration)
+            if not faults(checks) or better == own_sound:
+                break
+            ctx.progress(88 + 2 * turn, "Repairing the background")
+            shutil.copyfile(audio, ctx.work / "mix-before.m4a")
+            fixed = keep_film_sound(ctx, music, src, ep.audio_index, better)
+            if any(lowered):
+                fixed, _ = give_way(ctx, fixed, track, said_at, ep.volume)
+            groups[-1] = fixed
+            encode(change if abs(change) >= 1 else 0)
+            now = scene_sound.check(heard_in(audio, "dub"), film_track, stem, said_at, better, kept_whole)
+            if faults(now) >= faults(checks) or len(now["leaks"]) > len(checks["leaks"]):  # never one fault for another
+                shutil.copyfile(ctx.work / "mix-before.m4a", audio)
+                break
+            checks, own_sound = now, better
+        sound |= checks | {"faults_before_repair": before}
+    sound |= loudest(audio)
     cues = [captions.Cue(x.start, x.end, x.text) for x in lines]
     (ctx.out / "khmer.srt").write_text(captions.to_srt(cues), encoding="utf-8")
     ass = captions.to_ass(cues, (info.width, info.height), font="Noto Sans Khmer", font_size=max(16, round(info.height / 20)))
@@ -753,5 +888,6 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         **({"quality": report, "rendered": True} if ep.quality else {}),
         "sound": sound, "picture_same": picture_same, "requires_review": True, "scene_count": len(scenes), "overlapping_lines": overlaps, "background": "demucs" if ep.demucs else "supplied" if bed else "none",
         "speakers": sorted({x.speaker for x in lines}), "duration": duration, "film_sound": own_sound,
-        "scene_voice": {"lines": sum(not x.plain for x in seats), "rooms": sorted({x.room for x in seats}), "pauses": len(waits)},
+        "scene_voice": {"lines": sum(not x.plain for x in seats), "rooms": sorted({x.room for x in seats}), "pauses": len(waits), "far": sum(x.far >= 0.3 for x in seats), "beside": sum(bool(x.pan) for x in seats),
+                        "toned": sum(max(map(abs, x.tone)) >= 0.5 for x in seats), "music_gives_way": sum(x >= 0.5 for x in lowered)},
     }

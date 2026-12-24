@@ -135,3 +135,50 @@ def test_a_short_khmer_sentence_waits_where_the_actor_waits():
     assert not ss.rest(ss.levels(take), ss.levels(voice(150, 4.9)), 2.7)
     longer_take = ss.wait(take, at, longer, SR)
     assert len(longer_take) == len(take) + int(longer * SR) and np.abs(np.diff(longer_take)).max() <= np.abs(np.diff(take)).max() * 1.01
+
+
+def test_side_of_the_film_is_followed_only_when_it_is_really_there():
+    stem = np.concatenate([voice(150, 2, 0.4), voice(150, 2, 0.4)])
+    music = 0.1 * np.sin(2 * np.pi * 700 * np.arange(len(stem)) / SR)
+    film = np.stack([stem * np.r_[np.full(2 * SR, 1.0), np.full(2 * SR, 1.0)] + 3 * music, stem * np.r_[np.full(2 * SR, 1.0), np.full(2 * SR, 0.5)]], axis=1)
+    out = ss.sides((np.clip(film, -1, 1) * 32767).astype(np.int16), stem, [(0, 2), (2, 4)])
+    assert out[0] == 0 and 4.5 < out[1] <= ss.PAN_MOST  # music on the left does not move the first voice
+    both = ss.stereo(stem, out[1])
+    left, right = (both[:, k] @ both[:, k] for k in (0, 1))
+    assert 10 * np.log10(left / right) == pytest.approx(out[1], abs=0.1) and left + right == pytest.approx(2 * stem @ stem, rel=1e-3)
+
+
+def noise(seconds, low, high, seed=1):
+    y = np.fft.rfft(np.random.default_rng(seed).standard_normal(int(seconds * SR)))
+    f = np.fft.rfftfreq(int(seconds * SR), 1 / SR)
+    y[(f < low) | (f > high)] *= 0.01
+    y = np.fft.irfft(y)
+    return (0.2 * y / np.abs(y).max()).astype(np.float32)
+
+
+def test_tone_belongs_to_the_scene_and_a_telephone_is_kept():
+    wide, phone = [noise(1, 80, 7800, i) for i in range(8)], noise(1, 400, 3300, 9)
+    stem = np.concatenate([*wide, phone, phone])
+    spans = [(i, i + 1) for i in range(10)]
+    tone, dull = ss.tones(stem, spans, [(0, 10)], ["A"] * 10)
+    assert max(map(abs, tone[0])) < 1 and tone[8][0] == tone[8][2] == ss.PHONE_MOST and dull[8] < -10
+    assert ss.tones(stem, spans, [(0, 10)], list(range(10)))[0][8] == (0, 0, 0)  # nobody is heard often enough to compare
+    assert min(ss.tones(stem, spans[:9], [(0, 9)], ["A"] * 9)[0][8]) >= -ss.TONE_MOST  # one odd line is not a telephone
+    out = ss.put(wide[0], ss.Place(tone=tone[8]), SR)
+    assert ss.colour(out)[0] < ss.colour(wide[0])[0] - 10 and len(out) == len(wide[0])
+
+
+def test_music_gives_way_only_where_it_covers_the_words():
+    words, quiet, loud = voice(150, 2, 0.3), noise(2, 80, 7800) * 0.05, noise(2, 80, 7800) * 3
+    out = ss.ducking(np.r_[words, words], np.r_[quiet, loud], [(0, 2), (2, 4)])
+    assert out[0] == 0 and 0 < out[1] <= ss.DUCK_MOST
+
+
+def test_mix_repairs_a_hole_and_removes_a_heard_word():
+    stem = np.zeros(20 * SR, np.float32)
+    stem[12 * SR : 13 * SR] = voice(200, 1, 0.5)
+    own = [(2.0, 4.0), (10.0, 14.0)]
+    out = ss.repaired(own, {"quieter": [6.0], "leaks": [12.25, 12.5]}, stem, [(8.0, 9.0)], 20.0)
+    assert any(a <= 6 and b >= 6.5 for a, b in out) and not any(a < 12.8 and b > 12.2 for a, b in out) and (2.0, 4.0) in out
+    # Under a Khmer line, or where an actor speaks, the film's own sound never comes back.
+    assert ss.repaired(own, {"quieter": [8.2, 12.2]}, stem, [(8.0, 9.0)], 20.0) == own

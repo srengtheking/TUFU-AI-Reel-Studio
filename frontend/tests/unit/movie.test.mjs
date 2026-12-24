@@ -28,6 +28,7 @@ test("casting updates only editable lines and leaves linked performances intact"
 import {
   editorPatch,
   movieDocument,
+  readings,
   recast,
   regenerate,
   splitCharacter,
@@ -223,4 +224,8 @@ test("acting suggestions fill lines without an own delivery", () => {
   assert.equal(count, 1);
   assert.deepEqual(done.lines[0], { id: "a", emotion: "", delivery: next });
   assert.equal(done.lines[1].delivery, own);
+});
+
+test("a character's own readings are read line by line", () => {
+  assert.deepEqual(readings("ក = ខ\n\nគ=\n = ឃ\nង = ច = ឆ\n ជ  =  ឈ "), { ក: "ខ", ជ: "ឈ" });
 });

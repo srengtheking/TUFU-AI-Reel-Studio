@@ -479,12 +479,14 @@ def test_report_names_speech_without_a_line(client, media_dir, settings):
 
     pid = save(client, movie(client, media_dir, 1))
     ctx = SimpleNamespace(settings=settings, params={"project_id": pid})
-    lines = [SimpleNamespace(start=0, end=2)]
+    lines = [SimpleNamespace(start=0, end=2, source="Hello")]
     assert missing_dialogue(ctx, lines) == []
     record = {"cues": [{"start": 0, "end": 1.9, "text": "Hello"}, {"start": 5, "end": 6, "text": "Wait"}], "unheard": [[8, 9]]}
     with session(settings) as db:
         db.execute("INSERT INTO dub_checkpoints VALUES(?,?,?,?,?)", (pid, "transcript", "x", json.dumps(record), 1.0))
     assert missing_dialogue(ctx, lines) == [{"start": 5, "end": 6, "text": "Wait"}, {"start": 8, "end": 9, "text": ""}]
+    lines.append(SimpleNamespace(start=5.95, end=6.4, source="Wait"))  # its time was corrected
+    assert missing_dialogue(ctx, lines) == [{"start": 8, "end": 9, "text": ""}]
 
 
 def test_review_shortens_only_lines_whose_take_is_too_long(client, media_dir, run_jobs, monkeypatch, cloud, fake_tts):
@@ -637,6 +639,57 @@ def test_fit_speaks_shorter_versions_and_proposes_one_that_fits(client, media_di
     assert sum(x["counts"].get("failed", 0) for x in board) == 2
 
 
+def test_a_line_that_stops_before_the_actor_gets_a_fuller_wording(client, media_dir, run_jobs, monkeypatch, cloud, fake_tts):
+    from app.providers import llm
+
+    doc = movie(client, media_dir, 2)
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM * (3 if i else 1), source=f"Go home {i}", start=4.0 * i, end=4.0 * i + (2.9 if i else 1.0))
+    for actor in doc["characters"]:
+        actor["voice"] = "Piseth"
+    pid = save(client, doc)
+    start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)
+    asked = []
+
+    def model(s, prompt, schema, **k):
+        asked.append(prompt)
+        if "same_meaning" in json.dumps(schema):
+            return {"options": [{"id": 0, "option": n, "same_meaning": True, "natural": 9, "lost": ""} for n in range(3)]}
+        return {"lines": [{"id": 0, "options": [KM * 8, KM * 3 + "ពិតជាខ្លាំង", KM * 4]}]}  # the first two are padding
+
+    monkeypatch.setattr(llm, "generate_json", model)
+    body = dict(task="fit", consent=True, authorized=True, online_voice=True)
+    assert start(client, run_jobs, pid, "director", **body)["result"]["checked"] == 0  # every line fits
+    result = start(client, run_jobs, pid, "director", **body, ends=True)["result"]
+    late = doc["lines"][1]["id"]
+    assert result["checked"] == 1 and '"wanted": "longer"' in asked[0] and "syllables_at_least" in asked[0]
+    assert result["issues"][late]["kind"] == "ends" and result["issues"][late]["better"] == KM * 4
+
+
+def test_a_neighbour_gives_way_when_a_line_has_no_place(client, media_dir, run_jobs, monkeypatch, cloud, fake_tts):
+    from app.providers import llm
+
+    doc = movie(client, media_dir, 3)
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM * (3, 1, 4)[i], source=f"Go home {i}", start=(0, 1.2, 1.6)[i], end=(1.2, 1.4, 3.8)[i])
+    for actor in doc["characters"]:
+        actor["voice"] = "Piseth"
+    pid = save(client, doc)
+    late = [x["cue"] for x in start(client, run_jobs, pid, "voices", authorized=True, online_voice=True)["result"]["problems"]]
+    ids = [x["id"] for x in doc["lines"]]
+    assert late == [ids[1]]  # two seconds of voice before it, three behind it
+
+    def model(s, prompt, schema, **k):
+        rows = json.loads(prompt[prompt.rindex("["):prompt.rindex("]") + 1]) if "same_meaning" not in json.dumps(schema) else []
+        if not rows:
+            return {"options": [{"id": n, "option": 0, "same_meaning": True, "natural": 9, "lost": ""} for n in range(3)]}
+        return {"lines": [{"id": x["id"], "options": [] if x["khmer"] == KM else [KM]} for x in rows]}
+
+    monkeypatch.setattr(llm, "generate_json", model)
+    result = start(client, run_jobs, pid, "director", task="fit", consent=True, authorized=True, online_voice=True)["result"]
+    assert ids[1] not in result["issues"] and result["issues"] and not result["held"]
+
+
 def test_a_complete_short_line_comes_before_one_that_loses_a_fact(settings, monkeypatch):
     from app.assistant import movie_director
     from app.providers import llm
@@ -737,3 +790,38 @@ def test_a_lonely_line_in_a_foreign_conversation_is_asked_about_and_pitch_can_re
     assert md.lonely([*talk, odd, *later]) == {odd.id}
     line, usual = md._pitches(type("M", (), {"lines": [*talk, odd, *later]})())
     assert md._other_voice(odd, b, line, usual) and not md._other_voice(odd, a, line, usual)
+
+
+def test_an_accepted_take_serves_the_same_short_words_and_a_character_has_its_own_readings(client, media_dir, settings):
+    from types import SimpleNamespace
+
+    from app.assistant import anime
+    from app.assistant.movie_director import as_line, take_input
+    from app.assistant.movie_dubbing import Movie, checkpoint
+
+    doc = movie(client, media_dir, 4)
+    a, b = doc["characters"][:2]
+    for i, line in enumerate(doc["lines"]):
+        line.update(text=KM if i < 3 else KM * 4, character=(b if i == 2 else a)["id"])
+    for actor in doc["characters"]:
+        actor["voice"] = "Piseth"
+    pid = save(client, doc)
+    with session(settings) as db:
+        uid = db.execute("SELECT owner FROM dub_projects WHERE id=?", (pid,)).fetchone()[0]
+    ctx = SimpleNamespace(settings=settings, params={"project_id": pid}, job={"studio_user_id": uid}, id="x", deadline=0.0)
+    saved = Movie.model_validate(reopen(client, pid))
+    actors = {c.id: c for c in saved.characters}
+    first, same, other, long = (as_line(c, actors[c.character]) for c in sorted(saved.lines, key=lambda c: c.start))
+    takes = settings.data_dir / "dubbing" / pid / "takes"
+    takes.mkdir(parents=True)
+    (takes / "good.wav").write_bytes(b"x")
+    for line in (first, long):
+        checkpoint(ctx, "sample", anime.sample_key(line, line.text), {"file": "good.wav", "cue": line.cue_id, "generation": 0})
+    assert anime.approved(ctx, first, KM) == anime.approved(ctx, same, KM) == takes / "good.wav"
+    assert anime.approved(ctx, other, KM) is None  # another person never gets this voice
+    assert anime.approved(ctx, first.model_copy(update={"generation": 1}), KM) is None  # "speak again" asks for a new take
+    assert anime.approved(ctx, long, long.text) and anime.approved(ctx, long.model_copy(update={"cue_id": first.cue_id}), long.text) is None  # long lines: only itself
+    own = actors[a["id"]].model_copy(update={"says": {"ផ្ទះ": "ផ្ទេះ", "មិនមាន": "x"}})
+    line = as_line(next(c for c in saved.lines if c.id == first.cue_id), own)
+    assert line.says == {"ផ្ទះ": "ផ្ទេះ"} and take_input(line, {}) != take_input(first, {})
+    assert anime.pronunciation(KM, line.says) == "យើងទៅផ្ទេះ" and anime.approved(ctx, line, KM) is None

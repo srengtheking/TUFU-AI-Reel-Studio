@@ -236,7 +236,7 @@ def verdicts(cues: list, seen: dict[str, dict], said: dict[str, str]) -> dict:
 
 
 def run_people(ctx: JobContext) -> tuple[list[str], dict]:
-    from .movie_speakers import line_vectors
+    from .movie_speakers import exact_vectors, line_vectors
 
     s, p = ctx.settings, ctx.params
     pid = p["project_id"]
@@ -261,7 +261,7 @@ def run_people(ctx: JobContext) -> tuple[list[str], dict]:
     people = people_of(tracks, members, record["people"])
     named = {i: x["character"] for i, x in enumerate(people) if x["by_owner"] and x["character"] in known}
     nobody = {i for i, x in enumerate(people) if x["by_owner"] and not x["character"]}
-    voices = line_vectors(ctx, movie)
+    voices = line_vectors(ctx, movie) | exact_vectors(ctx, movie, src, (first, stop))
     cues = sorted((c for c in movie.lines if first <= c.start < stop), key=lambda c: c.start)
     if not cues:
         raise ProviderError("There are no lines in this part of the film")
@@ -273,7 +273,8 @@ def run_people(ctx: JobContext) -> tuple[list[str], dict]:
     # Lines that were settled in another part of the film show how the characters sound.
     settled = [who_speaks.Spoken(c.id, c.start, c.end, voices[c.id][0], c.character, True) for c in movie.lines
                if c.id in voices and not first <= c.start < stop and settled_as(record, c.id) == c.character]
-    result, found = who_speaks.decide(lines + settled, named, frozenset(c.id for c in movie.characters if vague(c.name)))
+    nameless = frozenset(c.id for c in movie.characters if vague(c.name))
+    result, found = who_speaks.decide(lines + settled, named, nameless)
     seen = evidence(movie, lines, result, found)
     for x in lines:
         if x.fixed:
@@ -286,6 +287,11 @@ def run_people(ctx: JobContext) -> tuple[list[str], dict]:
         for i, n in zip(keep, pool.map(lambda i: pictures(s, pid, src, people[i], [tracks[t] for t in members[i]], size), keep), strict=True):
             people[i]["pictures"] = n
     said, failed = judge(ctx, movie, cues, seen) if p.get("cloud") else ({}, [])
+    if said:  # the conversation is one more piece of evidence, together with voice, mouth and the first analysis
+        result, found = who_speaks.decide(lines + settled, {**named, **found}, nameless, said)
+        for x in lines:
+            if not x.fixed:
+                seen[x.id]["heard"], (seen[x.id]["measured"], seen[x.id]["lead"]) = seen[x.id]["measured"], result[x.id]
     out = verdicts(cues, seen, said)
     record = load(s, pid)  # the owner may have confirmed lines meanwhile
     ids = {people[i]["id"] for i in keep}

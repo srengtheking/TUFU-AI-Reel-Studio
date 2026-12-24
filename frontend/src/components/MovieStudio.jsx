@@ -86,7 +86,7 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
   }, [takes.job?.status, direction.job?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function start(action, body) {
-    if (action === "director" && !(await ask(t({ story: "mv_story_share", translate: "mv_draft_share", review: "mv_check_share", fit: "mv_fit_share", speakers: "mv_who_share", act: "mv_act_share" }[body.task])))) return;
+    if (action === "director" && !(await ask(t({ story: "mv_story_share", translate: "mv_draft_share", review: "mv_check_share", fit: body.ends ? "mv_ends_share" : "mv_fit_share", speakers: "mv_who_share", act: "mv_act_share" }[body.task])))) return;
     wait(true);
     fail(null);
     try {
@@ -141,6 +141,7 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
         <Button disabled={working || !rights.authorized || !total} onClick={() => start("voices", {})}>{t("mv_speak_all")}</Button>
         <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("voices", { failed_only: true })}>{t("mv_speak_failed")}</Button>
         <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("director", { task: "fit" })}>{t("mv_fit")}</Button>
+        <Button variant="secondary" disabled={working || !rights.authorized || !count("ready")} onClick={() => start("director", { task: "fit", ends: true })}>{t("mv_ends")}</Button>
       </div>
       <JobLine {...direction} />
       {result?.task === "speakers" && <p>{t("mv_who_done", { move: Object.keys(result.speakers).length, same: result.confirmed.length, sure: Object.keys(result.speakers).filter((x) => result.sure?.includes(x)).length, open: result.undecided.length })}</p>}
@@ -244,6 +245,7 @@ export function DeliveryEditor({ root, row, lines, change }) {
         {STYLES.map((x) => <Toggle key={x} label={t(`mv_y_${x}`)} checked={now.styles.includes(x)}
           onChange={(on) => set({ styles: on ? [...now.styles, x].slice(-3) : now.styles.filter((y) => y !== x) })} />)}
       </div>
+      {engineOf(row) === "voxcpm" && (now.emotion || now.styles.length > 0) && <p className="muted small">{t("mv_acting_weak")}</p>}
       {unused.length > 0 && <p className="warn small">{t("mv_unused", { x: unused.join(", ") })}</p>}
       <div className="row gap wrap">
         <Button small variant="secondary" onClick={() => api(root + "/delivery").then((x) => setSuggestions(x.suggestions)).catch(fail)}>{t("mv_suggest")}</Button>

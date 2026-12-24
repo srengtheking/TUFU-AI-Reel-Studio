@@ -15,6 +15,14 @@ def frames(path):
     return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "hash", "-"])
 
 
+@pytest.fixture()
+def spoken_alone(monkeypatch):
+    """Short lines without the lead-in, for tests that count what is asked of the voice."""
+    from app.assistant import anime
+
+    monkeypatch.setattr(anime, "LEAD_SYLLABLES", 0)
+
+
 def test_translator_separated_duration(settings, tmp_path, monkeypatch):
     from contextlib import nullcontext
     from shutil import copyfile
@@ -37,6 +45,7 @@ def test_translator_separated_duration(settings, tmp_path, monkeypatch):
     assert media_info(bed).duration == pytest.approx(32, abs=0.01)
 
 
+@pytest.mark.usefixtures("spoken_alone")
 @pytest.mark.parametrize("rewrite", [False, True])
 def test_quality_retry_and_captions(client, settings, media_dir, run_jobs, monkeypatch, rewrite):
     from app.assistant import anime
@@ -85,10 +94,11 @@ def test_quality_retry_and_captions(client, settings, media_dir, run_jobs, monke
     job = client.get("/api/jobs/" + jid).json()
     assert job["status"] == "done", job["error"]
     report = client.get(job["downloads"]["quality.json"]).json()
-    assert job["result"]["rendered"] and report["requires_review"] and report["retried"] == 1
-    assert len(calls) == 3 and len(requests) == int(rewrite)
+    assert job["result"]["rendered"] and report["requires_review"] and report["retried"] == 2
+    # Three takes until everything fits. Then both lines are not understood and spoken twice more, which is no better here.
+    assert len(calls) == 7 and len(requests) == int(rewrite) and report["repair"]["improved"] == 0
     assert len(people) == 1  # the second attempt has another seed and the same person
-    assert calls[0][1] != calls[2][1] and [x[2] for x in calls] == ["happy", "angry", "happy"]
+    assert calls[0][1] != calls[2][1] and [x[2] for x in calls[:3]] == ["happy", "angry", "happy"]
     first = report["lines"][0]
     assert first["selected"] == 2 and "pronunciation" in first["flags"]
     assert first["attempts"][0]["problem"] == "long"
@@ -98,8 +108,9 @@ def test_quality_retry_and_captions(client, settings, media_dir, run_jobs, monke
     assert frames(media_dir / "long.mp4") == frames(settings.jobs_dir / jid / "out" / "review.mp4")
 
 
+@pytest.mark.usefixtures("spoken_alone")
 @pytest.mark.parametrize("clearer", [True, False])
-def test_an_unclear_line_is_spoken_once_more_and_kept_only_when_clearer(client, settings, media_dir, run_jobs, monkeypatch, clearer):
+def test_unclear_lines_are_spoken_again_and_exchanged_only_when_clearer(client, settings, media_dir, run_jobs, monkeypatch, clearer):
     from app.assistant import anime
     from app.assistant import dub_quality as qc
 
@@ -115,12 +126,12 @@ def test_an_unclear_line_is_spoken_once_more_and_kept_only_when_clearer(client, 
 
     def synth(s, words, lang, path, **kw):
         if words != anime.ANCHOR:
-            spoken.append((words, kw["seed"], kw["ref"]))
+            spoken.append((words, kw["seed"], kw["ref"], kw["emotion"]))
         return tts.TTSResult(media_dir / "music.wav", 3)
 
     def listen(s, path, lang, **kw):
         heard.append(1)
-        return {"segments": [{"text": text if clearer and len(heard) == 2 else "ខ្យល់"}], "model": "mock"}
+        return {"segments": [{"text": text if clearer and len(heard) == 3 else "ខ្យល់"}], "model": "mock"}  # the first new take of the long line
 
     monkeypatch.setattr(voxcpm, "synthesize", synth)
     monkeypatch.setattr(qc.transcribe, "status", lambda s: {"ready": True})
@@ -128,10 +139,13 @@ def test_an_unclear_line_is_spoken_once_more_and_kept_only_when_clearer(client, 
     jid = client.post("/api/assistant/anime", json=body).json()["id"]
     run_jobs()
     report = client.get("/api/jobs/" + jid).json()["result"]["quality"]
-    # One more take of the long line, by the same person. A single word is never judged by speech recognition alone.
-    assert [x[0] for x in spoken] == [text, "ល្អ។", text] and spoken[0][1] != spoken[2][1] and spoken[0][2] == spoken[2][2]
+    # Two more takes of each, by the same person with other seeds.
+    assert sorted(x[0] for x in spoken) == sorted([text, "ល្អ។"] * 3) and len({x[2] for x in spoken}) == 1
+    # The first one without the feeling, the second one with another seed.
+    assert len({x[1] for x in spoken}) == 2 and sum(not x[3] for x in spoken) == 2
     long, short = report["lines"]
-    assert len(long["attempts"]) == 2 and len(short["attempts"]) == 1 and report["retried"] == 1 and report["blocked"] == 0
+    assert len(long["attempts"]) == len(short["attempts"]) == 3 and report["blocked"] == 0
+    assert report["repair"]["doubtful"] == 2 and report["repair"]["improved"] == int(clearer) and report["repair"]["kept"] == 2 - int(clearer)
     assert (long["selected"], long["class"]) == ((2, "repaired") if clearer else (1, "review")) and short["class"] == "review"
 
 
@@ -152,6 +166,7 @@ def test_quality_report_only(client, media_dir, run_jobs, monkeypatch):
     assert all(x["flags"] == ["long"] for x in report["lines"])
 
 
+@pytest.mark.usefixtures("spoken_alone")
 def test_a_long_line_gets_a_third_take(client, media_dir, settings, run_jobs, monkeypatch, tmp_path):
     from app.assistant import anime
     from app.assistant import dub_quality as qc
@@ -363,6 +378,25 @@ def test_episode(client, settings, media_dir, run_jobs, container):
     assert probe(out)["streams"][1]["tags"]["language"] == "khm"
 
 
+def test_the_room_behind_the_last_word_does_not_make_the_film_longer(client, settings, media_dir, run_jobs, monkeypatch):
+    from app.assistant import anime
+
+    real = anime.render_scene
+
+    def with_a_tail(ctx, inputs, filters, scene, track, origin):
+        real(ctx, inputs, filters, scene, track, origin)
+        duration = anime.media_info(media_dir / "long.mp4").duration
+        with open(track, "r+b") as f:  # reverb and fade: .3 s past the end of the picture
+            f.truncate(round((duration + 0.3) * 48000) * 8)
+
+    monkeypatch.setattr(anime, "render_scene", with_a_tail)
+    line = {"speaker": "A", "start": 0, "end": 3, "text": "សួស្តី", "recording": upload(client, media_dir / "music.wav")["id"]}
+    res = client.post("/api/assistant/anime", json={"asset_id": upload(client, media_dir / "long.mp4")["id"], "authorized": True, "title": "Tail", "container": "mp4", "lines": [line]})
+    run_jobs()
+    job = client.get(f"/api/jobs/{res.json()['id']}").json()
+    assert job["status"] == "done", job["error"]
+
+
 def test_embedded(client, tmp_path, media_dir, run_jobs):
     sub = tmp_path / "ja.srt"
     sub.write_text("1\n00:00:01,000 --> 00:00:03,000\nこんにちは\n", encoding="utf-8")
@@ -550,6 +584,7 @@ def test_a_line_may_use_the_pause_behind_it_but_not_the_next_line():
     assert "room" not in lines[0].model_dump()
 
 
+@pytest.mark.usefixtures("spoken_alone")
 def test_a_babbling_take_is_repeated_then_reported(settings, media_dir, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
@@ -664,6 +699,7 @@ def test_the_background_keeps_its_level_under_a_voice(client, media_dir, run_job
     assert level(5) == pytest.approx(level(1), rel=0.1) and level(1) == pytest.approx(0.125, rel=0.15)
 
 
+@pytest.mark.usefixtures("spoken_alone")
 def test_a_line_in_the_wrong_register_is_spoken_again_and_the_nearest_is_kept(settings, tmp_path, monkeypatch):
     from types import SimpleNamespace
 
@@ -697,3 +733,41 @@ def anime_load(path):
     from app.voiceclean import measure
 
     return measure.load(path)
+
+
+def test_a_short_line_is_spoken_behind_a_lead_in_that_is_cut_off(settings, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.assistant import anime
+    from app.media.ffmpeg import media_info, run
+
+    ref = tmp_path / "ref.wav"
+    run(["-f", "lavfi", "-i", "sine=120:d=3", ref])
+    asked = []
+
+    def narrate(s, spec, text, lang, path, check=None, whole=False):
+        asked.append((text, whole))
+        out = path.with_suffix(".wav")
+        if text.startswith(anime.LEAD_IN) and clear:  # the lead-in, a pause, the word
+            run(["-f", "lavfi", "-i", "sine=120:d=1.5", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.3", "-f", "lavfi", "-i", "sine=130:d=0.5", "-filter_complex", "concat=n=3:v=0:a=1", out])
+        else:
+            run(["-f", "lavfi", "-i", "sine=130:d=0.6", out])
+        return SimpleNamespace(path=out)
+
+    monkeypatch.setattr(anime.voices, "narrate", narrate)
+    work = tmp_path / "work"
+    work.mkdir()
+    ctx = SimpleNamespace(settings=settings, work=work, dir=tmp_path, params={}, check=lambda: None, ffmpeg=lambda args: run(args))
+    spec = replace(voices.resolve(settings, provider="edge", lang="km", voice="km-KH-PisethNeural"), engine="voxcpm", ref_path=ref, seed=1)
+    clear = True
+    take = anime.checkpoint_take(ctx, spec, "ល្អ។", work / "a.wav")
+    assert asked == [(anime.LEAD_IN + " ល្អ។", True)] and 0.45 < media_info(take).duration < 0.75
+    assert anime.checkpoint_take(ctx, spec, "ល្អ។", work / "a.wav") == take and len(asked) == 1
+    # A longer line, and a short one that cannot be told from the lead-in, are spoken alone. Nothing else is ever kept.
+    asked.clear()
+    anime.checkpoint_take(ctx, spec, "យើងនឹងជួបគ្នានៅថ្ងៃស្អែក។", work / "b.wav")
+    assert [x[1] for x in asked] == [False]
+    asked.clear()
+    clear = False
+    anime.checkpoint_take(ctx, spec, "មែន។", work / "c.wav")
+    assert [x[1] for x in asked] == [True, True, False] and asked[-1][0] == "មែន។"

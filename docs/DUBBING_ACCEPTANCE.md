@@ -215,6 +215,37 @@ Same measurement for all four (`data-scratch/phase3/ep04/compare.py`). The pictu
 - An older statement that the high lines of the male lead were a measuring fault was wrong. Two methods confirmed about seven of them.
 - The second model that judges shorter texts overlooks lost facts. Do not rely on its answer alone.
 
+## Speakers with exact times and the conversation (V7, 2026-12-24)
+379 labelled lines of Episodes 1 to 3. **The labels were written by Claude, not by a Khmer or Chinese speaker**, and some short lines are doubtful. The method starts from the first groups of the machine, not from corrected speakers. The weights were chosen where Episode 1 is best; Episodes 2 and 3 are the check.
+
+| Method | All | Episodes 2 and 3 | Shorter than 1.3 s |
+|---|---|---|---|
+| V6 rule | 87.1 % | 90.8 % | 171 of 201 |
+| Voice cut again with exact times | 87.6 % | 91.6 % | 173 of 201 |
+| Conversation alone (Gemini, text only) | 85.5 % | 86.6 % | 176 of 201 |
+| **All together, conversation at weight 0.10** | **91.6 %** | **94.5 %** (225 of 238) | **184 of 201** |
+| Conversation at weight 0.20 | 90.0 % | 92.4 % | 183 of 201 |
+
+Lines with a clear lead: 320 of 339 right (94 %). 95 % is close and **not reached**.
+
+## Episodes 1 to 3 with V7 (2026-12-24)
+519 lines, all spoken by VoxCPM2 with designed voices; none failed or missing, picture stream identical. Both versions measured with one tool against the exact speech times. Per episode and per scene: [V7_REPORT.md](../V7_REPORT.md).
+
+| | V6 | V7 |
+|---|---|---|
+| Starts over 0.5 s off | 103 | 1 |
+| Ends over 0.5 s off | 136 | 30 |
+| Actor speaks (or sings) without Khmer | 311 s | 271 s |
+| Lines faster than 1.05 (limit 1.15) | 69 | 90 |
+| Over 4 semitones off the own voice | 47 | 31 |
+| Low likeness to the own voice (< 0.45) | 42 | 25 |
+| Missing background | 4.0 s | 2.0 s |
+| Original words audible | 9.3 s | one faint spot |
+
+- Measure against the voice, never against subtitle times: the V6 report found 8 wrong starts where 103 were wrong.
+- V7 places lines on the same exact times it is measured with. Whether they fit the mouth needs an eye.
+- Nobody who speaks Khmer has listened yet.
+
 ## Not verified
 
 - Real crying, whispering, fighting and people talking at the same time.

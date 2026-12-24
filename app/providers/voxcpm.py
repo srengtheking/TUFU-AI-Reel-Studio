@@ -210,8 +210,11 @@ def synthesize(
     seed: int | None = None,
     check: Callable[[], None] | None = None,
     progress: Callable[[float], None] | None = None,
+    whole: bool = False,
 ):  # type: ignore[no-untyped-def]  # -> tts.TTSResult
-    """Narrate ``text`` (any length) into ``path`` (.wav). Sentence timing comes from per-sentence audio."""
+    """Narrate ``text`` (any length) into ``path`` (.wav). Sentence timing comes from per-sentence audio.
+
+    ``whole``: a few short sentences in one breath, as one request. Alone, a very short one starts at a random pitch."""
     from ..heavy import heavy
     from ..media.captions import split_sentences
     from . import ollama
@@ -221,7 +224,7 @@ def synthesize(
         raise ProviderError(
             "VoxCPM2 is not configured (VOXCPM_URL is empty). Use Edge TTS or set up the service."
         )
-    sentences = split_sentences(text) or [text]
+    sentences = [text] if whole else split_sentences(text) or [text]
     control = control_text(design, emotion)
     pieces: list[Path] = []
     stats: list[dict] = []

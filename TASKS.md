@@ -139,3 +139,15 @@ Report: docs/MORNING_DUBBING_REPORT.md. Codex is not installed on this PC, so Cl
 - [ ] (User) Listen to Episodes 1 to 3 and the short clips, decide the marked speakers
 - [ ] (User) Decide about voice permission, Production Mode, Episode 4 and later, the update of the studio on port 8090, commit
 - [ ] Not built: filters per scene, distance, left/right placement; mouth movement for real actors (permission and hardware)
+
+## Movie Dubbing V7: dubbing quality on Episodes 1 to 3 | 2026-12-24
+- [x] Exact speech times, 14 missing lines added, lines longer or shorter to end with the actor
+- [x] Speakers from voice, face and conversation together: 94.5 % on Episodes 2 and 3
+- [ ] 95 % right speakers (not reached); people talking at the same time
+- [x] Doubtful lines spoken again; the old take stays unless the new one is better and worse on no side (`take_score.py`)
+- [x] Own pronunciation per character, approved takes kept and reused, lead-in for short lines of deep voices
+- [x] Tone, distance, left/right, music gives way, holes and leaks repaired at their place
+- [x] Eight short scenes, then Episode 1, then Episodes 1 to 3; [V7_REPORT.md](V7_REPORT.md)
+- [ ] Qin Xu (16 lines) and Colleague (3 lines) still jump; 30 lines end more than 0.5 s off
+- [ ] (User) Listen to the eight clips and Episode 1; decide the 30 marked speakers
+- [ ] (User) Decide about commit, voice permission, the studio on port 8090, Episode 4 and Production Mode

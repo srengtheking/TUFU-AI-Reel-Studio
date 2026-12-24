@@ -8,6 +8,7 @@ import {
   divideCue,
   editorPatch,
   movieDocument,
+  readings,
   recast,
   regenerate,
   setDelivery,
@@ -473,6 +474,14 @@ export default function MovieProject({
                     />
                   </Field>
                 ))}
+                <Field label={t("mv_says")} hint={t("mv_says_help")}>
+                  <textarea
+                    key={actor.id}
+                    rows={3}
+                    defaultValue={Object.entries(actor.says || {}).map((x) => x.join(" = ")).join("\n")}
+                    onBlur={(e) => editActor("says", readings(e.target.value))}
+                  />
+                </Field>
                 <Field label={t("mv_into")}>
                   <select
                     value={other}

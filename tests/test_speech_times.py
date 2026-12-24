@@ -56,6 +56,26 @@ def test_a_line_moves_to_its_voice_and_is_cut_at_a_real_pause(client, media_dir)
     assert not again["cut"] and all(x["from"] == x["to"] for x in again["moved"])
 
 
+def test_edges_follow_the_voice_when_it_is_clear(client, media_dir):
+    doc = build(client, media_dir, [(1.2, 2.0, "One", "មួយ"), (4.0, 5.0, "Two", "ពីរ"), (5.0, 6.0, "Three", "បី")])
+    m = Movie.model_validate({k: v for k, v in doc.items() if k != "revision"})
+    level = np.full(900, -80.0)
+    level[100:235] = level[410:600] = -20.0  # the last two speak without a pause between them
+    assert st.snap(m, level) >= 2
+    (a, b), (c, d), (e, f) = [(x.start, x.end) for x in m.lines]
+    assert abs(a - 1.0) < 0.1 and abs(b - 2.35) < 0.1 and abs(c - 4.1) < 0.1 and d == e == 5.0 and abs(f - 6.0) < 0.1
+    assert not st.snap(m, np.full(900, -20.0))  # one loud carpet of sound has no edges
+
+
+def test_speech_without_a_line_becomes_an_open_line(client, media_dir):
+    doc = build(client, media_dir, [(1.0, 2.0, "Go now.", "ទៅឥឡូវ")])
+    m = Movie.model_validate({k: v for k, v in doc.items() if k != "revision"})
+    said = [{"start": 2.1, "end": 2.6, "text": "Go now."}, {"start": 4.0, "end": 4.8, "text": "Driver."}, {"start": 7.0, "end": 8.0, "text": ""}]
+    new = st.add_missing(m, said)
+    assert len(new) == 1 and m.lines[1].source == "Driver." and m.lines[1].review and not m.lines[1].text and m.lines[1].character == m.lines[0].character
+    assert not st.add_missing(m, said)  # never twice
+
+
 def test_job_proposes_and_applies(client, media_dir, run_jobs, monkeypatch):
     doc = build(client, media_dir, [(0.6, 2.4, "Hello", "សួស្តី")])
     pid = save(client, doc)

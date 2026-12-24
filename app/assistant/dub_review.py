@@ -19,7 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from ..config import Settings, get_settings
 from ..db import session
 from ..media.ffmpeg import FFmpegError, run
-from .movie_dubbing import Id, load_memory, owner, save_project
+from . import anime
+from .movie_dubbing import Id, Movie, load_memory, owner, save_project
 
 router = APIRouter(prefix="/api/assistant/dubbing-projects")
 FAILED = {"silent", "long", "synthesis", "unreadable"}
@@ -293,6 +294,13 @@ def again(pid: Id, cue: Id, b: Again) -> dict:
     return movie_director.start_voices(pid, movie_director.VoicesIn(authorized=True, online_voice=b.online_voice, cues=[cue]))
 
 
+def _spoken_line(movie: Movie, cue: str) -> anime.Line:
+    from .movie_director import as_line
+
+    line = next(x for x in movie.lines if x.id == cue)
+    return as_line(line, next(c for c in movie.characters if c.id == line.character))
+
+
 @router.put("/{pid}/review/{cue}")
 def decide(pid: Id, cue: Id, b: Decision) -> dict:
     s = get_settings()
@@ -306,6 +314,16 @@ def decide(pid: Id, cue: Id, b: Decision) -> dict:
         ).fetchone()
         if not take:
             raise HTTPException(409, "This line has no finished voice to decide about")
+        line = _spoken_line(movie, cue)
+        key = anime.sample_key(line, line.text)
+        if b.verdict == "accepted":
+            row = newest(s, pid).get(cue) or {}
+            # Only the take that was heard in this copy, and only while its words are still those of the line.
+            if row.get("take") and row.get("text") == line.text and row.get("voice") == (line.preset or line.voice):
+                sample = {"file": row["take"], "cue": cue, "generation": line.generation}
+                db.execute("INSERT OR REPLACE INTO dub_checkpoints VALUES(?,?,?,?,?)", (pid, "sample", key, json.dumps(sample), time.time()))
+        else:
+            db.execute("DELETE FROM dub_checkpoints WHERE project=? AND stage='sample' AND digest=? AND json_extract(payload,'$.cue')=?", (pid, key, cue))
         if b.verdict:
             db.execute(
                 "INSERT OR REPLACE INTO dub_reviews(project,cue,input,verdict,note,updated) VALUES(?,?,?,?,?,?)",

@@ -161,12 +161,13 @@ def narrate(
     lang: str,
     path: Path,
     check: Callable[[], None] | None = None,
+    whole: bool = False,
 ) -> tts.TTSResult:
-    """Speak ``text``. Dictionary pronunciations are applied, and the timed words map back to the written terms."""
+    """Speak ``text``. ``whole``: several short sentences in one breath, where the engine can. Dictionary pronunciations are applied, and the timed words map back to the written terms."""
     from . import lexicon
 
     spoken, used = lexicon.spoken_for(settings, text, lang)
-    res = _narrate(settings, spec, spoken, lang, path, check)
+    res = _narrate(settings, spec, spoken, lang, path, check, whole)
     if used:
         res.words = lexicon.restore_timed(list(res.words or []), used)
         res.sentences = [(a, b, lexicon.restore_text(t, used)) for a, b, t in res.sentences or []]
@@ -180,6 +181,7 @@ def _narrate(
     lang: str,
     path: Path,
     check: Callable[[], None] | None = None,
+    whole: bool = False,
 ) -> tts.TTSResult:
     if spec.engine == "voxcpm":
         return voxcpm.synthesize(  # type: ignore[no-any-return]
@@ -195,6 +197,7 @@ def _narrate(
             steps=spec.steps,
             seed=spec.seed,
             check=check,
+            **({"whole": True} if whole else {}),
         )
     if spec.engine == "piper":
         return piper.synthesize(settings, text, lang, spec.edge_voice, spec.rate, path.with_suffix(".wav"), check=check)

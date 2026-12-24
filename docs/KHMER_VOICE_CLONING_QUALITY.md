@@ -19,6 +19,28 @@ The worker uses the existing reference conversion, preset delivery, pronunciatio
 
 Drama film, 2026-12-24: every dialogue line of Episodes 1 to 3 is spoken by VoxCPM2 with a designed (invented) voice per character. No actor was cloned: there is no permission. `references.py` finds clean original lines for listening (for example Qin Xu 17 good of 24 measured, Jiang Suihe 22 of 24, Mother none), but never makes a voice of them. Copying a voice across languages is therefore built and **not tested on a real, permitted voice**. Speaking with a transcript of the reference was tried on a designed voice and was not steadier.
 
+**Short lines and feelings (V7, 2026-12-24).** Small tests with the designed voices of the two leads; no one has listened to them yet.
+
+| Very short lines (six texts each, 2 to 5 syllables) | Off its own pitch | Words understood |
+|---|---|---|
+| Deep voice, spoken alone | 3.8 semitones | 0.73 |
+| Deep voice, behind a sentence that is cut off | **0.2** | **0.92** |
+| Deep voice, said twice and one kept | 3.6 | 0.52 |
+| High voice, spoken alone | 1.4 | 0.78 |
+| High voice, behind a sentence | 1.8 | 0.61 |
+| High voice, said twice | 0.9 | 0.81 |
+
+So only a deep voice gets the lead-in unasked. "Words understood" comes from speech recognition, which guesses at single words; half a second of silence around the take makes it more reliable.
+
+| Feeling asked for (five real lines each) | Deep voice: likeness, brightness, loudness | High voice: likeness, brightness, loudness |
+|---|---|---|
+| none | 0.67, -19.6 dB, -15.4 dB | 0.67, -15.6 dB, -23.3 dB |
+| angry | 0.70, -18.5 dB, -11.9 dB | 0.48, -13.7 dB, -21.3 dB |
+| sad | 0.69, -19.7 dB, -12.1 dB | 0.60, -15.9 dB, -23.1 dB |
+| whispering | 0.70, -22.0 dB, -12.7 dB | 0.60, -18.1 dB, -25.8 dB |
+
+No take was really whispered or shouted. The deep voice still jumped up by 5 to 8 semitones in two of the five lines, with and without a feeling: this comes from the start value and the line, not from the feeling. Better choice between takes is the only cure found.
+
 The owner found the first English-to-Khmer Sintel stock-voice review inadequate for naturalness, phrasing and emotion. A second stock-voice mix awaits review. Neither is a cloning benchmark. No explicit authorization to clone the Sintel performers was supplied. Translation accuracy, voice similarity, emotion fidelity and separation quality remain unscored.
 
 The isolated tests in `tests/test_episode_voices.py` exercise track selection, grouping, consent and reference quality with harmonic audio and simulated ECAPA. After a frontend build, `node tests/episode_browser.mjs` checks extraction, preset creation and line assignment in Chrome. It uses a separate temporary data directory and never synthesizes a voice.

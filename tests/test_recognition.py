@@ -156,3 +156,51 @@ def test_faster_take_ends_earlier():
 
     row = {"selected": 2, "attempts": [{"seconds": 9.0, "speed": 1.0}, {"seconds": 2.3, "speed": 1.15}]}
     assert overrun(row, 1.5) == 0.5 and overrun({"attempts": []}, 1) is None
+
+
+def test_conversation_decides_a_close_call_and_never_against_a_clear_voice():
+    a, b = axis(0), axis(1)
+    known = [who_speaks.Spoken(f"{w}{i}", i, i + 0.9, v, w, True) for i in range(6) for w, v in (("A", a), ("B", b))]
+    between = (0.70 * a + 0.69 * b) / np.linalg.norm(0.70 * a + 0.69 * b)
+
+    def who(vector, said):
+        return who_speaks.decide([*known, who_speaks.Spoken("x", 20, 20.6, vector, "A")], {}, frozenset(), said)[0]["x"][0]
+
+    assert who(between, {}) == "A" and who(between, {"x": "B"}) == "B"
+    assert who(a, {"x": "B"}) == "A" and who(a, {"x": "nobody known"}) == "A"
+
+
+def test_lines_are_heard_again_with_their_present_times(client, settings, media_dir, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from app.assistant import anime
+    from app.assistant.movie_dubbing import Movie
+    from app.db import session
+
+    doc = movie(client, media_dir, 5)
+    for i, line in enumerate(doc["lines"]):
+        line.update(start=i * 1.0, end=i + (0.1 if i == 4 else 0.7))
+    pid = save(client, doc)
+    with session(settings) as db:
+        uid = db.execute("SELECT owner FROM dub_projects WHERE id=?", (pid,)).fetchone()[0]
+    ctx = SimpleNamespace(settings=settings, params={"project_id": pid, "asset_id": doc["asset_id"]}, job={"studio_user_id": uid}, id="x", deadline=0.0, work=tmp_path, check=lambda: None)
+    monkeypatch.setattr(movie_speakers.client, "status", lambda s: {"speaker_model": {"present": True}})
+    monkeypatch.setattr(anime, "separate", lambda ctx, src, d, i, voice, share, window: movie_speakers.pipeline.write_wav(np.zeros(16000 * 6, np.float32), 16000, voice))
+    asked = []
+
+    def features(self, ctx, wav, sound, spans):
+        asked.append([(x["start"], x["end"]) for x in spans])
+        return [{"index": x["index"], "embedding": None if x["index"] == 3 else [3.0, 4.0]} for x in spans]
+
+    monkeypatch.setattr(movie_speakers.Ecapa, "features", features)
+    film = media_dir / "long.mp4"
+    saved = Movie.model_validate(reopen(client, pid))
+    ids = [x["id"] for x in doc["lines"]]
+    out = movie_speakers.exact_vectors(ctx, saved, film, (0, 5))
+    assert asked[0][1] == (0.9, 1.8)  # a tenth of a second more on both sides
+    assert set(out) == set(ids[:3]) | ({ids[4]} & set(out)) and np.allclose(out[ids[0]][0], [0.6, 0.8])
+    movie_speakers.exact_vectors(ctx, saved, film, (0, 5))
+    assert len(asked) == 1  # kept for the next analysis
+    saved.lines[1].end += 0.2
+    movie_speakers.exact_vectors(ctx, saved, film, (0, 5))
+    assert len(asked) == 2 and len(asked[1]) == 1  # only the line that moved

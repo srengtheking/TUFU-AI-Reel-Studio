@@ -11,11 +11,15 @@ import numpy as np
 
 from ..context import JobContext
 from ..heavy import heavy
+from ..media.ffmpeg import media_info
 from ..providers import ProviderError
 from ..voiceclean import client, expressive, measure, pipeline
 from .diarize import cluster, unit
 from .episode_voices import _emotions, pitch
 from .movie_dubbing import Movie, checkpoint, fingerprint, load_memory, voice_links
+
+
+PAD_S = 0.1  # a word needs its first and last sound
 
 
 class Provider(Protocol):
@@ -198,6 +202,58 @@ def line_vectors(ctx: JobContext, movie: Movie) -> dict[str, tuple[np.ndarray, f
         if parts:
             voice[cue.id] = unit(sum(w * v for w, v in parts)), sum(w for w, _ in parts)
     return voice
+
+
+def exact_vectors(ctx: JobContext, movie: Movie, src: Path, window: tuple[float, float]) -> dict[str, tuple[np.ndarray, float]]:
+    """The voice of every line, cut again from the separated dialogue with the present times of the lines.
+
+    The first analysis cut with the subtitle times, which can be half a second off. Of a line with one word that is mostly the voice of a neighbour.
+    Nothing is returned when the film was not separated or the speaker model is missing; the caller then keeps the saved vectors."""
+    from . import scene_sound
+    from .anime import separate
+
+    cues = sorted((c for c in movie.lines if window[0] <= c.start < window[1]), key=lambda c: c.start)
+    out: dict[str, tuple[np.ndarray, float]] = {}
+    todo = []
+    for c in cues:
+        key = fingerprint("line-voice-v1", ctx.params["asset_id"], movie.audio_index, c.start, c.end)
+        saved = checkpoint(ctx, "linevoice", key)
+        if saved is None:
+            todo.append((c, key))
+        elif saved["vector"]:
+            out[c.id] = np.asarray(saved["vector"], dtype=np.float64), c.end - c.start
+    if not todo:
+        return out
+    if not (client.status(ctx.settings).get("speaker_model") or {}).get("present"):
+        return out
+    track = ctx.work / "line-voices.wav"
+    try:
+        separate(ctx, src, media_info(src).duration, movie.audio_index, track, (70, 71), window)
+    except ProviderError:
+        return out
+    sound = scene_sound.read(track)
+    root = ctx.settings.data_dir / "voiceclean"
+    root.mkdir(exist_ok=True)
+    provider = Ecapa()
+    with TemporaryDirectory(dir=root) as directory:
+        wav = Path(directory) / "lines.wav"
+        for at in range(0, len(todo), 40):
+            ctx.check()
+            part = todo[at : at + 40]
+            first = max(0.0, part[0][0].start - window[0] - PAD_S)
+            last = min(len(sound) / measure.SR, max(c.end for c, _ in part) - window[0] + PAD_S)
+            pipeline.write_wav(sound[round(first * measure.SR) : round(last * measure.SR)], measure.SR, wav)
+            spans = [{"index": i, "start": round(max(0.0, c.start - window[0] - PAD_S - first), 3), "end": round(min(last, c.end - window[0] + PAD_S) - first, 3)} for i, (c, _) in enumerate(part)]
+            try:
+                found = {x["index"]: x.get("embedding") for x in provider.features(ctx, wav, sound, [s for s in spans if s["end"] - s["start"] >= 0.3])}
+            except ProviderError:
+                break  # the other lines keep the vectors of the first analysis
+            for i, (c, key) in enumerate(part):
+                vector = found.get(i)
+                checkpoint(ctx, "linevoice", key, {"vector": [round(float(v), 5) for v in unit(np.asarray(vector, dtype=np.float64))] if vector else None})
+                if vector:
+                    out[c.id] = unit(np.asarray(vector, dtype=np.float64)), c.end - c.start
+    return out
 
 
 def line_voices(ctx: JobContext, movie: Movie) -> dict[str, tuple[str, float]]:

@@ -13,7 +13,8 @@ def test_a_line_that_fits_is_left_alone():
 def test_silence_round_a_line_is_used_before_the_voice_is_rushed():
     # 0.8 s in the film, 1.6 s in Khmer, silence on both sides: "Pleasure working with you!"
     place = arrange([(118.2, 119.0, 1.6)])[0]
-    assert place and 117.8 <= place.start <= 118.2 and place.tempo == 1
+    assert place and 117.8 <= place.start <= 118.2 and place.tempo <= 1.05
+    assert place.start + 1.6 / place.tempo - 119.0 <= 0.5  # and the voice does not go on long after the mouth has closed
     # The next line is close: this one starts earlier instead.
     early, after = arrange([(10, 11, 1.4), (11.1, 12, 0.8)])
     assert early.start < 10 and early.start + 1.4 / early.tempo + GAP_S <= after.start + 1e-6

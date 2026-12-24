@@ -26,9 +26,13 @@ SHIFTS = np.arange(-round(CHAIN_S / STEP_S), round(CHAIN_S / STEP_S) + 1) * STEP
 SHIFT = np.repeat(SHIFTS, len(TEMPOS))
 TEMPO = np.tile(np.array(TEMPOS), len(SHIFTS))
 # Early speech is noticed sooner than late speech. Both are better than a rushed voice.
+# Nobody sees a tenth of a second. A voice that goes on after the mouth has closed is seen, from about half a second (LATE_END).
+UNSEEN_S = 0.1
+LATE_END_S, LATE_END = 0.5, 1.5
 STATE_COST = (
-    np.where(SHIFT < 0, 1.5, 1.0) * (SHIFT / 0.4) ** 2
-    + 1.5 * ((TEMPO - 1) / (MAX_TEMPO - 1)) ** 2
+    np.where(SHIFT < 0, 1.5, 1.0) * (np.maximum(0.0, np.abs(SHIFT) - UNSEEN_S) / 0.4) ** 2
+    + 0.02 * np.abs(SHIFT)
+    + 0.6 * ((TEMPO - 1) / (MAX_TEMPO - 1)) ** 2
 )
 
 
@@ -62,7 +66,7 @@ def arrange(
             stop = begin + seconds / TEMPO
             over = np.maximum(0.0, stop - end)
             allowed = max(RUN_S, start + SHORTEST_S - end)
-            cost = STATE_COST + (over / RUN_S) ** 2
+            cost = STATE_COST + (over / RUN_S) ** 2 + LATE_END * (over > LATE_END_S)
             chained = (
                 bool(speakers)
                 and i > 0

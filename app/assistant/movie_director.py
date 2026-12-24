@@ -62,6 +62,7 @@ class DirectorIn(BaseModel):
     task: Literal["story", "translate", "review", "fit", "speakers", "act"]
     consent: StrictBool
     authorized: StrictBool = False  # for "fit", which speaks its proposals
+    ends: StrictBool = False  # for "fit": also the lines that fit, but stop clearly before or after the actor
     online_voice: StrictBool = False
     scenes: list[Id] = Field(default_factory=list, max_length=5000)
     cues: list[Id] = Field(default_factory=list, max_length=5000)
@@ -117,6 +118,7 @@ def as_line(cue: Cue, actor: Character) -> Line:
         preset=voice if len(voice) == 32 else None,
         emotion=cue.emotion or actor.emotion,
         delivery=cue.delivery,
+        says={k: v for k, v in actor.says.items() if k in cue.text},
         voice=voice if voice in ("Piseth", "Sreymom") else None,
         rate=cue.rate,
     )  # type: ignore[arg-type]
@@ -148,6 +150,7 @@ def take_input(line: Line, glossary: dict[str, str]) -> str:
         line.character_generation,
         line.character_id,
         terms,
+        *([sorted(line.says.items())] if line.says else []),
     )
 
 
@@ -1011,11 +1014,14 @@ VERDICT_SCHEMA = {
 }
 FIT_BATCH = 8
 FIT_ROUNDS = 2
+OFF_S = 0.5  # seconds between the end of the actor and the end of the Khmer voice that are seen
+FULLER = 1.35  # a longer version may have this many times the syllables. More was padding: "I found you a blind date" became "a suitable one, completely arranged already"
+STRONGER = ("ខ្លាំង", "ពិតជា", "ណាស់", "ទាំងស្រុង", "រួចរាល់", "យ៉ាងខ្លាំង", "បំផុត")  # "very", "really": a longer version may not add them. The second model let "misses you very much" pass
 KEPT = 0.7  # of the syllables: below this a shorter line is never applied by itself
 
 
 def _fit(ctx: JobContext) -> tuple[list[str], dict]:
-    """Shorter words for the lines whose voice does not fit. Several versions are written, judged by the second model and really spoken;
+    """Shorter words for the lines whose voice does not fit, and with ``ends`` a better length for those that stop too early or too late. Several versions are written, judged by the second model and really spoken;
     the best one that fits its place in the film is proposed. A line without such a version is reported, never dropped or cut."""
     from ..providers import llm, ollama
 
@@ -1034,21 +1040,45 @@ def _fit(ctx: JobContext) -> tuple[list[str], dict]:
     todo = [c for c in ordered if states[c.id].get("problem") == "long" and not c.recording and c.id in inside and (not wanted or c.id in wanted)]
     seconds: dict[str, float] = {k: x["seconds"] for k, x in states.items() if x.get("seconds")}
     room = _windows(ordered)
+
+    def past_end(c: Cue, places: dict[str, Place | None]) -> float:
+        """Seconds the Khmer voice stops after the actor; below 0 it stops before."""
+        place = places.get(c.id)
+        return place.start + seconds[c.id] / place.tempo - c.end if place and c.id in seconds else 0.0
+
+    off: dict[str, float] = {}
+    if ctx.params.get("ends"):
+        placed = placement(movie, seconds)
+        off = {c.id: x for c in ordered if c.id in inside and not c.recording and (not wanted or c.id in wanted) and c not in todo and abs(x := past_end(c, placed)) > OFF_S}
+        todo = sorted(todo + [c for c in ordered if c.id in off], key=lambda c: c.start)
     notes: dict[str, str] = {}
     found: dict[str, dict] = {}
     error = ""
+
+    helpers: set[str] = set()  # neighbours of a line without a place, asked to give way
 
     def fits(cue: Cue, spoken: float) -> bool:
         i = ordered.index(cue)
         near = ordered[max(0, i - 15) : i + 16]
         who = [c.character for c in near]
         places = arrange([(c.start, c.end, spoken if c is cue else seconds.get(c.id)) for c in near], speakers=who)
+        if cue.id in helpers:
+            now = arrange([(c.start, c.end, seconds.get(c.id)) for c in near], speakers=who)
+            return sum(p is None for p in places) < sum(p is None for p in now)
         others = arrange([(c.start, c.end, None if c is cue else seconds.get(c.id)) for c in near], speakers=who)
         # The new line may not push another line out of the film.
-        return places[near.index(cue)] is not None and sum(p is None for p in places) <= sum(p is None for p in others)
+        at = places[near.index(cue)]
+        if at is None or sum(p is None for p in places) > sum(p is None for p in others):
+            return False
+        return cue.id not in off or abs(at.start + spoken / at.tempo - cue.end) <= min(OFF_S, abs(off[cue.id]) - 0.2)
 
-    for turn in range(FIT_ROUNDS):
+    for turn in range(FIT_ROUNDS + 1):
         open_lines = [c for c in todo if c.id not in found]
+        if turn == FIT_ROUNDS:
+            # A line without a place is often not the one that takes too long. The lines around it that need more than their own time are shortened instead.
+            crowd = {ordered[n].id for c in open_lines if c.id not in off for at in [ordered.index(c)] for n in range(max(0, at - 2), min(len(ordered), at + 3))}
+            open_lines = [c for c in ordered if c.id in crowd and c not in todo and not c.recording and c.id in inside and seconds.get(c.id, 0) > c.end - c.start]
+            helpers |= {c.id for c in open_lines}
         for at in range(0, len(open_lines), FIT_BATCH):
             ctx.check()
             batch = open_lines[at : at + FIT_BATCH]
@@ -1058,7 +1088,9 @@ def _fit(ctx: JobContext) -> tuple[list[str], dict]:
                 pace = khmer_dict.syllables(c.text) / max(0.2, seconds[c.id])
                 rows.append({
                     "id": i, "who": actors[c.character].name, "source": c.source[:1000], "khmer": c.text, "emotion": tone(c),
-                    "syllables_now": khmer_dict.syllables(c.text), "syllables_at_most": max(1, int(pace * room[c.id] * (1.05 if not turn else 0.85))),
+                    "syllables_now": khmer_dict.syllables(c.text), "syllables_at_most": max(1, int(khmer_dict.syllables(c.text) * 0.8) if c.id in helpers else int(pace * room[c.id] * (1.05 if not turn else 0.85))),
+                    **({"wanted": "shorter" if off[c.id] > 0 else "longer", "syllables_at_most": max(2, min(round(pace * (seconds[c.id] - off[c.id] + 0.25)), int(FULLER * khmer_dict.syllables(c.text) + 0.5))),
+                        "syllables_at_least": max(1, min(round(pace * (seconds[c.id] - off[c.id] - 0.3)), khmer_dict.syllables(c.text) + 1))} if c.id in off else {}),
                     **({"problem": notes[c.id]} if c.id in notes else {}),
                 })
             first = ordered.index(batch[0])
@@ -1086,16 +1118,19 @@ def _fit(ctx: JobContext) -> tuple[list[str], dict]:
                         error = str(exc)[:300]
                         continue
                     if not fits(c, spoken):
-                        notes[c.id] = f"{option['text']} took {spoken:.1f} s, the line has {room[c.id]:.1f} s"
+                        notes[c.id] = f"{option['text']} took {spoken:.1f} s, the line has {(seconds[c.id] - off[c.id] if c.id in off else room[c.id]):.1f} s"
                         continue
-                    found[c.id] = {"text": c.text, "kind": "long", "severity": "error", "better": option["text"], "natural": option["natural"],
+                    found[c.id] = {"text": c.text, "kind": "ends" if c.id in off else "long", "severity": "warning" if c.id in off else "error", "better": option["text"], "natural": option["natural"],
                                    "seconds": round(spoken, 2), "lost": option["lost"],
-                                   "why": f"Spoken in {spoken:.1f} s instead of {seconds[c.id]:.1f} s; it fits its place in the film."
+                                   "why": f"Spoken in {spoken:.1f} s instead of {seconds[c.id]:.1f} s; {'it ends with the actor' if c.id in off else 'it fits its place in the film'}."
                                           + (f" It no longer says: {option['lost']}. Decide yourself." if option["lost"] else "")}
                     seconds[c.id] = spoken
                     break
         if error and "quota" in error.lower():
             break
+    if helpers & set(found):
+        near = placement(movie, seconds)
+        todo = [c for c in todo if c.id in found or c.id in off or near[c.id] is None]  # a neighbour gave way: these have their place now
     return [], {
         "task": "fit", "issues": found, "checked": len(todo), "held": [c.id for c in todo if c.id not in found], "error": error, "requires_review": True,
     }
@@ -1118,12 +1153,19 @@ def _short_options(s: Settings, judge: Settings, movie: Movie, rows: list[dict],
     people = "\n".join(dict.fromkeys(f"{x['who']}: {x['character_notes']}" for x in rows if x.get("character_notes")))
     table = common.untrusted("LINES", json.dumps([{k: v for k, v in x.items() if k != "character_notes"} for x in rows], ensure_ascii=False), 16000)
     scene = common.untrusted("STORY AND NAMES", context, 1800) + "\n" + (common.untrusted("CHARACTERS", people, 4000) + "\n" if people else "")
+    both = any(x.get("wanted") for x in rows)
     written = llm.generate_json(
         s,
+        (("You write Khmer dialogue for a film dub. The voice must stop when the actor's mouth stops. Each line below has the wrong length: 'wanted' says whether it must become "
+         "shorter or longer; without it, shorter. Write 5 different versions as a Cambodian actor would say them, between syllables_at_least and syllables_at_most. "
+         "Longer: only what a Cambodian would say anyway: the usual form of address, a polite or feeling particle, or the everyday form of a clipped phrase. Give fewer versions, or none, "
+         "when the line would sound padded. Never add a fact, a quality, a reason or a feeling that the source does not have, never add words like 'very', 'really' or 'completely' to fill time. Shorter: drop filler words, a subject that is clear, or a polite particle first. "
+         "Keep names, amounts, numbers, negation and the fact that matters for the story. Never leave a sentence unfinished. Khmer script only. "
+         "Keep numbers written as they are.\n\n") if both else
         "You write Khmer dialogue for a film dub. Each line below is too long for the picture. Write 5 different shorter versions as a Cambodian actor "
         "would say them, from closest in meaning to shortest. Stay within syllables_at_most. Drop filler words, a subject that is clear, or a polite particle first; "
         "use a shorter everyday word or idiom. Keep names, amounts, numbers, negation and the fact that matters for the story. "
-        "Never leave a sentence unfinished, never add anything. Khmer script only. Keep numbers written as they are.\n\n" + scene + table,
+        "Never leave a sentence unfinished, never add anything. Khmer script only. Keep numbers written as they are.\n\n") + scene + table,
         OPTIONS_SCHEMA, system=common.GUARD, temperature=0.6,
     )
     options: dict[int, list[str]] = {}
@@ -1135,14 +1177,18 @@ def _short_options(s: Settings, judge: Settings, movie: Movie, rows: list[dict],
             text = " ".join(str(text).split())
             if (usable(text) and text != row["khmer"] and not khmer_quality.latin_words(text) and not amounts.fault(row["source"], text)
                     and re.findall(r"\d+|[០-៩]+", row["khmer"]) == re.findall(r"\d+|[០-៩]+", text)
-                    and not any(i["severity"] == "error" for i in khmer_quality.rules(text, spelled)["issues"])):
+                    and not any(i["severity"] == "error" for i in khmer_quality.rules(text, spelled)["issues"])
+                    and (row.get("wanted") != "longer" or (khmer_dict.syllables(text) <= FULLER * khmer_dict.syllables(row["khmer"]) + 1
+                                                           and not any(text.count(w) > row["khmer"].count(w) for w in STRONGER)))):
                 options.setdefault(x["id"], []).append(text)
     asked = [{"id": i, "option": k, "source": rows[i]["source"], "who": rows[i]["who"], "khmer": text} for i, texts in options.items() for k, text in enumerate(texts)]
     if not asked:
         return {"options": {}}
     verdict = llm.generate_json(
         judge,
-        "You are a strict Cambodian dubbing director. Each entry is a shortened Khmer version of a film line. same_meaning: true only when the audience "
+        "You are a strict Cambodian dubbing director. Each entry is a " + ("longer or shorter Khmer version of a film line, made for its length. same_meaning: false when it "
+        "adds a fact, a quality, a reason, an emphasis or a feeling that the source does not have, sounds padded, or repeats itself; otherwise true only when the audience " if both else
+        "shortened Khmer version of a film line. same_meaning: true only when the audience ") +
         "still learns what the source line says in its scene: who, what, names, amounts, a negation, an order or a question. A shorter wording is fine, a lost fact is not. "
         "natural: 0 to 10, how a Cambodian would really say it aloud to this person. lost: every place, person, name, time, amount or reason of the source that the version no longer "
         "says, in a few English words, also when same_meaning is true; an empty text when nothing is missing. Judge every entry.\n\n"
@@ -1153,6 +1199,8 @@ def _short_options(s: Settings, judge: Settings, movie: Movie, rows: list[dict],
     for x in verdict.get("options") or []:
         if isinstance(x, dict) and x.get("same_meaning") is True and type(x.get("natural")) is int and x["natural"] >= 6:
             texts = options.get(x.get("id"), []) if type(x.get("id")) is int else []
+            if texts and rows[x["id"]].get("wanted") == "longer" and x["natural"] < 9:
+                continue  # an early end is a smaller fault than an unnatural sentence
             if type(x.get("option")) is int and 0 <= x["option"] < len(texts):
                 good.setdefault(str(x["id"]), []).append({"text": texts[x["option"]], "natural": min(10, x["natural"]), "lost": _missing(x.get("lost")) or _thinner(rows[x["id"]]["khmer"], texts[x["option"]])})
     for group in good.values():

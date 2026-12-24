@@ -47,7 +47,7 @@ def test_pronunciation_applied_to_tts_and_mapped_back(client, settings, monkeypa
     client.post("/api/lexicon", json={"lang": "en", "term": "TUFU", "spoken": "too foo", "kind": "brand"})
     seen = {}
 
-    def fake(settings_, spec, text, lang, path, check=None):
+    def fake(settings_, spec, text, lang, path, check=None, whole=False):
         seen["text"] = text
         words, t = [], 0.0
         for w in text.split():

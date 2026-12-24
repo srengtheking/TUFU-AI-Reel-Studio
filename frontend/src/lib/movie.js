@@ -437,3 +437,14 @@ export function divideCue(doc, index, at) {
     ],
   };
 }
+
+/** "written = spoken", one per line. Lines without both sides are left out. */
+export function readings(text) {
+  return Object.fromEntries(
+    text
+      .split("\n")
+      .map((x) => x.split("=").map((y) => y.trim().slice(0, 80)))
+      .filter((x) => x.length === 2 && x[0] && x[1])
+      .slice(0, 100),
+  );
+}

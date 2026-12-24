@@ -56,6 +56,7 @@ class Character(Record):
     links: list[VoiceLink] = Field(default_factory=list, max_length=16)
     generation: int = Field(default=0, ge=0)
     locked: bool = False  # the owner approved this voice; nothing replaces it until it is unlocked
+    says: dict[Name, Name] = Field(default_factory=dict, max_length=100)  # how this character pronounces a word: written -> spoken. Comes before the film's list
 
 
 class Proposal(Record):

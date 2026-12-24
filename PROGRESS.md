@@ -1770,3 +1770,14 @@ The owner stopped production ("don't start next ep"): the schedule is paused and
 - Final tests: `pytest` in two groups 472 + 494 = 966 passed, 1 skipped; Playwright 40 passed; frontend unit 42 passed; `ruff` clean; restart check six runs.
 - Stopped at the end: voice program, test containers `tufu-phase3`, logger. The owner's studio (8090) and `oracle12c` were not touched. Nothing committed.
 - Next action: the owner listens (clips, then Episode 1) and decides the open speakers. Then repair the named scenes only.
+
+### Movie Dubbing V7, 2026-12-24 (uncommitted, Development Mode, Episodes 1 to 3 only)
+Report with all figures, lists and open points: [V7_REPORT.md](V7_REPORT.md). Database backup before the work: `data-scratch/phase3/data/backup-before-v7.db`.
+- **Main cause of bad timing**: line times came from the English subtitle (0.4 s grid). Exact times from the burned-in subtitle and the voice moved most lines and added 14 missing ones (now 519). The V6 timing figures were measured against the inexact times and looked too good.
+- New: `take_score.py` (doubtful lines get new takes, kept only when better and worse on no side), approved takes kept and reused, own pronunciation per character, lead-in for short lines of deep voices, longer texts and neighbours that give way (`movie_director.py`), scene tone, distance, left/right, music gives way, repair of holes and leaks (`scene_sound.py`).
+- Result V6 to V7: starts over 0.5 s off 103 to 1, ends 136 to 30, jumping voices 47 to 31, missing background 4.0 to 2.0 s. Worse: faster lines 69 to 90 (limit 1.15). Speakers 94.5 % on Episodes 2 and 3 (goal 95 % not reached). One faint rest of the original in EP03 at 8:05.3.
+- **Fault found by the episode**: the echo behind the last word made the sound 0.15 s longer than the picture, and EP03 failed at the very end after 56 minutes. The voice track is now cut at the end of the picture (`anime.py`, test `test_the_room_behind_the_last_word_does_not_make_the_film_longer`).
+- **Memory**: the Windows voice program ended once when Windows ran short of virtual memory (event 26). Restart the worker between episodes; it keeps Whisper in memory.
+- Tests: backend, all 79 files in two groups, 480 + 501 = 981 passed, 1 skipped. Frontend unit 43 passed, build ok, `ruff` clean on app, tests, services, scripts; Playwright 40 passed before the last backend changes.
+- Stopped at the end: voice program, test containers `tufu-phase3`. The owner's studio (8090) and `oracle12c` were not touched. Nothing committed, pushed or published.
+- Next action: the owner listens (eight clips, then Episode 1) and decides the marked speakers. Then repair only the named lines.

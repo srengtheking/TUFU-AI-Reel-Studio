@@ -17,6 +17,7 @@ function SpeechTimes({ root, authorized, resync, jobs }) {
   const { t } = useI18n();
   const live = useLive(root + "/speech-times", 20000);
   const [band, setBand] = useState({ top: 81, bottom: 85 });
+  const [add, setAdd] = useState(false);
   const [started, setStarted] = useState(null);
   const [error, fail] = useState(null);
   const { job, error: lost } = useJob(started || jobs?.find((j) => j.kind === "dub_times")?.id);
@@ -25,7 +26,7 @@ function SpeechTimes({ root, authorized, resync, jobs }) {
     if (change && !(await ask(t("st_sure")))) return;
     fail(null);
     try {
-      const body = { authorized, ...band, apply: change };
+      const body = { authorized, ...band, apply: change, add };
       await resync(async () => setStarted((await api(root + "/speech-times", { method: "POST", json: body })).id));
     } catch (e) {
       fail(e);
@@ -45,6 +46,7 @@ function SpeechTimes({ root, authorized, resync, jobs }) {
           <Button variant="secondary" disabled={!authorized || isActive(job)} onClick={() => start(false)}>{t("st_look")}</Button>
           <Button variant="secondary" disabled={!authorized || isActive(job) || !last?.at} onClick={() => start(true)}>{t("st_apply")}</Button>
         </div>
+        <Toggle checked={add} onChange={setAdd} label={t("st_add")} />
         <JobLine job={job} error={lost} />
         <ErrorBox error={error} />
         {last?.at && (

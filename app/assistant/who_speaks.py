@@ -18,7 +18,9 @@ from .faces import Track
 SAME_FACE = 0.38  # SFace likeness of groups (its authors use 0.363 for two pictures)
 ACTIVE, STILL = 0.4, 0.2  # mouth movement of faces.Track
 SURE = 0.12
-FACE_FOR, FACE_AGAINST, KEEP, VAGUE, AWAY = 0.22, 0.08, 0.08, 0.12, 0.12
+FACE_FOR, FACE_AGAINST, KEEP, VAGUE, AWAY = 0.15, 0.08, 0.08, 0.12, 0.12
+SAID = 0.10  # what the conversation says. More weight made it worse: a reader of the text alone is right in 86 % of the lines, the voice in 88 %
+MARGIN = 0.2  # seconds round a line in which a mouth counts; speech times are a little shorter than the movement
 ROUNDS = 4
 
 
@@ -66,9 +68,10 @@ def look(lines: list[Spoken], tracks: Sequence[Track], people: list[list[int]]) 
     starts = np.array([tracks[i].start for i in order])
     for line in lines:
         line.faces = {}
-        for at in range(int(np.searchsorted(starts, line.start - 90)), int(np.searchsorted(starts, line.end))):
+        a, b = line.start - MARGIN, line.end + MARGIN
+        for at in range(int(np.searchsorted(starts, a - 90)), int(np.searchsorted(starts, b))):
             i = order[at]
-            if tracks[i].end > line.start and (move := tracks[i].moving(line.start, line.end)) is not None:
+            if tracks[i].end > a and (move := tracks[i].moving(a, b)) is not None:
                 line.faces[group[i]] = max(move, line.faces.get(group[i], 0.0))
 
 
@@ -132,8 +135,10 @@ def _unit(v: np.ndarray) -> np.ndarray:
     return v / (np.linalg.norm(v) or 1.0)  # type: ignore[no-any-return]
 
 
-def decide(lines: list[Spoken], named: dict[int, str], vague: frozenset[str] = frozenset()) -> tuple[dict[str, tuple[str, float]], dict[int, str]]:
-    """line -> (character, confidence), and who the face groups are. ``vague``: characters that are only a voice number, nobody the owner described."""
+def decide(lines: list[Spoken], named: dict[int, str], vague: frozenset[str] = frozenset(), said: dict[str, str] | None = None) -> tuple[dict[str, tuple[str, float]], dict[int, str]]:
+    """line -> (character, confidence), and who the face groups are. ``vague``: characters that are only a voice number, nobody the owner described.
+    ``said``: line -> who speaks according to the conversation. It is one voice among several and cannot decide alone."""
+    said = said or {}
     faces = name_faces(lines, named)
     now = {x.id: x.who for x in lines}
     sure = {x.id: x.fixed or faces.get(alone(x)) is not None if alone(x) is not None else x.fixed for x in lines}
@@ -165,6 +170,8 @@ def decide(lines: list[Spoken], named: dict[int, str], vague: frozenset[str] = f
                 if who in voices:
                     at = names.index(who)
                     score[at] += FACE_FOR * min(1.0, move / ACTIVE) if move > STILL else -FACE_AGAINST
+            if said.get(x.id) in voices:
+                score[names.index(said[x.id])] += SAID
             if x.who in voices:
                 score[names.index(x.who)] += KEEP
             score -= [min(AWAY, 0.002 * max(0.0, seen[n](x) - 10)) if n in seen else 0.0 for n in names]

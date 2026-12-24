@@ -217,7 +217,9 @@ Open **Who is who** in a saved project (`app/assistant/recognition.py`, `faces.p
 1. The film is looked at 12.5 times a second. YuNet finds faces, SFace gives each one a vector, and faces that belong together become one person. The movement of the mouth is measured against the upper face, so a turning head does not count as speaking.
 2. Every line gets its evidence: whose mouth moves, who is visible but silent, and whose voice it resembles (the saved ECAPA vectors). **A visible person is never simply taken for the speaker.** With nobody visible, or a silent face in a reaction shot, the voice and the conversation decide.
 3. If you allow it, Gemini weighs the conversation with these results. It gets names and numbers, never a picture or a sound.
-4. The result is a proposal. A line is called certain only when the measurement and the conversation name the same person and the measurement has a clear lead.
+   Since V7 its answer is one more piece of evidence with a small weight (0.10). A larger weight made the result worse: a reader of the text alone is right less often than the voice.
+4. The voice of every line is cut again from the separated dialogue with the present line times. The first analysis used subtitle times, so a one-word line was often mostly its neighbour.
+5. The result is a proposal. A line is called certain only when the measurement and the conversation name the same person and the measurement has a clear lead.
 
 Name the faces first (**Who is who** shows up to three pictures of each) and recognise again; this helps most. "Nobody" is for hands, animals and strangers. Names, and lines you confirm in the review center, are kept for every later analysis and episode and always win. Lines already settled in one part teach the voices for the next part. Every two minutes of film are saved, so a stopped analysis goes on where it was.
 
@@ -227,7 +229,7 @@ Name the faces first (**Who is who** shows up to three pictures of each) and rec
 
 ## Exact speech times
 
-A translated subtitle often starts early and stays too long. Some films also carry the original-language subtitle in the picture, and it stands there just while somebody speaks. Under **Who is who > Exact speech times** give the band of that one line in percent of the picture height, press **Look first**, then **Move the lines** (`speech_times.py`, job `dub_times`). A line is cut at a pause only when its Khmer has one sentence for each spoken part. Places with speech but no line are listed; nothing is added by itself. Moved lines must be spoken again.
+A translated subtitle often starts early and stays too long. Some films also carry the original-language subtitle in the picture, and it stands there just while somebody speaks. Under **Who is who > Exact speech times** give the band of that one line in percent of the picture height, press **Look first**, then **Move the lines** (`speech_times.py`, job `dub_times`). A line is cut at a pause only when its Khmer has one sentence for each spoken part. Edges are then moved to the voice itself (up to 0.35 s at the start, 0.45 s at the end). Places with speech but no line are listed; **Also add empty lines** makes a line of those that have a readable translation, marked for checking, without Khmer text and with a guessed speaker. Moved lines must be spoken again.
 
 This is **timing with the picture unchanged** (mode A): Khmer begins and ends with the speech, and pauses stay pauses. It cannot make mouth shapes match Khmer sounds.
 
@@ -247,7 +249,7 @@ The proposed version is clear to speech recognition, at most 5 semitones from th
 
 **Who speaks each line** shows provider, model, voice, state, and whether the newest finished copy has the present voice.
 
-Emotion: neutral, happy, sad, angry, fearful, surprised, disgusted, calm, excited, plus whispering, shouting, crying, laughing, breathy, hesitant, fighting, tender, sarcastic, exhausted. VoxCPM2 gets them as words, so the effect differs from line to line; "shouting" had no reliable effect in our Khmer tests. Edge follows only the speed.
+Emotion: neutral, happy, sad, angry, fearful, surprised, disgusted, calm, excited, plus whispering, shouting, crying, laughing, breathy, hesitant, fighting, tender, sarcastic, exhausted. **VoxCPM2 hardly follows them.** In a test with five real lines each, angry, sad and whispered lines of a deep voice did not differ measurably; a high voice changed a little and became less like itself (likeness 0.67 without a feeling, 0.60 sad, 0.48 angry). The editor says so. Loudness follows the actor in the mix; for a strong feeling record the line. Edge follows only the speed.
 
 Checks of the sound (`app/assistant/take_check.py`): distorted, flat (machine-like) and very fast. A distorted or flat local take is made a second time and the better one is used. The limits come from takes of one film; they are hints. A wrong emotion is not detected: the installed emotion model learned from acted English.
 
@@ -264,8 +266,23 @@ Routes: `GET/POST /api/assistant/dubbing-projects/{id}/cast`, `PUT …/cast/{cha
 - When an actor waits inside a line, the Khmer sentence waits too: its own longest pause is made longer, by at most 0.6 s and never beyond 1.2 s (`scene_voice.pauses` in the report). A sentence without a pause stays as it is.
 - A take that sits 5.5 semitones or more away from the character's own pitch (8 with a strong feeling) is flagged `unsteady` and spoken again, up to three takes. Very short lines cannot be measured and are not judged.
 - **Character voices** shows a portrait, the permission of a copied voice and **Find clean original speech**: the cleanest original lines without music, ranked. They are for listening. Nothing is copied, and no voice preset is made from them.
-- Not built: filters per scene, distance and left/right placement of a voice. The dialogue stays in the middle.
-- Telephone voices are not recognised. A test found normal lines that sound just as thin in the separated track, so the effect was removed.
+- Tone of the scene: every line is compared with the usual sound of the same person. What most lines of a scene share (duller, thinner) is taken over by 60 %, at most 4 dB. A line that is quieter **and** duller in a room that answers is placed further away.
+- Left and right follow the film only when the original voice really stands 1.5 dB or more to one side. Many dramas keep all speech in the centre; then nothing happens.
+- The music gives way only under lines that it would cover, by at most 3 dB with soft edges. Usually it does not move at all.
+- A telephone is assumed only when two lines of one person in one scene lack both ends of the voice. Single words look like that by chance.
+- After mixing, holes in the background and words of the actors are repaired at their place, and the mix is kept only when it has fewer faults and no new ones.
+
+## Doubtful lines are spoken again
+After the usual takes, the check looks at every line from six sides (`take_score.py`): distorted or flat, likeness to its own voice, pitch, words understood, end of the line, speed. Up to 70 doubtful lines of a copy get two more takes: one without the asked feeling, one with another start value or another way of asking. A new take replaces the old one only when it is clearly better altogether **and worse on no side**, and no neighbour suffers. Otherwise the old take stays. The report names both numbers.
+
+- **A take you accept stays.** The review center keeps exactly the take you heard. No measurement replaces it, and the same short words of the same character (up to six syllables) use it again. "Speak again" asks for a new one; "reject" removes it.
+- **Own pronunciation of a character**: under **Characters** write one word per line, `written = spoken`. It comes before the list of the film and the dictionary of the studio.
+- Very short lines of a deep voice are spoken behind a sentence that is cut off again. Alone they started at a random pitch.
+
+## Lines that stop too early or too late
+**Match the length to the lips** asks Gemini for fuller or shorter versions of the lines that end more than half a second before or after the actor, speaks them and proposes one that ends with the actor. A fuller version is refused when it is much longer (over 1.35 times the syllables) or adds words such as "very" or "really". When a line has no place at all because its neighbours take too long, the neighbours are asked for shorter versions.
+
+**Read every proposal.** In Episodes 1 to 3, 5 of about 38 proposals that the second model had passed changed the meaning: "for illegal profit" lost the profit, "allergic to seafood" became "cannot eat seafood", "I have something to do" gained "at the office".
 
 ## Shorter texts for long lines
 Gemini writes several shorter versions, the second model judges them and the studio speaks them to see which one fits. The second model must also name what a version no longer says. A complete version is always preferred. A version that loses something shows what it loses, and the daily production never applies it by itself. The second model overlooks losses, so a version that keeps less than 70 % of the syllables counts as one too. (Until 2026-12-24 that answer was ignored: "Head back to the office first" became "go back first".)

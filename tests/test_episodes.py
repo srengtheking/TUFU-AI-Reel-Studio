@@ -145,6 +145,9 @@ def test_khmer_episodes_are_made_one_by_one_from_one_project(client, run_jobs, f
     assert client.put(one, json={"verdict": "accepted"}).status_code == 200
     review = client.get(path + "/review").json()
     assert client.get(path + "/status").json()["accepted"] == 1
+    with session(settings) as db:  # exactly the take that was heard is kept for this voice and these words
+        samples = [json.loads(x["payload"]) for x in db.execute("SELECT payload FROM dub_checkpoints WHERE project=? AND stage='sample'", (pid,))]
+    assert [x["cue"] for x in samples] == [heard[0]["id"]] and (settings.data_dir / "dubbing" / pid / "takes" / samples[0]["file"]).is_file()
     assert review["decisions"] == {"accepted": 1, "rejected": 0} and review["scenes"][0]["accepted"] == 1
     movie = client.get(path).json()["movie"]
     next(x for x in movie["lines"] if x["id"] == heard[0]["id"])["text"] = "អរគុណច្រើន។"

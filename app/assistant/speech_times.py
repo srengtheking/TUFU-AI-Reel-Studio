@@ -38,6 +38,8 @@ SAME = 0.6
 SHORTEST_S = 0.2
 VOICE_AFTER_S = 0.1  # the letters come a little before the voice (measured: 0.23 s in the middle, against a detector that itself is late)
 MOVE_S = 3.0
+SNAP_START_S, SNAP_END_S = 0.35, 0.45  # the letters stay a little longer than the voice, and differently for every sentence
+VOICED_DB = -36.0
 SPLIT_GAP_S = 0.35
 
 
@@ -160,6 +162,52 @@ def retime(movie: Movie, found: list[Phrase], begin: float = 0.0, end: float = f
     return {"moved": moved, "cut": cut, "without": without, "missing": [list(p) for p in alone if p.end - p.start >= 0.3]}
 
 
+def snap(movie: Movie, level: np.ndarray, begin: float = 0.0, end: float = float("inf")) -> int:
+    """Moves the edges of the lines to where the separated voice really starts and stops, when that is close and not another line.
+
+    ``level``: dB of every 10 ms of the dialogue track, starting at ``begin``. A voice under music without a clear edge changes nothing."""
+    said = np.convolve(level > VOICED_DB, np.ones(15), "same") > 4
+    ons, offs = begin + np.flatnonzero(~said[:-1] & said[1:]) / 100, begin + np.flatnonzero(said[:-1] & ~said[1:]) / 100
+    lines = sorted((c for c in movie.lines if begin <= c.start < end), key=lambda c: c.start)
+    spans = [(c.start, c.end) for c in lines]
+    moved = 0
+    for i, c in enumerate(lines):
+        a, b = c.start, c.end
+        before = spans[i - 1][1] if i else -1.0
+        after = spans[i + 1][0] if i + 1 < len(lines) else float("inf")
+        if len(ons):
+            on = float(ons[np.argmin(np.abs(ons - a))])
+            a = on if abs(on - a) <= SNAP_START_S and on >= before - 0.05 else a
+        if len(offs):
+            off = float(offs[np.argmin(np.abs(offs - b))])
+            b = off if abs(off - b) <= SNAP_END_S and off <= after + 0.05 else b
+        if b - a > 0.15 and (a, b) != (c.start, c.end):
+            c.start, c.end = round(a, 2), round(b, 2)
+            moved += 1
+    movie.lines.sort(key=lambda c: c.start)
+    return moved
+
+
+def add_missing(movie: Movie, missing: list[dict]) -> list[str]:
+    """New lines for speech that has a readable subtitle but no line. The speaker is a guess (the line before) and stays open for review;
+    the Khmer text is empty until it is translated. Speech without a readable subtitle stays on the list of missing dialogue."""
+    from .picture_text import _alike
+
+    new = []
+    for x in missing:
+        text = " ".join(str(x.get("text") or "").split())
+        near = [c for c in movie.lines if c.start < x["end"] + 1.5 and c.end > x["start"] - 1.5]
+        if len(re.findall("[A-Za-z]", text)) < 2 or any(_alike(text, c.source) > 0.7 or text.lower().strip(" .") in c.source.lower() for c in near):
+            continue  # the reader still saw the subtitle of a neighbour
+        earlier = [c for c in movie.lines if c.start < x["start"]]
+        who = (max(earlier, key=lambda c: c.start) if earlier else min(movie.lines, key=lambda c: c.start)).character
+        cue = Cue(id=uuid4().hex, character=who, start=round(x["start"] + VOICE_AFTER_S, 2), end=round(x["end"], 2), source=text, review=True, confidence=0.0)
+        movie.lines.append(cue)
+        new.append(cue.id)
+    movie.lines.sort(key=lambda c: c.start)
+    return new
+
+
 def words_at(rows: list[tuple[float, str]], p: Phrase) -> str:
     """What the reader of the translated subtitle saw during a phrase, also when it was too short to become a line."""
     from .picture_text import _alike
@@ -180,6 +228,8 @@ class TimesIn(BaseModel):
     start: float = Field(default=0, ge=0, le=10800)
     end: float | None = Field(default=None, gt=0, le=10800)
     apply: StrictBool = False
+    voice: StrictBool = True  # also use the separated dialogue for the exact edges, when the film has been separated
+    add: StrictBool = False  # make lines of speech that has a subtitle but no line
 
 
 @router.post("/{pid}/speech-times", status_code=201)
@@ -192,7 +242,7 @@ def begin(pid: Id, b: TimesIn) -> dict:
         raise HTTPException(422, "Give the band of one subtitle line")
     s = get_settings()
     movie = load_memory(s, pid)
-    return job_out(JobRepo(s).create("dub_times", b.model_dump() | {"project_id": pid, "asset_id": movie.asset_id}, title=f"Speech times · {movie.title}"[:200]))
+    return job_out(JobRepo(s).create("dub_times", b.model_dump() | {"project_id": pid, "asset_id": movie.asset_id, "audio_index": movie.audio_index}, title=f"Speech times · {movie.title}"[:200]))
 
 
 @router.get("/{pid}/speech-times")
@@ -202,6 +252,19 @@ def last(pid: Id) -> dict:
     with session(s) as db:
         row = db.execute("SELECT payload,updated FROM dub_checkpoints WHERE project=? AND stage='times' AND digest='latest'", (pid,)).fetchone()
     return json.loads(row["payload"]) | {"at": row["updated"]} if row else {"at": None}
+
+
+def _voice(ctx: JobContext, src: Path, length: float, window: tuple[float, float]) -> np.ndarray | None:
+    """Loudness of the separated dialogue. Only parts that were separated before are used, or separated now if the local program is there."""
+    from . import scene_sound
+    from .anime import separate
+
+    target = ctx.work / "dialogue-original.wav"
+    try:
+        separate(ctx, src, length, ctx.params.get("audio_index", 0), target, (62, 94), window)
+    except ProviderError:
+        return None  # the subtitle alone is still better than the translated one
+    return scene_sound.levels(scene_sound.read(target))
 
 
 def run_times(ctx: JobContext) -> tuple[list[str], dict]:
@@ -219,9 +282,10 @@ def run_times(ctx: JobContext) -> tuple[list[str], dict]:
 
     def step(share: float) -> None:
         ctx.check()
-        ctx.progress(2 + 90 * share, "Reading when people speak")
+        ctx.progress(2 + 60 * share, "Reading when people speak")
 
     found = phrases(src, stop - first, p["top"], p["bottom"], first, step)
+    level = _voice(ctx, src, length, (first, stop)) if p.get("voice", True) else None
     seen = s.data_dir / "host" / f"text-{asset['id']}.tsv"
     read = rows(seen.read_text(encoding="utf-8", errors="ignore")) if seen.is_file() else []
     for attempt in range(6):
@@ -231,6 +295,8 @@ def run_times(ctx: JobContext) -> tuple[list[str], dict]:
             raise ProviderError("There is no second subtitle in this band. Check the upper and lower edge.")
         result = retime(movie, found, first, stop)
         result["missing"] = [{"start": a, "end": b, "text": words_at(read, Phrase(a, b))} for a, b in result["missing"]]
+        result["added"] = add_missing(movie, result["missing"]) if p.get("add") else []
+        result["snapped"] = snap(movie, level, first, stop) if level is not None else None
         if not p.get("apply"):
             break
         try:
@@ -242,5 +308,5 @@ def run_times(ctx: JobContext) -> tuple[list[str], dict]:
     result |= {"phrases": len(found), "applied": bool(p.get("apply")), "window": [first, stop]}
     with session(s) as db:
         db.execute("INSERT OR REPLACE INTO dub_checkpoints(project,stage,digest,payload,updated) VALUES(?,'times','latest',?,?)", (pid, json.dumps(result, ensure_ascii=False), time.time()))
-    return [], {"task": "times", **{k: len(result[k]) for k in ("moved", "cut", "without", "missing")}, "phrases": len(found), "applied": result["applied"]}
+    return [], {"task": "times", **{k: len(result[k]) for k in ("moved", "cut", "without", "missing", "added")}, "snapped": result["snapped"], "phrases": len(found), "applied": result["applied"]}
 

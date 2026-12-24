@@ -42,6 +42,7 @@ export default function QualityReport({ report, url, jumpTo }) {
           </a>
         )}
       </div>
+      {report.repair?.doubtful > 0 && <p>{t("aq_repair", { n: report.repair.doubtful, better: report.repair.improved, kept: report.repair.kept })}</p>}
       {report.classes && (
         <div className="row gap-s wrap">
           {Object.entries(report.classes)
