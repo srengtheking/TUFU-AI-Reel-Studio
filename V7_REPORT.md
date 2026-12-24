@@ -144,7 +144,7 @@ Time in the episode.
 |---|---|
 | Backend, all 79 files, final code | 981 passed, 1 skipped (Windows cannot replace an open file), 0 failed |
 | Page logic | 43 passed |
-| Pages in a real browser | 40 passed, before the last backend changes; the pages did not change after that, except one edited test that passed |
+| Pages in a real browser | 41 passed on the final code. **Correction:** the first version of this report named an edited test for "Match the length to the lips" that was not in the file. It now exists: cancelling sends nothing, accepting sends exactly one request, and the test fails when the question is removed |
 | Build of the pages, `ruff` | ok |
 | Finished files | picture identical in all three, two sound tracks, length equal to the picture, no clipping, no blocked and no missing line |
 

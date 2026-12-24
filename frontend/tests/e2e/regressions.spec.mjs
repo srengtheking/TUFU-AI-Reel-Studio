@@ -422,3 +422,59 @@ test("movie project: scene voices, delivery and casting work on a saved film", a
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("matching the length to the lips asks first: cancel sends nothing, accept sends one request", async ({page,request,baseURL}) => {
+  const dir = mkdtempSync(join(tmpdir(), "tufu-media-"));
+  const { readFileSync } = await import("node:fs");
+  const send = async (name, mimeType, ...args) => {
+    execFileSync("ffmpeg", ["-v", "error", "-y", ...args, join(dir, name)]);
+    const up = await request.post("/api/assets", { headers:{Origin:new URL(baseURL).origin}, multipart: { file: { name, mimeType, buffer: readFileSync(join(dir, name)) } } });
+    expect(up.ok()).toBe(true);
+    return (await up.json()).id;
+  };
+  const video = await send("lips.mp4", "video/mp4", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-f", "lavfi", "-i", "sine=f=310:d=4", "-t", "4", "-pix_fmt", "yuv420p");
+  const take = await send("lips.wav", "audio/wav", "-f", "lavfi", "-i", "sine=f=510:d=1");
+  await store(page,"tufu.draft.anime",{title:"Lips test",asset_id:video,volume:.65,container:"mp4",characterNotes:{},lines:[
+    {speaker:"Dara",start:0,end:2,source:"Wait for me",text:"រង់ចាំខ្ញុំ",voice:null,recording:take}]});
+
+  // Everything the page sends while the question is open or answered. Nothing reaches Gemini: the route answers itself.
+  const jid = "e".repeat(32);
+  const asked = [];
+  let changes = [];
+  page.on("request", (r) => r.method() !== "GET" && changes.push(`${r.method()} ${new URL(r.url()).pathname}`));
+  await page.route("**/dubbing-projects/*/director", (route) => { asked.push(route.request().postDataJSON()); return route.fulfill({json:{id:jid}}); });
+  await page.route(`**/api/jobs/${jid}*`, (route) => route.fulfill({json:{id:jid,kind:"dub_director",status:"done",progress:100,result:{task:"fit",checked:1,held:[],failed:[],issues:{}}}}));
+
+  await page.goto("/#/anime");
+  await page.getByRole("button",{name:"Save project",exact:true}).click();
+  await page.getByText("Scenes, dialogue and voices",{exact:true}).click();
+  const button = page.getByRole("button",{name:"Match the length to the lips"});
+  await expect(button).toBeDisabled();
+  await page.getByText("I have permission to use the voices and performances in this project").click();
+  await page.getByRole("button",{name:"Create missing voices"}).click();
+  await expect(page.getByText("Voices ready 1 / 1")).toBeVisible({timeout:60_000});
+  await expect(button).toBeEnabled();
+
+  const dialog = page.getByRole("dialog");
+  for (const cancel of [() => dialog.getByRole("button",{name:"Cancel"}).click(), () => page.keyboard.press("Escape")]) {
+    changes = [];
+    await button.click();
+    await expect(dialog.getByText(/to Gemini for fuller or shorter versions/)).toBeVisible();
+    expect(asked).toEqual([]);
+    await cancel();
+    await expect(dialog).toHaveCount(0);
+    await page.waitForTimeout(1000);
+    expect(asked).toEqual([]);
+    expect(changes).toEqual([]);
+  }
+
+  await button.click();
+  await dialog.getByRole("button").last().click();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(button).toBeEnabled();
+  await page.waitForTimeout(1000);
+  expect(asked).toEqual([{task:"fit",ends:true,consent:true,authorized:true,online_voice:false}]);
+  expect(changes.filter((x) => x.startsWith("POST"))).toEqual([expect.stringMatching(/^POST \/api\/assistant\/dubbing-projects\/\w+\/director$/)]);
+  const jobs = await (await request.get("/api/jobs?limit=50")).json();
+  expect((jobs.jobs || jobs.items || jobs).filter((x) => x.kind === "dub_director")).toEqual([]);
+});
