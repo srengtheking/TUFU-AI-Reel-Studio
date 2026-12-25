@@ -22,11 +22,11 @@ Decided: keep Docker VMM and run GPU AI on Windows (hybrid, docs/HARDWARE_OPTIMI
    rejected because the runner is missing; df50c8f077d8 has no clips, its attempts hit the daily limit (that fault is fixed).
 4. Optional, owner's choice: remove `tufu-reel-studio:before-redesign` and unused build cache. Never `docker system prune`: the Oracle database is inside its stopped container.
 
-**Khmer video tutorials — owner review** (recorded 2026-12-08)
+**Khmer video tutorials — owner review** (recorded 2026-12-25)
 
-Watch the 8 lessons in `data/tutorials/` (01-overview … 08-master-agent). Note any Khmer wording to change in
+Watch the 7 lessons in `data/tutorials/` (01-start … 07-publish). Note any Khmer wording to change in
 `scripts/tutorials/tutorials.json` (`say` = narration and subtitle, `en` = English subtitle), then re-record only those:
-`node scripts/tutorials/recorder.mjs 02-one-click-reel` and render them (KHMER_VIDEO_TUTORIALS.md). Once the GPU PC
+`node scripts/tutorials/recorder.mjs 02-reel` and render them (KHMER_VIDEO_TUTORIALS.md). Once the GPU PC
 is here, add lessons for voice cloning a new voice, local text-to-video and lip sync.
 
 **AI Sound Director — listening check** (built 2026-12-08, live-tested)
