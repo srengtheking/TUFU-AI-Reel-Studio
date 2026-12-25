@@ -1845,3 +1845,11 @@ Report with all figures and timestamps: [V7_1_REPORT.md](V7_1_REPORT.md). Databa
 - Script editor beside the episodes: `frontend/src/components/ScriptEditor.jsx`.
 - Next action: the owner listens to `data-scratch/phase3/review-episode-1/index.html` and `review-episode-2/index.html`. No Episode 3 before the owner says so. Production Mode stays off.
 - Tests on this code: backend in three groups 506 + 307 + 205 = 1018 passed, 2 skipped (Windows file lock, no torch), 0 failed; `ruff` clean; frontend 47 unit tests and build. Browser: 41 of 42, then the failed one (a supplied recording was played faster, fixed in `timing.paced`) and `script.spec` passed; the other 40 were not run again after that fix.
+
+### One scene of a new drama, 2026-12-25
+- Asked by the owner: does a new movie come out as well as the accepted drama? One scene (86 s, two people, 21 lines), project `ed42ed3e404d489a9bfab61843a69427`, render `ddc2d4a4e4ef4e46a64497435aa41060`. Owner confirmed permission for the film; only this scene's text went to Gemini.
+- Analysis before the project was saved: 14 speakers for two people. With a saved project (voice separated first): 11 of her lines in one group; his lines and short ones were set by hand.
+- Voices chosen by the owner blind from four each: her B (design version 4), him D (version 3), VoxCPM2 for all 21 lines, no stock voice, no clone.
+- Khmer: the saved key was refused (401) until the owner replaced it. `TEXT_PROVIDER` is `ollama` in the owner's settings, so the project's own translation answers 503; this scene was translated with a one-time override. Four lines were asked again (two wrong or literal, one too long, one 0.14 s long); the taxi line uses only the first sentence of the answer.
+- Checks: decoded picture and video stream identical to the source; original sound kept as second track; report 15 passed, 2 repaired, 4 to review, 0 failed. The reported leak at 61.5 s was not confirmed by a separate comparison with the original. Open: a short original sound at 82.2 s has no Khmer, and it is not certain who says the last "Okay".
+- Not judged yet: the owner has not listened to the scene.
