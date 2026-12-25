@@ -393,7 +393,7 @@ there is no lip sync without an NVIDIA GPU. Guide: AI_SOUND_DIRECTOR_GUIDE.md; t
 
 ## Khmer video tutorials
 
-Eight screen-recorded lessons of the real studio, with Khmer narration and subtitles (soft English subtitles too).
+Seven step-by-step screen-recorded lessons with Khmer narration and subtitles (English subtitle files too), and one full video with chapters.
 They are made by `scripts/tutorials/` and written to `data/tutorials/`. See KHMER_VIDEO_TUTORIALS.md for the lesson
 list, how to re-record, and the limitations.
 

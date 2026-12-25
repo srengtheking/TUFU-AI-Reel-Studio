@@ -1,7 +1,8 @@
 // TUFU tutorial recorder: drives the real studio UI in headless Chrome (Chrome DevTools Protocol, no extra packages)
 // and records the screen with Page.startScreencast while Khmer narration is timed per step.
 //
-//   node scripts/tutorials/recorder.mjs <tutorial-id|all> [--base http://localhost:8090] [--out data/tutorials]
+//   node scripts/tutorials/recorder.mjs <tutorial-id|all> [--base http://127.0.0.1:8199] [--out data/tutorials] [--voice-only]
+// Use a separate empty studio filled by seed.py: the real one would show private films and accounts.
 //
 // For each tutorial (scripts/tutorials/tutorials.json) it writes data/tutorials/<id>/:
 //   frames/*.jpg + timeline.json (frame times, narration segments, compressed waits) and narration/*.mp3.
@@ -41,15 +42,17 @@ function probe(file) {
 }
 
 async function narrate(text, file) {
-  if (fs.existsSync(file) && fs.statSync(file).size > 1000) return probe(file);
+  const said = `${file}.txt`; // the text this recording holds: a changed text is spoken again
+  if (fs.existsSync(file) && fs.existsSync(said) && fs.readFileSync(said, "utf8") === text) return probe(file);
   for (let attempt = 1; attempt <= 3; attempt++) {
     const r = await fetch(`${BASE}/api/tts/preview`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Origin: new URL(BASE).origin },
       body: JSON.stringify({ text, lang: "km", voice: VOICE, rate: RATE, provider: "edge" }),
     });
     if (r.ok) {
       fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+      fs.writeFileSync(said, text);
       return probe(file);
     }
     console.warn(`narration attempt ${attempt}: ${r.status} ${await r.text()}`);
@@ -159,7 +162,7 @@ window.__tut = {
     const e = this.find(q); if (!e) return false;
     e.scrollIntoView({block: 'center', behavior: 'smooth'});
     const old = e.style.outline; e.style.outline = '3px solid #f59e0b'; e.style.outlineOffset = '3px';
-    setTimeout(() => { e.style.outline = old; }, 2500); return true;
+    setTimeout(() => { e.style.outline = old; }, 3500); return true;
   },
   pos(q) { const e = this.find(q); if (!e) return null; const r = e.getBoundingClientRect(); return {x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2}; },
   press() { const c = this.cursor(); c.style.transform = 'scale(.6)'; setTimeout(() => c.style.transform = '', 180); },
@@ -182,6 +185,12 @@ async function evaluate(cdp, expr) {
   return r.result.value;
 }
 const js = (q) => JSON.stringify(q);
+
+// After the smooth scroll has settled, put the cursor where the element is now.
+async function aim(cdp, q) {
+  await sleep(700);
+  await evaluate(cdp, `(() => { const p = __tut.pos(${js(q)}); const c = __tut.cursor(); if (p) { c.style.left = p.x + "px"; c.style.top = p.y + "px"; } return true; })()`);
+}
 
 async function act(cdp, a, log) {
   await evaluate(cdp, HELPERS);
@@ -210,7 +219,7 @@ async function act(cdp, a, log) {
   } else if (a.type) {
     const p = await evaluate(cdp, `__tut.point(${js(a.type)})`);
     if (!p) throw new Error(`not found: ${JSON.stringify(a.type)}`);
-    await sleep(500);
+    await aim(cdp, a.type);
     // reveal the text progressively, like typing
     const text = a.text;
     const steps = Math.min(12, Math.max(1, Math.ceil(text.length / 6)));
@@ -221,11 +230,13 @@ async function act(cdp, a, log) {
     await sleep(a.wait ?? 500);
   } else if (a.select) {
     await evaluate(cdp, `__tut.point(${js(a.select)})`);
-    await sleep(600);
+    await aim(cdp, a.select);
+    await sleep(400);
     await evaluate(cdp, `__tut.type(${js(a.select)}, ${js(a.value)})`);
     await sleep(a.wait ?? 700);
   } else if (a.point) {
     await evaluate(cdp, `__tut.point(${js(a.point)}) && __tut.ring(${js(a.point)})`);
+    await aim(cdp, a.point);
     await sleep(a.wait ?? 1200);
   } else if (a.scroll !== undefined) {
     await evaluate(cdp, `window.scrollBy({top: ${Number(a.scroll)}, behavior: 'smooth'}); document.querySelector('main')?.scrollBy?.({top: ${Number(a.scroll)}, behavior: 'smooth'}); true`);
@@ -251,7 +262,7 @@ async function act(cdp, a, log) {
     while (!job) {
       const r = await (await fetch(`${BASE}/api/jobs?limit=3`)).json();
       job = r.items.find((j) => j.created_at * 1000 >= since && (!a.until_job.kind || j.kind === a.until_job.kind));
-      if (!job && now() - t0 > 20000) throw new Error("no job was started by the click");
+      if (!job && now() - t0 > (a.start ?? 20) * 1000) throw new Error("no job was started by the click");
       if (!job) await sleep(1000);
     }
     console.log(`   job ${job.id.slice(0, 8)} ${job.kind}`);
@@ -278,12 +289,14 @@ async function record(tut) {
   const dir = path.join(OUT, tut.id);
   const frames = path.join(dir, "frames");
   const narr = path.join(dir, "narration");
-  fs.rmSync(frames, { recursive: true, force: true });
   fs.mkdirSync(frames, { recursive: true });
   fs.mkdirSync(narr, { recursive: true });
   console.log(`\n== ${tut.id}: ${tut.title_en}`);
-  const durations = [];
-  for (const [i, st] of tut.steps.entries()) durations.push(await narrate(st.say, path.join(narr, `${String(i).padStart(2, "0")}.mp3`)));
+  const durations = await Promise.all(tut.steps.map((st, i) => narrate(st.say, path.join(narr, `${String(i).padStart(2, "0")}.mp3`))));
+  if (args.includes("--voice-only")) return;
+  fs.rmSync(frames, { recursive: true, force: true });
+  fs.rmSync(path.join(dir, "timeline.json"), { force: true }); // a failed recording must not be rendered with old times
+  fs.mkdirSync(frames, { recursive: true });
   const { cdp, proc } = await launch();
   const shots = [];
   const segments = [];
@@ -307,7 +320,7 @@ async function record(tut) {
     // a new URL (query string) forces a full load with the language just set; a hash-only change would not
     await cdp.send("Page.navigate", { url: `${BASE}/?tutorial=${tut.id}${tut.start || "#/dashboard"}` });
     await sleep(3500);
-    const lang = await evaluate(cdp, "document.querySelector('.lang-toggle')?.innerText || ''");
+    const lang = await evaluate(cdp, "document.querySelector('.lang-btn')?.innerText || ''");
     console.log(`   UI language button: ${lang.trim()}`);
     let n = 0;
     cdp.on(async (m) => {
@@ -337,7 +350,7 @@ async function record(tut) {
     await sleep(800);
     await cdp.send("Page.stopScreencast");
     const end = now() - T0;
-    const tl = { id: tut.id, title_km: tut.title_km, title_en: tut.title_en, size: [W * SCALE, H * SCALE], t0: T0, end,
+    const tl = { id: tut.id, title_km: tut.title_km, title_en: tut.title_en, credit: tut.credit || "", size: [W * SCALE, H * SCALE], t0: T0, end,
       frames: shots.map((s) => ({ file: s.file, t: s.t - T0 })), segments, compress, voice: VOICE, recorded_at: new Date().toISOString(), base: BASE };
     fs.writeFileSync(path.join(dir, "timeline.json"), JSON.stringify(tl, null, 1));
     console.log(`   ${shots.length} frames, ${(end / 1000).toFixed(1)} s recorded, ${compress.length} compressed waits`);

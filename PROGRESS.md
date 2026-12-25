@@ -1376,6 +1376,15 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Not verified: Title edit live, 22:00 report, live restart with an open request.
   Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
 
+## Khmer video lessons for the new interface (2026-12-25)
+- Seven new step-by-step lessons and one full video with chapters (5:29) in `data/tutorials/`; script `scripts/tutorials/tutorials.json`,
+  guide KHMER_VIDEO_TUTORIALS.md. They replace the eight lessons of 2026-12-08. Recorded in a separate empty container with the open film
+  Sintel (`seed.py`), never in the real studio.
+- Fixed in the recorder: request origin, cursor after scrolling, a failed recording leaves no timeline, changed text is spoken again.
+  Fixed in the renderer: quick pictures were each given a full frame, so the picture ran seconds behind the voice (lessons 3 and 6).
+- Checked: 45 of 45 steps show the recorded picture at the end of the step (SSIM 0.988 to 0.998), all files decode without errors, -16.2 LUFS.
+- Not checked: the Khmer wording by Gemini (the studio is set to the local text AI) or by a Khmer speaker.
+
 ## Phase — Khmer video tutorials: real screen recordings (2026-12-08)
 - `scripts/tutorials/recorder.mjs` (headless Chrome over CDP, no npm packages), `tutorials.json` (8 lessons, Khmer
   narration + English subtitle text), and `render.py` (runs in the studio container: burned Khmer ASS subtitles,
