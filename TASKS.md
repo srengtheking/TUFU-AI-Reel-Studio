@@ -182,8 +182,9 @@ Report: docs/MORNING_DUBBING_REPORT.md. Codex is not installed on this PC, so Cl
 - [ ] (User) Optional: a permitted native Khmer recording; approval for the VoxPocket download (3.6 GB)
 
 ## After Episodes 1 and 2 are ready (owner, 2026-12-25)
-- [ ] If the checks find no problem: full tests, commit, push to GitHub, rebuild the tools and check them.
-- [ ] After the push and rebuild, delete the four items the owner approved, nothing else: Docker build cache (`docker builder prune` only); ~~`data-scratch/models`~~ (**never delete: it is a junction to the real `data/models`**, found before the clean-up; it holds no second copy); the two `film.wav` in `data-scratch/phase3/data/gpu/work` and `data-scratch/phase3/data/voiceclean/tmpovunqg6m`; the test-run folders in `.pytest_cache` (keep the loose km-*/review pictures and videos there).
+- [x] Full tests, commit, push (cbdc4b0), rebuild; `/api/health` ok and the episode page opens on port 8090.
+- [x] Deleted three of the four (C: 10 GB, D: 4 GB more free). The list was: the four items the owner approved, nothing else: Docker build cache (`docker builder prune` only); ~~`data-scratch/models`~~ (**never delete: it is a junction to the real `data/models`**, found before the clean-up; it holds no second copy); the two `film.wav` in `data-scratch/phase3/data/gpu/work` and `data-scratch/phase3/data/voiceclean/tmpovunqg6m`; the test-run folders in `.pytest_cache` (keep the loose km-*/review pictures and videos there).
+- [ ] (User) The Drama project exists only in the test studio (`data-scratch/phase3`), the real studio has no dubbing project; decide about copying it and `DUB_WHOLE_TURNS=true` there.
 - Not approved, keep: `backups/phase3-20261222`, the uv cache, `.venv-oldpc`, `.venv312`.
 
 ## Script editor next to the episodes (owner's design, 2026-12-25)
