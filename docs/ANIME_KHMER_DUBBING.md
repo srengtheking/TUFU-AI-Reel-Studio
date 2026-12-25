@@ -287,6 +287,18 @@ After the usual takes, the check looks at every line from six sides (`take_score
 ## Shorter texts for long lines
 Gemini writes several shorter versions, the second model judges them and the studio speaks them to see which one fits. The second model must also name what a version no longer says. A complete version is always preferred. A version that loses something shows what it loses, and the daily production never applies it by itself. The second model overlooks losses, so a version that keeps less than 70 % of the syllables counts as one too. (Until 2026-12-24 that answer was ignored: "Head back to the office first" became "go back first".)
 
+## Caption cover, Khmer captions and logo
+**Movie to Episodes > Caption cover, Khmer captions and logo** makes an extra copy of a finished episode. Everything is off until it is turned on.
+
+1. Choose the episode. Turn on **Remove original on-screen text** and drag the rectangle over the original caption. It covers that area during the whole episode; the picture behind it is not restored. Do not cover the logo or name of the film's owner.
+2. Turn on **Show Khmer captions in the picture**. The text and times come from the episode's `khmer.srt`. On a covered area the captions stand in its middle. Words of two people who speak at once are shown together.
+3. Choose a logo image, a corner and a size. A transparent PNG stays transparent.
+4. **Try 20 seconds** first, from the first spoken line. Then **Make the full copy**: `<name>_KH.mp4`, also part of the ZIP.
+
+The episode file and the film are only read. The copy keeps both sound tracks unchanged and the number of pictures is checked; the picture itself is encoded again. A copy disappears from the page when the episode is made again. Development Mode also stops these copies after the third episode, and copies cannot be published from Studio. These options do not remove copyright.
+
+API: `POST /api/assistant/episodes/{id}/look` (`look`, `parts`, `sample`, `authorized`), job kind `episode_look`, code `app/assistant/episode_look.py`.
+
 ## Subtitles in the picture
 **Subtitles for the analysis** (under the video) takes an SRT or VTT file, or reads English subtitles that are part of the picture. Enter where the text begins and ends (percent from the top), press **Read from the picture**, take over the lines and correct them: the reader makes mistakes ("Hels" for "He's"). The analysis then uses these lines instead of listening for words.
 - The text reader is part of Windows, so nothing is downloaded and nothing leaves the PC. It runs through `scripts\host-helper.ps1`; restart the studio once so that the helper knows this task. Other languages need their own text reader in Windows and are not offered yet.

@@ -1376,6 +1376,17 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Not verified: Title edit live, 22:00 report, live restart with an open request.
   Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
 
+## Caption cover, Khmer captions and logo for episodes (2026-12-25)
+- Movie to Episodes has a card that makes an extra copy of a finished episode (`episode_look`, `app/assistant/episode_look.py`): box or blur over
+  the original caption, Khmer captions from `khmer.srt`, transparent logo. All off by default. The episode file and the film are only read.
+  Stops after episode 3 in Development Mode, blocked from publishing, needs the permission tick.
+- Tests: whole pytest suite 1018 passed, 2 skipped (torch missing, Windows file lock), plus 3 new in `tests/test_episode_look.py`; unit 47 passed;
+  browser: episode-look, episodes, production, script, subtitles and pages (57 pages, 6 sizes) passed. flows, lipsync, memory, open, regressions,
+  review and voicecast specs were not run.
+- Khmer shaping seen on five test pictures (1920x1080 and 1080x1920). Drama episode 1: only a 20 s test. The film shows two captions, about 69 to
+  73 % and 80 to 90 % of the height; a box from 68 to 90.5 % covers both (brightest covered pixel 2 of 255), Episode 1 file unchanged (same hash).
+- Open: the owner has to look at the test. No full copy was made. In normal reels a transparent logo still loses its transparency.
+
 ## Khmer video lessons for the new interface (2026-12-25)
 - Seven new step-by-step lessons and one full video with chapters (5:29) in `data/tutorials/`; script `scripts/tutorials/tutorials.json`,
   guide KHMER_VIDEO_TUTORIALS.md. They replace the eight lessons of 2026-12-08. Recorded in a separate empty container with the open film

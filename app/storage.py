@@ -31,6 +31,7 @@ HEAVY_KINDS = {
     "dub_voices",
     "dub_cast",
     "episode_cut",
+    "episode_look",
     "anime_voices",
     "story",
     "long",

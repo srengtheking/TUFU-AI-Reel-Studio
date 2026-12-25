@@ -453,9 +453,12 @@ export function Waveform({ assetId, from = 0, to = 1, className }) {
   );
 }
 
+/** `aspect="auto"` takes the shape of the video itself. */
 export function VideoPlayer({ src, aspect = "9:16", label, empty }) {
+  const [own, setOwn] = useState("16 / 9");
+  const ratio = aspect === "auto" ? own : aspect.replace(":", " / ");
   return (
-    <div className="player" style={{ aspectRatio: aspect.replace(":", " / ") }}>
+    <div className="player" style={{ aspectRatio: ratio }}>
       {src ? (
         <video
           key={src}
@@ -464,6 +467,9 @@ export function VideoPlayer({ src, aspect = "9:16", label, empty }) {
           playsInline
           preload="metadata"
           aria-label={label}
+          onLoadedMetadata={({ currentTarget: v }) =>
+            v.videoWidth && setOwn(`${v.videoWidth} / ${v.videoHeight}`)
+          }
         />
       ) : (
         <div className="player-empty">{empty}</div>

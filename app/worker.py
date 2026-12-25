@@ -221,6 +221,10 @@ def handle(ctx: JobContext) -> tuple[list[str], dict]:
         from .assistant import episodes
 
         return {"episode_plan": episodes.run_plan, "episode_cut": episodes.run_cut, "episode_text": episodes.run_text}[kind](ctx)
+    if kind == "episode_look":
+        from .assistant.episode_look import run as episode_look
+
+        return episode_look(ctx)
     if kind == "translate_draft":
         from .assistant.translate import run_draft
 

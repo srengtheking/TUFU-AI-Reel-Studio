@@ -52,7 +52,7 @@ export function defaultOptions() {
   };
 }
 
-function AssetSlot({ kind, value, onChange, assets, label }) {
+export function AssetSlot({ kind, value, onChange, assets, label }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const a = value ? assets[value] : null;

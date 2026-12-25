@@ -23,6 +23,7 @@ import {
   VideoPlayer,
 } from "../components/kit.jsx";
 import ScriptEditor from "../components/ScriptEditor.jsx";
+import EpisodeLook from "../components/EpisodeLook.jsx";
 import DailyProduction from "../components/DailyProduction.jsx";
 import WorkMode from "../components/WorkMode.jsx";
 import {
@@ -449,7 +450,11 @@ function Manager({ id, back }) {
   const toast = useToast();
   const live = useLive(`${root}/${id}`, (d) =>
     d &&
-    (isActive(d.work) || d.parts.some((x) => isActive({ status: x.state })))
+    (isActive(d.work) || d.parts.some((x) =>
+        [x, ...Object.values(x.looks)].some((y) =>
+          isActive({ status: y.state }),
+        ),
+      ))
       ? 3000
       : 12000,
   );
@@ -689,6 +694,20 @@ function Manager({ id, back }) {
                     </div>
                   </div>
                 </Card>
+                <EpisodeLook
+                  plan={plan}
+                  rights={rights}
+                  busy={busy}
+                  make={(json) =>
+                    run(async () => {
+                      await api(`${root}/${id}/look`, {
+                        method: "POST",
+                        json: { ...json, authorized: rights },
+                      });
+                      toast(t("el_started"));
+                    })
+                  }
+                />
                 <div className={chosen ? "se-split" : undefined}>
                 <section className="stack" aria-label={t("n_episodes")}>
                   <Segmented

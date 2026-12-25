@@ -32,6 +32,7 @@ from ..providers import ProviderError
 from ..repository import AssetRepo, JobRepo
 from . import common, devmode
 from .dub_review import totals
+from .episode_look import Look
 from .episode_split import (
     Cut,
     Facts,
@@ -80,6 +81,8 @@ class Part(Strict):
     review: Literal["", "approved", "rejected"] = ""
     note: str = Field(default="", max_length=500)
     job: Id | None = None
+    look: Id | None = None  # job of the copy with picture options
+    look_sample: Id | None = None
     source: Literal["", "original", "film", "project"] = ""
 
 
@@ -93,6 +96,7 @@ class Plan(Strict):
     minutes: float = Field(default=10, ge=0.5, le=180)
     cuts: list[Seconds] = Field(default_factory=list, max_length=MAX_PARTS)
     parts: list[Part] = Field(default_factory=list, max_length=MAX_PARTS)
+    look: Look = Field(default_factory=Look)
     revision: int = 0
 
 
@@ -131,6 +135,13 @@ class Make(Strict):
     authorized: StrictBool
     online_voice: StrictBool = False
     volume: float = Field(default=1.0, ge=0, le=1)
+
+
+class LookIn(Strict):
+    look: Look
+    parts: list[Id] = Field(min_length=1, max_length=MAX_PARTS)
+    sample: StrictBool = False  # a short piece first
+    authorized: StrictBool
 
 
 class TextIn(Strict):
@@ -687,6 +698,22 @@ def run_text(ctx: JobContext) -> tuple[list[str], dict]:
 # --- API ------------------------------------------------------------------------------------------------------------
 
 
+def _look(repo: JobRepo, plan: Plan, part: Part, jid: str | None) -> dict | None:
+    """The copy with picture options, only while it was made from the present file of this episode."""
+    job = repo.get(jid) if jid else None
+    if not job or job["params"]["episode_job"] != part.job:
+        return None
+    return {
+        "id": job["id"],
+        "state": job["status"],
+        "progress": job["progress"],
+        "message": job["message"],
+        "error": job["error"],
+        "video": f"/media/{job['id']}/{job['outputs'][0]}" if job["outputs"] else None,
+        "current": job["params"]["look"] == plan.look.model_dump(),
+    }
+
+
 def view(s: Settings, eid: str) -> dict:
     plan, facts = _load(s, eid)
     repo = JobRepo(s)
@@ -729,6 +756,11 @@ def view(s: Settings, eid: str) -> dict:
                     job["status"] == "done" and result.get("rendered") is False
                 ),
             }
+        row["looks"] = {
+            key: found
+            for key, jid in (("full", part.look), ("sample", part.look_sample))
+            if (found := _look(repo, plan, part, jid))
+        }
         rows.append(row)
     with session(s) as db:
         work = db.execute(
@@ -1027,6 +1059,57 @@ def make(eid: Id, b: Make) -> dict:
     return view(s, eid)
 
 
+@router.post("/{eid}/look", status_code=201)
+def make_look(eid: Id, b: LookIn) -> dict:
+    """Keep the picture options and make copies of finished episodes with them. The episodes themselves stay as they are."""
+    if not b.authorized:
+        raise HTTPException(403, "Confirm permission to process this film")
+    if b.look.empty:
+        raise HTTPException(422, "Turn on at least one picture option")
+    s = get_settings()
+    plan, _ = _load(s, eid)
+    if b.look.logo and (AssetRepo(s).get(b.look.logo) or {}).get("kind") != "image":
+        raise HTTPException(422, "Choose a logo image from the library")
+    rows = {x["id"]: x for x in view(s, eid)["parts"]}
+    key = "look_sample" if b.sample else "look"
+    for pid in b.parts:
+        row = finished(s, eid, pid)
+        name = f"EP{row['number']:02d}"
+        if plan.project_id and row["end"] > devmode.until(s, plan.project_id) + 1:
+            raise HTTPException(403, devmode.STOP)
+        if b.look.captions and "khmer.srt" not in row["downloads"]:
+            raise HTTPException(409, f"{name} has no Khmer subtitles. Turn the captions off or make the Khmer episode first.")
+        if any(x["state"] in ("queued", "running") for x in rows[pid]["looks"].values()):
+            raise HTTPException(409, f"Already being made: {name}")
+    made = {
+        pid: JobRepo(s).create(
+            "episode_look",
+            {
+                "plan_id": eid,
+                "part": pid,
+                "project_id": plan.project_id,
+                "asset_id": plan.asset_id,
+                "window": [rows[pid]["start"], rows[pid]["end"]],
+                "episode_job": rows[pid]["job"],
+                "file_name": rows[pid]["file"],
+                "look": b.look.model_dump(),
+                "sample": b.sample,
+            },
+            title=f"Picture options · {plan.title} EP{rows[pid]['number']:02d}"[:200],
+        )["id"]
+        for pid in dict.fromkeys(b.parts)
+    }
+
+    def put(current: Plan) -> None:
+        current.look = b.look
+        for x in current.parts:
+            if x.id in made:
+                setattr(x, key, made[x.id])
+
+    _change(s, eid, put)
+    return view(s, eid)
+
+
 @router.post("/{eid}/texts", status_code=201)
 def texts(eid: Id, b: TextIn) -> dict:
     from ..api import job_out
@@ -1116,6 +1199,10 @@ def download(eid: Id) -> StreamingResponse:
                 files.append(
                     (name if name.endswith(".mp4") else f"{row['file']}/{name}", path)
                 )
+        if (look := row["looks"].get("full")) and look["state"] == "done":
+            path = s.jobs_dir / look["id"] / "out" / Path(look["video"]).name
+            if path.is_file():
+                files.append((path.name, path))
     if not files:
         raise HTTPException(409, "No finished episode yet")
     return StreamingResponse(

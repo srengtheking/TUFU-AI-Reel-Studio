@@ -1757,6 +1757,8 @@
 }
 .ep-cover img { display: block; width: 100%; height: auto; }
 .ep-player { max-width: 320px; }
+.el-player { max-width: 640px; }
+.el-copies { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .ep-plans { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .ep-plans li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 @media (max-width: 560px) {

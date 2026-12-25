@@ -13,7 +13,7 @@ from .media.ffmpeg import Cancelled
 from .repository import AssetRepo, JobRepo
 
 
-DUBBING_KINDS = ("anime_dub", "anime_auto", "translate", "dub_director", "dub_voices", "dub_cast", "dub_times", "dub_people", "episode_plan", "episode_cut", "episode_text")
+DUBBING_KINDS = ("anime_dub", "anime_auto", "translate", "dub_director", "dub_voices", "dub_cast", "dub_times", "dub_people", "episode_plan", "episode_cut", "episode_text", "episode_look")
 
 
 class TimedOut(Cancelled):

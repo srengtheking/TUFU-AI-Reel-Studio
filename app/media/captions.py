@@ -366,7 +366,9 @@ def to_ass(
     watermark_pos: str = "top-right",
     overlays: list[Cue] | None = None,
     animation: str = "none",
+    at: tuple[int, int] | None = None,
 ) -> str:
+    """``at`` puts the middle of every caption without word animation on this point instead of ``position``."""
     w, h = size
     align = {"bottom": 2, "center": 5, "top": 8}[position]
     margin_v = int(
@@ -412,6 +414,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     anchor_y = {"bottom": h - margin_v, "center": h // 2, "top": margin_v}[position]
     if animation == "word_pop" and style == "boxed":
         animation = "typewriter"  # a scaling word inside per-piece boxes looks jumpy (checked visually)
+    place = "{\\an5\\pos(%d,%d)}" % at if at else ""  # noqa: UP031 (ASS braces)
     events: list[str] = []
     boxed = style == "boxed"
     for c in cues:
@@ -426,7 +429,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         else:
             events.append(
                 f"Dialogue: 0,{_ass_ts(c.start)},{_ass_ts(c.end)},Caption,,0,0,0,,"
-                f"{animate(c, animation, (w // 2, anchor_y), font_size)}"
+                f"{place}{animate(c, animation, (w // 2, anchor_y), font_size)}"
             )
     for o in overlays or []:
         events.append(
