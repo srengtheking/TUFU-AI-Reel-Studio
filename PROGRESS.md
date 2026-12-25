@@ -1853,3 +1853,11 @@ Report with all figures and timestamps: [V7_1_REPORT.md](V7_1_REPORT.md). Databa
 - Khmer: the saved key was refused (401) until the owner replaced it. `TEXT_PROVIDER` is `ollama` in the owner's settings, so the project's own translation answers 503; this scene was translated with a one-time override. Four lines were asked again (two wrong or literal, one too long, one 0.14 s long); the taxi line uses only the first sentence of the answer.
 - Checks: decoded picture and video stream identical to the source; original sound kept as second track; report 15 passed, 2 repaired, 4 to review, 0 failed. The reported leak at 61.5 s was not confirmed by a separate comparison with the original. Open: a short original sound at 82.2 s has no Khmer, and it is not certain who says the last "Okay".
 - Not judged yet: the owner has not listened to the scene.
+
+### The voice changed between lines, 2026-12-25
+- Owner on the first version of the new scene: "sometime voice change". Measured: his chosen voice 136 Hz, lines 5 to 7 at 102 Hz, line 14 at 134 Hz; hers 250 Hz, short lines up to 308 Hz.
+- Causes: (1) lines are spoken together only when their mood is equal, and the guessed moods split 15 of her lines into 10 recordings; (2) `take_check.turn_away` never counted a man who gets deeper.
+- Fix: a whole turn of a man more than 3 semitones too deep is now recorded again (a drop of 9 or more counts as a wrong measurement). The scene got one mood, so her lines come from 4 recordings. Recordings of accepted episodes are not measured again.
+- Second render: his lines 5 to 7 at 140 to 147 Hz, hers 246 to 296 Hz, 0 failed, no trace of the original voice reported, picture identical. Still too deep: his last "Okay" (68 Hz, really that deep; six repeats with the same seed gave the same take).
+- Not solved in general: guessed moods still split the turns of any new film.
+- Tests: `test_turns`, `test_anime`, `test_scene_sound`, `test_voice_cast`, `ruff`; the whole suite was not run.

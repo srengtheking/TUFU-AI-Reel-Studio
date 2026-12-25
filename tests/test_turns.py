@@ -134,7 +134,8 @@ def test_a_whole_turn_beside_its_voice_is_a_fault_though_each_line_is_within_the
     high = [320.0, 296.0, 320.0, 323.0]
     assert not any(away(246, x, True) for x in high) and turn_away(246, high) > 4
     assert turn_away(246, [250, 262, 320, 240]) == 0 and turn_away(246, [320, 320, None]) == 0  # one lively line; too few to judge
-    assert turn_away(154, [110, 112, 115]) == 0 and turn_away(154, [190, 192, 195]) > 3  # deeper is no fault of a man
+    assert turn_away(136, [102, 101, 104]) > 4 and turn_away(154, [190, 192, 195]) > 3  # the owner heard another man at 102 Hz
+    assert turn_away(154, [135, 132, 138]) == 0 and turn_away(154, [77, 78, 76]) == 0  # a little deeper; half the height is a wrong measurement
 
 
 def test_the_voices_job_hands_on_everything_that_belongs_to_the_turn():

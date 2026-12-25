@@ -18,6 +18,7 @@ MAN_LINE, WOMAN_LINE = 190, 175  # Hz; a line of a deep voice above, or of a hig
 AWAY_ST, AWAY_STRONG_ST = 5.5, 8.0  # a calm line, and one with a strong feeling, this far from the voice sounds like somebody else of the same sex
 OFF_ST = 3.0  # and it must have left its own voice by so many semitones
 TURN_AWAY_ST = 3.0  # the middle of three or more lines spoken together
+OCTAVE_ST = 9.0  # lower than this is half the height, an error of the measurement
 FAST = 10.0  # syllables a second, with the speed the film plays it
 
 
@@ -91,13 +92,14 @@ def drifts(facts: dict) -> bool:
 
 def turn_away(voice: float | None, lines: Sequence[float | None]) -> float:
     """Semitones a whole turn stands beside its voice; otherwise 0. One line may rise with its feeling, all of them together are another person:
-    a woman was 4.5 semitones too high for eight lines, as high as the friend she talked to, and every line alone was within the limit."""
+    a woman was 4.5 semitones too high for eight lines, as high as the friend she talked to, and every line alone was within the limit.
+    A deeper line of a man is no fault, but three in a row were: 102 instead of 136 Hz, and the owner heard another man."""
     known = [x for x in lines if x]
     if not voice or len(known) < 3:
         return 0.0
     far = 12 * float(np.log2(np.median(known) / voice))
-    if voice < WOMAN_LINE:
-        far = max(0.0, far)  # as in ``drifts``
+    if voice < WOMAN_LINE and far < -OCTAVE_ST:
+        return 0.0  # half the height is a wrong measurement, not a deeper man
     return abs(far) if abs(far) > TURN_AWAY_ST else 0.0
 
 
