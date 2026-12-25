@@ -88,8 +88,15 @@ def newest(s: Settings, pid: str) -> dict[str, dict]:
         for row in render["lines"]:
             cue = lines[row["number"] - 1].get("cue_id")
             if cue and cue not in found:
-                found[cue] = row | {"job": render["id"], "offset": window[0]}
+                found[cue] = row | {"job": render["id"], "offset": window[0], "line": lines[row["number"] - 1]}
     return found
+
+
+def measured_now(row: dict, movie: Movie, take: str | None) -> bool:
+    """Whether the numbers of this copy belong to the voice the line has now. The same words spoken again are another take."""
+    from .movie_director import take_input
+
+    return take is not None and take_input(anime.Line(**row["line"]), movie.glossary) == take
 
 
 def overrun(row: dict, seconds: float) -> float | None:
@@ -191,7 +198,7 @@ def review(pid: Id) -> dict:
         row, state, verdict = heard.get(cue.id), states[cue.id], verdicts.get(cue.id)
         # A line that was changed after the copy was made is judged again when it is spoken and mixed again.
         current = (
-            bool(row) and state["state"] == "ready" and row["original"] == cue.text
+            bool(row) and state["state"] == "ready" and row["original"] == cue.text and measured_now(row, movie, takes.get(cue.id))
         )
         kind = (
             "failed"
@@ -319,7 +326,7 @@ def decide(pid: Id, cue: Id, b: Decision) -> dict:
         if b.verdict == "accepted":
             row = newest(s, pid).get(cue) or {}
             # Only the take that was heard in this copy, and only while its words are still those of the line.
-            if row.get("take") and row.get("text") == line.text and row.get("voice") == (line.preset or line.voice):
+            if row.get("take") and measured_now(row, movie, take["input"]) and row.get("text") == line.text and row.get("voice") == (line.preset or line.voice):
                 sample = {"file": row["take"], "cue": cue, "generation": line.generation}
                 db.execute("INSERT OR REPLACE INTO dub_checkpoints VALUES(?,?,?,?,?)", (pid, "sample", key, json.dumps(sample), time.time()))
         else:

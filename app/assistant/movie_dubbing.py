@@ -275,6 +275,10 @@ def save_project(movie: Movie, pid: Id | None = None) -> dict:
             old = before.get(actor.id, {})
             if old.get("locked") and actor.locked and old["voice"] != actor.voice:
                 raise HTTPException(409, f"The voice of {actor.name} is locked. Unlock it first.")
+    # Production Mode has one switch, which asks for the owner's approval (devmode.change). Saving a document never changes it.
+    with session(s) as db:
+        row = db.execute("SELECT json_extract(document,'$.production') FROM dub_projects WHERE id=? AND owner=?", (pid, uid)).fetchone() if pid else None
+    movie = movie.model_copy(update={"production": bool(row and row[0])})
     revision = movie.revision + 1 if pid else 1
     body = movie.model_copy(update={"revision": revision}).model_dump_json()
     if len(body.encode()) > 32 * 1024 * 1024:

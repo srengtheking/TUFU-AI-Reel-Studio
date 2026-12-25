@@ -292,7 +292,12 @@ export function applyDirection(movie, result) {
     const known = new Set(movie.characters.map((x) => x.id));
     const agreed = new Set(result.confirmed || []); // the voice and both models named the same person
     const sure = new Set(result.sure || []); // the sound of the line and the dialogue name the same person
+    const open = new Set(result.open || []); // the name in the project has no good support: a person listens
     const lines = movie.lines.map((x) => {
+      if (open.has(x.id) && !x.review) {
+        count++;
+        return { ...x, review: true };
+      }
       if (agreed.has(x.id) && x.review) {
         count++;
         return { ...x, review: false };

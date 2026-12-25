@@ -50,6 +50,11 @@ DENOISER = os.getenv("VOXCPM_DENOISER", "false").lower() in ("1", "true", "yes")
 # Low-memory mode (experimental, see lowmem.py): "" = official bf16 loader; "int8" or "int8-lm" = quantized
 LOWMEM = os.getenv("VOXCPM_LOWMEM", "").strip().lower()
 MAX_LENGTH = int(os.getenv("VOXCPM_MAX_LENGTH", "4096"))
+# Windows ends programs when its memory (RAM + page file) is used up. A first load takes 7 GB.
+# Another load in the same program takes 3, because the program keeps the rest (int8-lm on the card, measured). Loaded, the model leaves below the third limit.
+LOAD_FREE_GB = float(os.getenv("VOXCPM_LOAD_FREE_GB", "8"))
+AGAIN_FREE_GB = float(os.getenv("VOXCPM_AGAIN_FREE_GB", "4.5"))
+KEEP_FREE_GB = float(os.getenv("VOXCPM_KEEP_FREE_GB", "1.5"))
 
 app = FastAPI(title="TUFU VoxCPM2 service")
 _lock = threading.Lock()  # one inference / load at a time
@@ -70,6 +75,41 @@ def _rss_mb() -> float:
         return round(psutil.Process().memory_info().rss / 1e6, 1)
     except Exception:  # noqa: BLE001
         return -1.0
+
+
+def _memory() -> dict:
+    """What the computer has left, in GB: RAM, and RAM with the page file (Windows: what programs may still ask for)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("size", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in ("ram", "ram_free", "commit", "commit_free", "virtual", "virtual_free", "extended")]
+
+            now = Status()
+            now.size = ctypes.sizeof(Status)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(now)):
+                return {}
+            free, everything = now.ram_free, now.commit_free
+        else:
+            kv = {k: int(v.split()[0]) * 1024 for k, _, v in (x.partition(":") for x in Path("/proc/meminfo").read_text().splitlines())}
+            free, everything = kv["MemAvailable"], kv["MemAvailable"] + kv.get("SwapFree", 0)
+        return {"ram_free_gb": round(free / 1024**3, 2), "free_gb": round(everything / 1024**3, 2)}
+    except (OSError, KeyError, ValueError, IndexError):
+        return {}
+
+
+def _need_room() -> None:
+    """Refuse in words before Windows ends this program without any. The caller frees other models and asks again."""
+    if os.name != "nt":
+        return  # a container has its own limit
+    loaded = _state["model"] is not None
+    left, need = _memory().get("free_gb"), KEEP_FREE_GB if loaded else AGAIN_FREE_GB if _state["load_s"] else LOAD_FREE_GB
+    if left is None or left >= need:
+        return
+    if loaded:
+        _unload()
+    raise HTTPException(503, f"Not enough free memory on this PC: {left} GB left, {need:g} GB needed. Close other programs.")
 
 
 def _model_present() -> bool:
@@ -196,6 +236,7 @@ def health() -> dict:
         "load_s": _state["load_s"],
         "idle_unload_s": IDLE_UNLOAD,
         "rss_mb": _rss_mb(),
+        "memory": _memory(),
         "device": DEVICE,
         "lowmem": LOWMEM or None,
         "allow_download": ALLOW_DOWNLOAD,
@@ -210,6 +251,7 @@ def load() -> dict:
     if not _lock.acquire(timeout=QUEUE_WAIT):
         raise HTTPException(429, "VoxCPM2 is busy")
     try:
+        _need_room()
         _load()
         _state["last_used"] = time.time()
         return {"loaded": True, "load_s": _state["load_s"], "rss_mb": _rss_mb()}
@@ -251,8 +293,10 @@ def _speak(model, seed: int | None, kwargs: dict):  # type: ignore[no-untyped-de
 
         torch.manual_seed(seed)
     if LOWMEM:
-        from lowmem import generate_lowmem
+        from lowmem import fit_buffer, generate_lowmem
 
+        if DEVICE.startswith("cuda"):
+            fit_buffer(model, len(kwargs["text"]), MAX_LENGTH)
         return generate_lowmem(model, **kwargs)  # streaming decode: smaller audio-decoder peak
     return model.generate(**kwargs)
 
@@ -267,6 +311,7 @@ def synthesize(req: SynthRequest) -> Response:
     _state["busy"] = True
     try:
         was_loaded = _state["model"] is not None
+        _need_room()
         model = _load()
         with tempfile.TemporaryDirectory() as td:
             kwargs: dict = {

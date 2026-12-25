@@ -20,13 +20,17 @@ from ..providers import ProviderError, voxcpm
 from ..voiceclean import client
 from .translate import wrong_letters
 from .movie_dubbing import checkpoint, fingerprint, pronunciation, render_memory, spoken
-from . import scene_sound
-from .timing import MAX_TEMPO, SHORTEST_S, arrange
+from . import scene_sound, turns
+from .timing import MAX_TEMPO, SHORTEST_S, arrange, paced
 from .voice_director import Delivery, control
 
 Asset = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 RUN_OVER_S = 0.5
 EDGE_FASTER = 20  # percent the online voice may speak faster by itself, before the finished recording is sped up
+SLOW_SAMPLE = 0.92  # the owner found 0.7 too slow
+TURN_TAKES = 5  # recordings of a whole turn, as long as a line in it sounds like somebody else or is far too long
+MEASURED = 3  # raise it when a turn is measured in another way: kept recordings are then measured once more, and only bad ones made again
+TOO_LONG = 12  # a line without a place in the film weighs as much as a voice that is an octave off
 TAKES = 3  # attempts for a cloned line that does not stop after its words
 CHUNK_S = 30
 ANCHOR = "សួស្តី ខ្ញុំរីករាយណាស់ដែលបានជួបអ្នកនៅថ្ងៃនេះ។ តោះ យើងអង្គុយនិយាយគ្នាលេងមួយភ្លែតសិន មុនពេលមេឃងងឹត។"
@@ -92,6 +96,11 @@ class Line(BaseModel):
     delivery: Delivery | None = None
     says: dict[Annotated[str, Field(max_length=80)], Annotated[str, Field(max_length=80)]] = Field(default_factory=dict, max_length=100)  # the character's own readings
     room: float = Field(default=0, exclude=True)  # silence after the line that speech may use; see give_room
+    turn: tuple[str, ...] = Field(default=(), exclude=True)  # what the person says in one go, this line being number ``part``; see turns.py
+    part: int = Field(default=0, exclude=True)
+    turn_room: tuple[float, ...] = Field(default=(), exclude=True)  # the longest recording that finds a place, for every line of the turn
+    slow: bool = Field(default=False, exclude=True)  # the words are over long before the lips; see turns.give_turns
+    turn_emotion: str = Field(default="", exclude=True)
 
     @property
     def seconds(self) -> float:
@@ -153,6 +162,19 @@ def anchored(settings: Settings, spec: voices.VoiceSpec, check: Callable[[], Non
     return replace(spec, design="", ref_path=saved)
 
 
+def slower(settings: Settings, spec: voices.VoiceSpec, check: Callable[[], None] | None = None) -> voices.VoiceSpec:
+    """The same designed voice, speaking calmer. The model hardly follows "speaking slowly", but it copies the pace of its sample."""
+    if not spec.ref_path or spec.ref_path.parent != settings.data_dir / "dubbing" / "designed":
+        return spec  # no further copies of a recording of a real person
+    saved = spec.ref_path.with_name(f"{spec.ref_path.stem}-pace{round(SLOW_SAMPLE * 100)}.wav")
+    if not saved.is_file() or saved.stat().st_mtime_ns < spec.ref_path.stat().st_mtime_ns:
+        with TemporaryDirectory(dir=saved.parent) as folder:
+            done = Path(folder) / "slow.wav"
+            run(["-i", spec.ref_path, "-af", f"atempo={SLOW_SAMPLE}", "-ac", 1, "-ar", 16000, "-c:a", "pcm_s16le", done], check=check, timeout=60)
+            done.replace(saved)
+    return replace(spec, ref_path=saved)
+
+
 def runaway(text: str, seconds: float, lang: str) -> bool:
     """The voice model sometimes goes on after a very short line: "Tired?" became 10 s of sounds."""
     return lang == "km" and seconds > 1.0 + 0.45 * khmer_dict.syllables(text)
@@ -210,6 +232,88 @@ def usual_way(spec: voices.VoiceSpec, syllables: int) -> Way:
     return "after" if hz and hz < take_check.WOMAN_LINE else "alone"
 
 
+def _turn_key(ctx: JobContext, spec: voices.VoiceSpec, line: Line) -> tuple[voices.VoiceSpec, str, str]:
+    spec = replace(spec, emotion=line.turn_emotion)
+    words = turns.joined([spoken(ctx, pronunciation(x, line.says)) for x in line.turn])
+    return spec, words, fingerprint("turn-v2", line.character_id, line.character_generation, repr(spec), words)
+
+
+def _turn_changed(ctx: JobContext, spec: voices.VoiceSpec, line: Line, root: Path, saved: Path) -> bool:
+    """The recording of the whole turn was not measured yet or was made again, so a line cut out of it before is not up to date."""
+    key = _turn_key(ctx, spec, line)[2]
+    whole, places = root / f"{key}.turn.wav", checkpoint(ctx, "turntake", key) if ctx.params.get("project_id") else None
+    if not places or not places["cuts"]:
+        return False
+    return places.get("measured") != MEASURED or whole.is_file() and whole.stat().st_mtime_ns > saved.stat().st_mtime_ns
+
+
+def _spoken_in_turn(ctx: JobContext, spec: voices.VoiceSpec, line: Line, root: Path) -> Path | None:
+    """This line out of a recording in which the person says all lines of the moment. None: speak it alone."""
+    from ..voiceclean import measure
+
+    spec, words, key = _turn_key(ctx, spec, line)
+    whole, places = root / f"{key}.turn.wav", checkpoint(ctx, "turntake", key) if ctx.params.get("project_id") else None
+    kept = bool(places and places["cuts"] and whole.is_file())
+    if not places or places["cuts"] and (not kept or places.get("measured") != MEASURED):
+        from . import take_check
+        from .dub_quality import strong
+
+        usual = take_check.height(str(spec.ref_path), spec.ref_path.stat().st_mtime_ns) if spec.ref_path else None
+
+        def elsewhere(heard, cuts: list) -> tuple[float, float]:
+            """Lines that sound like somebody else, and what is wrong with the turn as a whole: its height, or a line without a place in the film."""
+            # In one recording of a man three of five lines had the height of a woman, and a woman was six semitones too high for a whole scene.
+            heights = [take_check.sound(heard[int(a * 16000) : int(b * 16000)])["hz"] for a, b in cuts]
+            return (sum(take_check.away(usual, x, strong(line)) for x in heights),
+                    take_check.turn_away(usual, heights) + TOO_LONG * len(turns.too_long(cuts, line.turn_room)))
+
+        fewest: float | None = None
+        first, stop = 0, TURN_TAKES
+        if kept:  # made before everything below was measured: measured again, and only a bad recording is replaced
+            sound = ctx.work / "turn-level.wav"
+            ctx.ffmpeg(["-i", whole, "-ac", 1, "-ar", 16000, "-c:a", "pcm_s16le", sound])
+            lines_off, whole_off = elsewhere(measure.load(sound), places["cuts"])
+            fewest, first = lines_off + whole_off, places.get("tries", 1)
+            if "tries" in places:  # its lines were tried often enough; only the newer faults ask for more
+                stop = max(TURN_TAKES, first + 3) if whole_off else 0
+            places = places | {"off": round(fewest, 1), "tries": first}
+        else:
+            places = {"cuts": None}
+        for attempt in range(first, stop if fewest != 0 else 0):
+            if attempt >= TAKES and fewest is None:
+                break  # it cannot be cut: the lines are spoken alone
+            now = replace(spec, seed=((spec.seed or 0) + 1009 * attempt) % 2147483647)
+            made = voices.narrate(ctx.settings, now, words, "km", ctx.work / f"turn-{key[:16]}.wav", ctx.check, whole=True).path
+            sound = ctx.work / "turn-level.wav"
+            ctx.ffmpeg(["-i", made, "-ac", 1, "-ar", 16000, "-c:a", "pcm_s16le", sound])
+            heard = measure.load(sound)
+            if not (cuts := turns.cut(scene_sound.levels(heard), line.turn)):
+                continue
+            off = sum(elsewhere(heard, cuts))
+            if fewest is None or off < fewest:
+                fewest = off
+                shutil.copyfile(made, whole.with_suffix(".part"))
+                whole.with_suffix(".part").replace(whole)
+                places = {"cuts": cuts, "off": round(off, 1), "tries": attempt + 1}
+            if not off:
+                break
+        if places["cuts"]:
+            places = places | {"measured": MEASURED}
+        if ctx.params.get("project_id"):
+            checkpoint(ctx, "turntake", key, places)
+    if not places["cuts"]:
+        return None
+    a, b = places["cuts"][line.part]
+    piece = ctx.work / f"piece-{key[:16]}-{line.part}.wav"
+    ctx.ffmpeg(["-i", whole, "-af", f"atrim={max(0.0, a - turns.EDGE_S[0]):.3f}:{b + turns.EDGE_S[1]:.3f},asetpts=PTS-STARTPTS", "-c:a", "pcm_s16le", piece])
+    return piece
+
+
+def in_turn(line: Line, target: Path, way: Way = "") -> bool:
+    """The first take of a line comes from the whole turn. Another attempt is spoken alone."""
+    return len(line.turn) > 1 and not way and not (target.stem.startswith("quality-") and not target.stem.endswith("-0"))
+
+
 def checkpoint_take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line: Line | None = None, lang: str = "km", way: Way = "") -> Path:
     """The take of a line. An online voice says a line that is too long again, a little faster, when that is enough to fit."""
     take = _take(ctx, spec, text, target, line, lang, way)
@@ -251,6 +355,9 @@ def _take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line
     if not again and line and lang == "km" and (sample := approved(ctx, line, text)):
         return sample
     spec = anchored(ctx.settings, spec, ctx.check)
+    if line and line.slow:
+        spec = slower(ctx.settings, spec, ctx.check)
+    asked = way
     text = spoken(ctx, pronunciation(text, line.says) if line and line.says else text)
     dictionary_text = text
     if pid:
@@ -262,19 +369,29 @@ def _take(ctx: JobContext, spec: voices.VoiceSpec, text: str, target: Path, line
         way = "alone"
     elif not way:
         way = usual_way(spec, syllables)
-    identity = fingerprint("tidy-v2", slot, repr(spec), text, dictionary_text, *([] if way == "alone" else [way, LEAD_IN]))
+    together = bool(line and spec.engine == "voxcpm" and lang == "km" and in_turn(line, target, asked))
+    identity = fingerprint("tidy-v2", slot, repr(spec), text, dictionary_text, *([] if way == "alone" else [way, LEAD_IN]),
+                           *(["turn-v2", line.turn, line.part, line.turn_emotion] if together and line else []))
     if pid:
         checkpoint(ctx, "take", identity)
     root = ctx.settings.data_dir / "dubbing" / pid / "takes" if pid else ctx.dir / "episode-takes"
     root.mkdir(parents=True, exist_ok=True)
     saved = root / (identity + (".wav" if spec.engine == "voxcpm" else ".mp3"))
-    if saved.is_file():
+    if saved.is_file() and not (together and line and _turn_changed(ctx, spec, line, root, saved)):
         try:
             info = media_info(saved)
             if info.has_audio and info.duration > 0 and (saved.with_suffix(".kept").exists() or not _off(spec, saved)):
                 return saved
         except FFmpegError:
             pass
+    if together and line and (piece := _spoken_in_turn(ctx, spec, line, root)):
+        done = tidy(piece, ctx.work / f"tidy-{identity[:16]}-turn{saved.suffix}", ctx.check)
+        if not runaway(dictionary_text, media_info(done).duration, lang):
+            shutil.copyfile(done, saved.with_suffix(".part"))
+            saved.with_suffix(".part").replace(saved)
+            saved.with_suffix(".kept").touch()  # its pitch follows the sentence it stands in
+            checkpoint(ctx, "take", identity, {"file": saved.name, "cue": line.cue_id, "turn": True})
+            return saved
     best: tuple[float, Path] | None = None
     for attempt in range(TAKES):
         now = replace(spec, seed=((spec.seed or 0) + 1009 * attempt) % 2147483647) if attempt else spec
@@ -322,21 +439,21 @@ def _off(spec: voices.VoiceSpec, take: Path) -> float:
     return take_check.strays(*(take_check.height(str(x), x.stat().st_mtime_ns) for x in (spec.ref_path, take)))
 
 
-def seated(ctx: JobContext, take: Path, place: scene_sound.Place, pause: tuple[float, float] | None = None) -> Path:
-    """The take with the loudness and the room of its scene, and with a longer ``pause`` (where, how long). Kept for the next render of a project."""
+def seated(ctx: JobContext, take: Path, place: scene_sound.Place, pause: list[tuple[float, float]] | None = None) -> Path:
+    """The take with the loudness and the room of its scene, and with longer pauses (where, how long). Kept for the next render of a project."""
     import numpy as np
 
     pid = ctx.params.get("project_id")
     root = ctx.settings.data_dir / "dubbing" / pid / "placed" if pid else ctx.work
     root.mkdir(parents=True, exist_ok=True)
-    done = root / f"{fingerprint('placed-v2', str(take), take.stat().st_mtime_ns, repr(place), *([pause] if pause else []))}.wav"
+    done = root / f"{fingerprint('placed-v2', str(take), take.stat().st_mtime_ns, repr(place), *(pause or []))}.wav"
     if done.is_file():
         return done
     raw = ctx.work / "take.f32le"
     ctx.ffmpeg(["-i", take, "-vn", "-ac", 1, "-ar", 48000, "-f", "f32le", raw])
     sound = np.fromfile(raw, dtype="<f4")
-    if pause:
-        sound = scene_sound.wait(sound, *pause, 48000)
+    for at, longer in reversed(pause or []):  # from the end, so the earlier places stay where they are
+        sound = scene_sound.wait(sound, at, longer, 48000)
     sound = scene_sound.put(sound, place, 48000)
     if place.pan:
         sound = scene_sound.stereo(sound, place.pan)
@@ -424,7 +541,8 @@ def render_scene(ctx: JobContext, inputs: list, filters: list[str], scene: Path,
 
 def place_lines(ordered: list[tuple[int, Line]], seconds: dict[int, float], until: float) -> tuple[list[Line], list[float]]:
     """The lines at the time they are spoken, and their speed. A line that cannot fit stops the film: it is never left out or cut."""
-    places = arrange([(x.start, x.end, seconds.get(n)) for n, x in ordered], until, [x.character_id or x.speaker for _, x in ordered])
+    places = arrange([(x.start, x.end, seconds.get(n)) for n, x in ordered], until, [x.character_id or x.speaker for _, x in ordered],
+                     [paced(x) for _, x in ordered])
     late = [n for (n, _), place in zip(ordered, places) if place is None]
     if late:
         names = ", ".join(map(str, late[:20])) + (" …" if len(late) > 20 else "")
@@ -571,8 +689,9 @@ def wordless(spans: list[tuple[float, float]], duration: float) -> list[tuple[fl
     return found
 
 
-def keep_film_sound(ctx: JobContext, bed: Path, src: Path, audio_index: int, parts: list[tuple[float, float]]) -> Path:
-    """Separation takes singing, laughter and gasps for dialogue and removes them. Where nobody speaks the film keeps its own sound."""
+def keep_film_sound(ctx: JobContext, bed: Path, src: Path, audio_index: int, parts: list[tuple[float, float]], hushed: list[tuple[float, float]] | None = None) -> Path:
+    """Separation takes singing, laughter and gasps for dialogue and removes them. Where nobody speaks the film keeps its own sound.
+    ``hushed``: where a trace of an actor is left in the separated music; it is 12 dB quieter there."""
     import numpy as np
 
     fade, rate = 0.06, 400
@@ -582,6 +701,9 @@ def keep_film_sound(ctx: JobContext, bed: Path, src: Path, audio_index: int, par
         at = np.arange(int(a * rate), min(len(share), int(b * rate) + 1))
         share[at] = np.clip(np.minimum(at / rate - a, b - at / rate) / fade, 0, 1)
     curves = {"film": share, "bed": 1 - share}
+    for a, b in hushed or []:
+        at = np.arange(max(0, int((a - fade) * rate)), min(len(share), int((b + fade) * rate) + 1))
+        curves["bed"][at] *= 1 - 0.75 * np.clip(np.minimum(at / rate - a + fade, b + fade - at / rate) / fade, 0, 1)
     for name, curve in curves.items():
         curve.astype("<f4").tofile(ctx.work / f"share-{name}.f32le")
     step = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
@@ -595,8 +717,8 @@ def keep_film_sound(ctx: JobContext, bed: Path, src: Path, audio_index: int, par
 
 
 def pauses_like(ctx: JobContext, ordered: list[tuple[int, Line]], spans: list[tuple[float, float]], checked: dict[int, tuple[Path, float]], said: dict[int, float],
-                tempos: list[float], film: Any) -> dict[int, tuple[float, float]]:
-    """Khmer sentences that end long before the lips wait where the actor waits. Line number -> where in the take, and how much longer."""
+                tempos: list[float], film: Any) -> dict[int, list[tuple[float, float]]]:
+    """Khmer sentences that end long before the lips wait where the actor waits. Line number -> where in the take, and how much longer, for every pause."""
     out = {}
     for k, ((number, line), (a, b), tempo) in enumerate(zip(ordered, spans, tempos, strict=True)):
         following = min((x.start for _, x in ordered[k + 1 :]), default=b)
@@ -606,9 +728,9 @@ def pauses_like(ctx: JobContext, ordered: list[tuple[int, Line]], spans: list[tu
         ctx.check()
         wav = ctx.work / "pause.wav"
         ctx.ffmpeg(["-i", checked[number][0], "-vn", "-ac", 1, "-ar", scene_sound.SR, "-c:a", "pcm_s16le", wav])
-        found = scene_sound.rest(scene_sound.levels(scene_sound.read(wav)), film[int(a * 100) : int(b * 100)], spare)
+        found = scene_sound.rests(scene_sound.levels(scene_sound.read(wav)), film[int(a * 100) : int(b * 100)], spare, turns.commas(line.text))
         if found:
-            out[number] = found[0], round(found[1] * tempo, 3)
+            out[number] = [(at, round(longer * tempo, 3)) for at, longer in found]
     return out
 
 
@@ -682,6 +804,8 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
     if not info.width or not info.height or not info.has_audio:
         raise ProviderError("Select a video with an audio track")
     give_room(ep.lines, duration)
+    if ctx.settings.dub_whole_turns:
+        turns.give_turns(ep.lines)
     ordered = sorted(enumerate(ep.lines, 1), key=lambda pair: pair[1].start)
     lines = [line for _, line in ordered]
     if lines[-1].start >= duration or any(line.end > duration + 0.01 for line in lines):
@@ -751,7 +875,7 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
     cuts = render_memory(ctx).get("cuts") if ep.project_id else None
     scenes = scene_ranges(lines, [x - ep.window[0] for x in cuts or [] if x > ep.window[0]] if ep.window else cuts)
     seats: list[scene_sound.Place] = []
-    waits: dict[int, tuple[float, float]] = {}
+    waits: dict[int, list[tuple[float, float]]] = {}
     if ep.demucs:
         stem_file = ctx.work / "dialogue-original.wav"
         with ctx.stage(41 if ep.quality else 30, 60):
@@ -800,7 +924,7 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         render_scene(ctx, inputs, filters, scene, track, origin)
 
     ctx.progress(82, "Mixing dialogue")
-    said_at = [(x.start, x.start + (said[number] + waits.get(number, (0, 0))[1]) / tempo) for (number, x), tempo in zip(ordered, tempos, strict=True)]
+    said_at = [(x.start, x.start + (said[number] + sum(x[1] for x in waits.get(number, []))) / tempo) for (number, x), tempo in zip(ordered, tempos, strict=True)]
     lowered: list[float] = []
     if ep.demucs and ep.in_scene and bed:
         bed, lowered = give_way(ctx, bed, track, said_at, ep.volume)
@@ -838,13 +962,15 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
         # A line ends for this check where its voice ends, not where its subtitle does.
         checks = scene_sound.check(heard_in(audio, "dub"), film_track, stem, said_at, own_sound, kept_whole)
         before = faults(checks)
+        hushed: list[tuple[float, float]] = []
         for turn in range(2):  # a hole or a word of an actor is repaired at its place; the rest of the track stays as it is
             better = scene_sound.repaired(own_sound, checks, stem, said_at, duration)
-            if not faults(checks) or better == own_sound:
+            quiet = scene_sound.join(hushed, scene_sound.traces(own_sound, checks))
+            if not faults(checks) or better == own_sound and quiet == hushed:
                 break
             ctx.progress(88 + 2 * turn, "Repairing the background")
             shutil.copyfile(audio, ctx.work / "mix-before.m4a")
-            fixed = keep_film_sound(ctx, music, src, ep.audio_index, better)
+            fixed = keep_film_sound(ctx, music, src, ep.audio_index, better, quiet)
             if any(lowered):
                 fixed, _ = give_way(ctx, fixed, track, said_at, ep.volume)
             groups[-1] = fixed
@@ -853,7 +979,7 @@ def render(ctx: JobContext) -> tuple[list[str], dict]:
             if faults(now) >= faults(checks) or len(now["leaks"]) > len(checks["leaks"]):  # never one fault for another
                 shutil.copyfile(ctx.work / "mix-before.m4a", audio)
                 break
-            checks, own_sound = now, better
+            checks, own_sound, hushed = now, better, quiet
         sound |= checks | {"faults_before_repair": before}
     sound |= loudest(audio)
     cues = [captions.Cue(x.start, x.end, x.text) for x in lines]

@@ -60,8 +60,9 @@ def studio(client, run_jobs, settings, film, cloud, fake_tts, silent_bed):  # no
     hero, friend = ({"id": uuid4().hex, "name": n, "voice": v} for n, v in (("Dara", "Piseth"), ("Sokha", "Sreymom")))
     lines = [{"id": uuid4().hex, "character": (hero, friend)[i % 2]["id"], "start": e * 30 + at, "end": e * 30 + at + 3, "text": "", "source": f"Episode {e + 1} line {i} says something"}
              for e in range(4) for i, at in enumerate((3, 12, 21))]
-    doc = {"title": "Drama", "asset_id": film, "production": True, "characters": [hero, friend], "lines": lines, "scenes": [{"id": uuid4().hex, "start": x, "summary": ""} for x in range(0, 120, 15)]}
+    doc = {"title": "Drama", "asset_id": film, "characters": [hero, friend], "lines": lines, "scenes": [{"id": uuid4().hex, "start": x, "summary": ""} for x in range(0, 120, 15)]}
     pid = client.post("/api/assistant/dubbing-projects", json=doc).json()["id"]
+    assert client.put(f"/api/assistant/dubbing-projects/{pid}/mode", json={"production": True, "approved": True}).status_code == 200
     out = plan(client, run_jobs, title="Drama", asset_id=film, project_id=pid, mode="fixed", minutes=0.5)
     assert len(out["parts"]) == 4
 

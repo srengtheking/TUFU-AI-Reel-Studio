@@ -209,6 +209,13 @@ test("a moved line is closed only when the voice says the same", () => {
   assert.deepEqual(next.lines.map((x) => [x.character, x.review]), [["b", false], ["b", true]]);
 });
 
+test("a line whose speaker has no good support goes to the Review Center", () => {
+  const movie = { characters: [{ id: "a" }], lines: [{ id: "1", character: "a", review: false }, { id: "2", character: "a", review: false }] };
+  const { count, movie: next } = applyDirection(movie, { task: "speakers", confirmed: [], undecided: ["1", "2"], open: ["1"], speakers: {} });
+  assert.equal(count, 1);
+  assert.deepEqual(next.lines, [{ id: "1", character: "a", review: true }, { id: "2", character: "a", review: false }]);
+});
+
 test("a line loses its unchecked mark only when this very text was found good", () => {
   const movie = { characters: [], lines: [{ id: "1", text: "x", unchecked: "x" }, { id: "2", text: "y", unchecked: "y" }, { id: "3", text: "z", unchecked: "z" }] };
   const { count, movie: next } = applyDirection(movie, { task: "review", issues: { 3: {} }, clean: { 1: "x", 2: "older" } });

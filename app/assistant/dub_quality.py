@@ -26,14 +26,18 @@ from .anime import Episode, Line, Way, anchored, approved, checkpoint_take, line
 from .dub_review import grade, totals
 from .line_review import OriginalCue, review
 from .movie_dubbing import checkpoint, fingerprint, pronunciation, render_memory, spoken as movie_spoken
-from .timing import MAX_TEMPO, arrange
+from .timing import MAX_TEMPO, arrange, paced
 from .translate import wrong_letters
 
 ATTEMPTS = 3
 MAX_REWRITES = 3
-MAX_REPAIRS = 70  # lines spoken again in one copy: an episode of ten minutes has about 20 to 60 doubtful ones
+MAX_REPAIRS = 100  # lines spoken again in one copy: an episode of ten minutes has about 30 to 90 doubtful ones, worst first
 EXTRA_TAKES = 2
+MORE_TAKES = 2  # and so many again while no take is near the voice's own height: about one in three misses it, whichever way the model is asked
 UNCLEAR = 0.7
+LOST = 0.5  # a line out of a whole turn is spoken alone only when this little of it was understood; the owner's ear liked such lines better than their figures
+SHORT_VOICE_S = 0.35  # a shorter sound does not show whose voice it is
+PART_MISSING_S = 0.8  # speech beside a line for this long is another sentence
 NEAR = 4  # a long take can push out a line this many places away
 
 
@@ -73,6 +77,24 @@ class Take:
 def _strange(take: Take) -> bool:
     """Not the voice of the character, or a broken recording. The same words with another seed mostly are."""
     return bool(take.rough) or take.cosine is not None and take.cosine < SIMILARITY_REF
+
+
+def keeps_turn(take: Take) -> bool:
+    """A line out of a whole turn stays although its figures are not the best, but not with lost words or in the height of somebody else."""
+    return (take.match or 0) >= LOST and not take_check.away(take.facts.get("voice_hz"), take.facts.get("hz"), bool(take.facts.get("strong")))
+
+
+def said_twice(text: str) -> str:
+    """The sign ៗ written out: it repeats the word before it."""
+    first, *rest = re.split(r"[\s\u200b]*ៗ", text)
+    for part in rest:
+        first += khmer_dict.last_word(first) + part
+    return first
+
+
+def understood(asked: str, heard: str) -> float:
+    """Share of the letters speech recognition got right. "ស៊ុយៗ" and "ស៊ុយស៊ុយ" are the same words."""
+    return SequenceMatcher(None, _compact(said_twice(asked)), _compact(said_twice(heard)), autojunk=False).ratio()
 
 
 def _compact(text: str) -> str:
@@ -134,7 +156,8 @@ def _place(lines: dict[int, Line], takes: dict[int, Take], until: float) -> None
     """Whether a take fits depends on its neighbours, so the whole film is placed at once."""
     order = sorted(lines, key=lambda i: lines[i].start)
     playable = {i: t for i, t in takes.items() if t.path and t.problem in ("", "long")}
-    places = arrange([(lines[i].start, lines[i].end, playable[i].seconds if i in playable else None) for i in order], until, [lines[i].character_id or lines[i].speaker for i in order])
+    places = arrange([(lines[i].start, lines[i].end, playable[i].seconds if i in playable else None) for i in order], until, [lines[i].character_id or lines[i].speaker for i in order],
+                     [paced(lines[i]) for i in order])
     for i, place in zip(order, places, strict=True):
         if take := playable.get(i):
             take.problem = "" if place else "long"
@@ -197,6 +220,16 @@ def _source(ctx: JobContext, src: Path, ep: Episode, line: Line, take: Path | No
         return {}
 
 
+def _long_enough(ctx: JobContext, take: Path) -> None:
+    """A word of half a second is played on until 1.5 s are full: 18 such takes were nearer to their own voice than to another one in 95 of 100
+    comparisons (longer takes: 99). Without a number the good short takes could never replace a bad long one."""
+    seconds = media_info(take).duration
+    if seconds < 1:
+        more = take.with_name("more.wav")
+        ctx.ffmpeg(["-i", take, "-af", f"apad=pad_dur=0.1,aloop=loop={math.ceil(1.5 / seconds)}:size=2000000", "-t", 1.6, "-c:a", "pcm_s16le", more])
+        more.replace(take)
+
+
 def _identity(ctx: JobContext, ref: Path, take: Path) -> float | None:
     """Likeness of a take to the character's own authorized reference, never to the film's actor: that is another person."""
     root = ctx.settings.data_dir / "voiceclean"
@@ -206,11 +239,27 @@ def _identity(ctx: JobContext, ref: Path, take: Path) -> float | None:
             paths = {}
             for name, source in (("a", ref), ("b", take)):
                 paths[name] = client.rel(ctx.settings, Path(shutil.copyfile(source, Path(directory) / (name + source.suffix))))
+            _long_enough(ctx, Path(directory) / ("b" + take.suffix))
             with heavy(ctx.settings, "Compare character voice", check=ctx.check, uses="voiceclean"):
                 score = float(client.call(ctx.settings, "/similarity", paths)["cosine"])
     except (OSError, ProviderError, KeyError, TypeError, ValueError):
         return None
     return round(score, 3) if math.isfinite(score) and -1 <= score <= 1 else None
+
+
+def uncovered(start: float, end: float, taken: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The parts of a stretch in which no line speaks. Shorter ones than PART_MISSING_S are the inexact edge of a time."""
+    left, at = [], start
+    for a, b in sorted(taken):
+        if a > at:
+            left.append((at, min(a, end)))
+        at = max(at, b)
+        if at >= end:
+            break
+    else:
+        left.append((at, end))
+    whole = [(start, end)]
+    return left if left == whole else [(a, b) for a, b in left if b - a >= PART_MISSING_S]
 
 
 def missing_dialogue(ctx: JobContext, lines: list[Line], window: tuple[float, float] | None = None) -> list[dict]:
@@ -229,8 +278,11 @@ def missing_dialogue(ctx: JobContext, lines: list[Line], window: tuple[float, fl
         spans = [(max(a, window[0]) - window[0], min(b, window[1]) - window[0], text) for a, b, text in spans if a < window[1] and b > window[0]]
     for start, end, text in sorted(spans):
         # A line whose times were made exact may begin after its old, wrong place. It is still the same line.
-        if not any(min(x.end, end) - max(x.start, start) > 0.1 or (text and x.source == text and abs(x.start - start) < 1) for x in lines):
-            found.append({"start": round(start, 2), "end": round(end, 2), "text": " ".join(text.split())[:300]})
+        if text and any(x.source == text and abs(x.start - start) < 1 for x in lines):
+            continue
+        near = [(x.start, x.end) for x in lines if min(x.end, end) - max(x.start, start) > 0.1]
+        for a, b in uncovered(start, end, near):
+            found.append({"start": round(a, 2), "end": round(b, 2), "text": " ".join(text.split())[:300], **({"partly": True} if near else {})})
     return found
 
 
@@ -248,7 +300,7 @@ def _hear(ctx: JobContext, settings: Settings, take: Take, row: dict) -> tuple[d
         result = transcribe.transcribe(settings, wav, "km", check=ctx.check, use_dictionary=False)
         record = {"heard": " ".join(s["text"] for s in result["segments"])[:1000], "whisper": result.get("model")}
         checkpoint(ctx, "listen", key, record)
-    return record, SequenceMatcher(None, _compact(row["spoken"]), _compact(record["heard"]), autojunk=False).ratio()
+    return record, understood(row["spoken"], record["heard"])
 
 
 def _listen(ctx: JobContext, rows: list[dict], takes: list[tuple[dict, Take]], share: tuple[float, float], say: str) -> bool:
@@ -280,7 +332,8 @@ def _repair(ctx: JobContext, rows: list[dict], lines: dict[int, Line], attempts:
         """The doubts of every line as the film would be mixed, and how many lines have no place."""
         copies = {i: replace(t) for i, t in takes.items()}
         playable = [i for i in order if copies[i].path and copies[i].problem in ("", "long")]
-        places = arrange([(lines[i].start, lines[i].end, copies[i].seconds if i in playable else None) for i in order], until, [lines[i].character_id or lines[i].speaker for i in order])
+        places = arrange([(lines[i].start, lines[i].end, copies[i].seconds if i in playable else None) for i in order], until, [lines[i].character_id or lines[i].speaker for i in order],
+                     [paced(lines[i]) for i in order])
         found = {}
         for i, place in zip(order, places, strict=True):
             if i in playable and place:
@@ -297,7 +350,9 @@ def _repair(ctx: JobContext, rows: list[dict], lines: dict[int, Line], attempts:
         ctx.progress(86 + 6 * n / len(open_lines), f"Speaking doubtful lines again {n + 1}/{len(open_lines)}")
         # Earlier takes of this check that were not chosen take part as well; they cost nothing.
         fresh += [(i, t) for t in attempts[i] if t is not chosen[i] and t.path and t.text == chosen[i].text]
-        for turn in range(EXTRA_TAKES):
+        for turn in range(EXTRA_TAKES + MORE_TAKES):
+            if turn >= EXTRA_TAKES and any(take_score.in_voice(t.facts.get("hz"), t.facts.get("voice_hz")) for t in attempts[i] if not t.problem):
+                break
             if take := speak(i, turn):
                 attempts[i].append(take)
                 fresh.append((i, take))
@@ -362,6 +417,7 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
     duration = media_info(src).duration
     attempts: dict[int, list[Take]] = {i: [] for i in lines}
     held = {i for i, x in lines.items() if approved(ctx, x, x.text)}  # a person accepted these takes: no measurement replaces them
+    joined = {i for i, x in lines.items() if i in specs and anime.in_turn(x, Path(f"quality-{i}-0"))}
     pending = list(lines)
     rewrites = 0
     for attempt in range(ATTEMPTS):
@@ -399,11 +455,11 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
         for pos, i in enumerate(pending):
             ctx.progress(25 + 23 * attempt + 8 * pos / len(pending), f"Comparing line {i}")
             take = attempts[i][-1]
-            if (i in specs and specs[i].ref_path and not take.problem and 1 <= take.seconds <= 30
+            if (i in specs and specs[i].ref_path and not take.problem and SHORT_VOICE_S <= take.seconds <= 30
                     and (status.get("speaker_model") or {}).get("present")):
                 take.cosine = _identity(ctx, specs[i].ref_path, take.path)
         # A third attempt for a local voice that is still not the character's, or still too long: the length of its takes varies (0.9 to 1.4 s for two words).
-        pending = [i for i in pending if i in specs and (specs[i].engine == "voxcpm" and (i not in held and _strange(max(attempts[i], key=Take.rank)) or _best(attempts[i]).problem == "long")
+        pending = [i for i in pending if i in specs and (specs[i].engine == "voxcpm" and (i not in held and i not in joined and _strange(max(attempts[i], key=Take.rank)) or _best(attempts[i]).problem == "long")
                                                         or not attempt and attempts[i][-1].problem)]
         if not pending:
             break
@@ -430,7 +486,7 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
             return None
         if take.problem:
             return None
-        if spec.ref_path and 1 <= take.seconds <= 30 and (status.get("speaker_model") or {}).get("present"):
+        if spec.ref_path and SHORT_VOICE_S <= take.seconds <= 30 and (status.get("speaker_model") or {}).get("present"):
             take.cosine = _identity(ctx, spec.ref_path, take.path)
         plain[i], calmer[i] = take, calm
         return take
@@ -481,19 +537,19 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
             way = "alone" if anime.usual_way(spec, syllables) == "after" else "after"
         other = Take(line.text, seed=spec.seed, calm=calm)
         try:
-            other.path = checkpoint_take(ctx, spec, line.text, ctx.work / f"quality-{i}-{ATTEMPTS + turn}.mp3", line, way=way if turn else "")
+            other.path = checkpoint_take(ctx, spec, line.text, ctx.work / f"quality-{i}-{ATTEMPTS + turn}.mp3", line, way=way if turn == 1 else "")
             _measure(ctx, other, line, voice_hz(spec))
         except (ProviderError, FFmpegError):
             return None
         return other
 
     def identity(i: int, take: Take) -> None:
-        if i in specs and specs[i].ref_path and take.path and not take.problem and 1 <= take.seconds <= 30 and (status.get("speaker_model") or {}).get("present"):
+        if i in specs and specs[i].ref_path and take.path and not take.problem and SHORT_VOICE_S <= take.seconds <= 30 and (status.get("speaker_model") or {}).get("present"):
             take.cosine = _identity(ctx, specs[i].ref_path, take.path)
 
     repair = {}
     if _listen(ctx, rows, [(row, chosen[row["number"]]) for row in rows], (80, 86), "Checking pronunciation"):
-        repair = _repair(ctx, rows, lines, attempts, chosen, duration, held, speak, identity)
+        repair = _repair(ctx, rows, lines, attempts, chosen, duration, held | {i for i in joined if keeps_turn(chosen[i])}, speak, identity)
     _place(lines, chosen, duration)
     for row in rows:
         i = row["number"]
@@ -503,6 +559,8 @@ def prepare(ctx: JobContext, ep: Episode, src: Path, recordings: dict[str, tuple
             row["take"] = take.path.name  # what "accept" keeps
         if i in held:
             row["approved"] = True
+        if i in joined and take is attempts[i][0]:
+            row["turn"] = len(lines[i].turn)
         if take.calm:  # the report names what was really spoken
             lines[i].emotion, lines[i].delivery, row["emotion"], row["calmed"] = "", None, "", True
         if ep.project_id and take.text == written[i]:

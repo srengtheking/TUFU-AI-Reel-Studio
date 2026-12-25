@@ -31,11 +31,14 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from .config import Settings
-from .providers import ProviderError
+from .providers import NoRoom, ProviderError
 
 log = logging.getLogger(__name__)
 BEAT_S = 5.0  # heartbeat of the running task and of every waiting ticket
 STALE_S = 120.0  # no heartbeat for this long: the running task is dead
+LOW_GB = 2.5  # less memory left on the whole PC (RAM + page file): nothing heavy starts, or Windows ends programs
+ROOM_WAIT_S = 600.0  # a worker job waits this long for memory, a click in the browser only a moment
+ENGINES = ("voxcpm", "imagegen", "comfyui", "voiceclean", "whisper", "ollama")
 TICKET_S = 30.0  # a ticket without a heartbeat for this long no longer counts
 _local = threading.local()
 _thread_lock = (
@@ -234,6 +237,54 @@ def _acquire(settings: Settings, what: str, timeout: float | None, check: Callab
         ticket.unlink(missing_ok=True)
 
 
+def waits() -> bool:
+    """A worker job, which has waited its full time when ``wait_until`` gives up."""
+    return bool(getattr(_local, "patient", None))
+
+
+def wait_until(settings: Settings, why: str, ready: Callable[[], bool], check: Callable[[], None] | None = None, limit: float = ROOM_WAIT_S) -> bool:
+    """A worker job waits for something that passes (memory, a program that starts again) and tells why. Anybody else waits a moment."""
+    on_wait = getattr(_local, "patient", None)
+    start = last = time.monotonic()
+    while not ready():
+        now = time.monotonic()
+        if now - start > (limit if on_wait else 2.0):
+            return False
+        if check:
+            check()  # a cancelled job stops waiting
+        if on_wait and now > last:
+            on_wait(why, now - last)
+            last = now
+        time.sleep(min(3.0, max(0.05, limit / 100)))
+    return True
+
+
+def free_others(settings: Settings, uses: str = "") -> None:
+    """Every engine except the one that is needed gives its memory back. Best effort."""
+    for name in ENGINES:
+        if name != uses.partition(":")[0]:
+            try:
+                _unload(settings, name)
+            except Exception as e:  # noqa: BLE001 - a service that is off has nothing to free
+                log.info("could not unload %s: %s", name, type(e).__name__)
+
+
+def _room(settings: Settings, what: str, uses: str, check: Callable[[], None] | None) -> None:
+    """Called with the lock held. The PC once had no memory left in the middle of an episode and Windows ended the voice program."""
+    from . import hosthelper
+
+    def left() -> float | None:
+        return hosthelper.memory(settings).get("free_gb")
+
+    now = left()
+    if now is None or now >= LOW_GB:  # without the Windows helper nothing is known here; the voice program checks for itself
+        return
+    log.warning("only %.1f GB of memory left on this PC before '%s'", now, what)
+    free_others(settings, uses)
+    if not wait_until(settings, "Free memory", lambda: (left() or LOW_GB) >= LOW_GB, check):
+        raise (NoRoom if waits() else ProviderError)(f"This PC has only {left()} GB of memory left. Close other programs, then start '{what}' again. Finished parts are kept.")
+
+
 def _keeps_models(settings: Settings) -> bool:
     """A very large GPU has room for several models; everything else frees one before the next loads."""
     from . import hardware
@@ -312,6 +363,7 @@ def heavy(
         try:
             if uses:
                 _switch(settings, uses)
+                _room(settings, what, uses, check)
             yield
         finally:
             _local.depth = 0

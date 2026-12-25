@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, StrictBool
@@ -16,7 +17,7 @@ from ..context import JobContext
 from ..db import session
 from ..media.ffmpeg import media_info
 from ..providers import ProviderError
-from .movie_dubbing import Id, load_memory, save_project
+from .movie_dubbing import Id, load_memory, owner
 
 EPISODES = 3
 MINUTES = 35
@@ -78,6 +79,12 @@ def change(pid: Id, b: Mode) -> dict:
     if b.production and not b.approved:
         raise HTTPException(403, "Confirm that you listened to the test episodes and accept their quality")
     movie = load_memory(s, pid)
-    movie.production = b.production
-    revision = save_project(movie, pid)["revision"]
+    with session(s) as db:  # the only place that writes this; a saved document keeps the value (movie_dubbing.save_project)
+        changed = db.execute(
+            "UPDATE dub_projects SET document=json_set(document,'$.production',json(?),'$.revision',revision+1),revision=revision+1,updated=? WHERE id=? AND owner=? AND revision=?",
+            ("true" if b.production else "false", time.time(), pid, owner(), movie.revision),
+        ).rowcount
+    if not changed:
+        raise HTTPException(409, "Newer changes exist. Reopen the project.")
+    revision = movie.revision + 1
     return read(pid) | {"revision": revision}

@@ -151,3 +151,42 @@ Report: docs/MORNING_DUBBING_REPORT.md. Codex is not installed on this PC, so Cl
 - [ ] Qin Xu (16 lines) and Colleague (3 lines) still jump; 30 lines end more than 0.5 s off
 - [ ] (User) Listen to the eight clips and Episode 1; decide the 30 marked speakers
 - [ ] (User) Decide about commit, voice permission, the studio on port 8090, Episode 4 and Production Mode
+
+## Movie Dubbing V7.1: voice quality and reliability | 2026-12-24
+- [x] Seven review points checked in the code, corrected and guarded by tests (`CODE_REVIEW_FIX_REPORT.md` does not exist)
+- [x] More takes for lines off their pitch (31 to 20), unclear lines 55 to 42, wrong ends 31 to 22
+- [x] Memory: model read piece by piece, free memory checked, a job without room stops and keeps its parts
+- [x] Eight scenes, then Episodes 1 to 3; [V7_1_REPORT.md](V7_1_REPORT.md)
+- [ ] 95 % right speakers (83.0 % on a new set of 47 lines); Qin Xu 12 and Colleague 2 lines still jump; trace at EP3 8:05.3
+- [x] (User) Listened to seven of the eight clips: voices not good in all 7, timing in 6, words in 4, background in 2. **Not accepted**
+- [ ] Find a voice the owner accepts on one short clip before any further tuning or rendering
+- [ ] (User) Decide the 65 marked speakers
+- [ ] (User) Decide about commit, Episode 4 and Production Mode
+
+## Voice engine test on clip 01 | 2026-12-24
+- [x] Engines compared on paper; six versions of clip 01 with the same text, timing and background ([docs/KHMER_VOICE_ENGINES.md](docs/KHMER_VOICE_ENGINES.md))
+- [x] Timing fault found: pauses inside a line were ignored and the Khmer was too long
+- [x] (User) Best version: A (VoxCPM2, new voices, all lines of a person in one go)
+- [x] Voice A carried into new lines and an angry scene; six voices made for her
+- [x] (User) Her voice: 4. His angry voice: Z is the best of three, not good yet
+- [x] Whole-turn speech, voice-jump check and several pauses in the studio (`DUB_WHOLE_TURNS`, off)
+- [x] (User) Studio version accepted; speakers corrected (docs/KHMER_VOICE_ENGINES.md)
+- [x] (User) Voices chosen for seven characters; rival none
+- [x] (User) Eight clips heard: better than V7.1 in all eight; father = new voice 2, rival = new voice 3
+- [x] Episode 1 made with the chosen voices
+- [x] Episodes 1 and 2 made again with speed C
+- [ ] (User) Listen to Episode 1 with speed C: `data-scratch/phase3/review-episode-1/index.html`
+- [x] Episode 2 made with the chosen voices
+- [ ] (User) Listen to Episode 2 with speed C: `data-scratch/phase3/review-episode-2/index.html`
+- [x] Eight clips made in the studio with the chosen voices
+- [ ] (User) Optional: a permitted native Khmer recording; approval for the VoxPocket download (3.6 GB)
+
+## After Episodes 1 and 2 are ready (owner, 2026-12-25)
+- [ ] If the checks find no problem: full tests, commit, push to GitHub, rebuild the tools and check them.
+- [ ] After the push and rebuild, delete the four items the owner approved, nothing else: Docker build cache (`docker builder prune` only); ~~`data-scratch/models`~~ (**never delete: it is a junction to the real `data/models`**, found before the clean-up; it holds no second copy); the two `film.wav` in `data-scratch/phase3/data/gpu/work` and `data-scratch/phase3/data/voiceclean/tmpovunqg6m`; the test-run folders in `.pytest_cache` (keep the loose km-*/review pictures and videos there).
+- Not approved, keep: `backups/phase3-20261222`, the uv cache, `.venv-oldpc`, `.venv312`.
+
+## Script editor next to the episodes (owner's design, 2026-12-25)
+- [x] `ScriptEditor.jsx` + `lib/script.js`: Khmer words and speaker per line, filters, play one line, sound picture, speak again, SRT, save, "Save and make episode again" (saves, speaks changed lines, then makes the episode; the page must stay open for that chain). No server change.
+- [x] Unit tests (47 in all) and `tests/e2e/script.spec.mjs` passed. After that: refresh of the measurements when a new copy is ready, with one more check in the spec; the full browser tests ran after that (41 of 42 at first; the one failure was a real fault, a supplied recording was played faster by speed C, fixed in `timing.paced`; both changed specs then passed).
+- Not built from the design: search in the episode list, the new order of the cards.

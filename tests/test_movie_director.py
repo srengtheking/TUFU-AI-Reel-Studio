@@ -43,11 +43,11 @@ def test_long_film_is_translated_without_resending_it(client, media_dir, run_job
     from app import khmer_quality
 
     doc = movie(client, media_dir, 2100)
-    doc["production"] = True  # the whole film, not only the test episodes
     doc["scenes"] = [{"id": uuid4().hex, "start": i * 420, "summary": f"Part {i}"} for i in range(10)]
     for i, line in enumerate(doc["lines"]):
         line.update(text="", source=f"Sentence number {i} of the film")
     pid = save(client, doc)
+    assert client.put(f"{URL}/{pid}/mode", json={"production": True, "approved": True}).status_code == 200  # the whole film, not only the test episodes
     sent = []
 
     def polish(s, inputs, story="", translate=False, **kw):
@@ -487,6 +487,13 @@ def test_report_names_speech_without_a_line(client, media_dir, settings):
     assert missing_dialogue(ctx, lines) == [{"start": 5, "end": 6, "text": "Wait"}, {"start": 8, "end": 9, "text": ""}]
     lines.append(SimpleNamespace(start=5.95, end=6.4, source="Wait"))  # its time was corrected
     assert missing_dialogue(ctx, lines) == [{"start": 8, "end": 9, "text": ""}]
+    # A line that covers only the start of a longer speech does not hide the rest. A tenth of a second of overlap once did.
+    lines += [SimpleNamespace(start=7.5, end=8.15, source="Now"), SimpleNamespace(start=8.6, end=9, source="Go")]
+    assert missing_dialogue(ctx, lines) == []  # the hole is shorter than the times are exact
+    with session(settings) as db:
+        db.execute("UPDATE dub_checkpoints SET payload=?", (json.dumps({"cues": [{"start": 10, "end": 16, "text": "Go. Then we both leave."}], "unheard": []}),))
+    lines += [SimpleNamespace(start=9.9, end=11, source="Go."), SimpleNamespace(start=13, end=14, source="leave")]
+    assert missing_dialogue(ctx, lines) == [{"start": a, "end": b, "text": "Go. Then we both leave.", "partly": True} for a, b in ((11, 13), (14, 16))]
 
 
 def test_review_shortens_only_lines_whose_take_is_too_long(client, media_dir, run_jobs, monkeypatch, cloud, fake_tts):

@@ -1,6 +1,6 @@
 # Windows helper for the studio running in Docker. A container can neither see the NVIDIA GPU (Docker VMM engine) nor start
 # Windows programs, so this small loop does both through files in data\host (no network port is opened):
-#   status.json   written every 3 s: live GPU load and memory, which local AI services run, the last start/stop
+#   status.json   written every 3 s: live GPU load, free memory of the PC, which local AI services run, the last start/stop
 #   request.json  also {"id", "action": "read-text", "asset", "top", "bottom", "at"}: read-picture-text.ps1 for one library video
 #   request.json  written by the studio: {"id", "action": "start"|"stop", "services": ["comfyui","imagegen","voxcpm"], "at"}
 # Only these actions and these service names are accepted; nothing from the file is ever run as a command.
@@ -50,8 +50,14 @@ function Get-Services {
   return $out
 }
 
+function Get-Memory {
+  # Free RAM, and what programs may still ask for (RAM + page file). Windows ends programs when the second one is used up.
+  try { $m = Get-CimInstance Win32_OperatingSystem -Property FreePhysicalMemory, FreeVirtualMemory -ErrorAction Stop } catch { return $null }
+  return [ordered]@{ ram_free_gb = [math]::Round($m.FreePhysicalMemory / 1MB, 2); free_gb = [math]::Round($m.FreeVirtualMemory / 1MB, 2) }
+}
+
 function Write-Status($services) {
-  $json = [ordered]@{ at = (Get-Now); pid = $PID; gpu = (Get-Gpu); services = $services; action = $script:action } | ConvertTo-Json -Depth 5
+  $json = [ordered]@{ at = (Get-Now); pid = $PID; gpu = (Get-Gpu); memory = (Get-Memory); services = $services; action = $script:action } | ConvertTo-Json -Depth 5
   try {
     [IO.File]::WriteAllText("$statusFile.tmp", $json, (New-Object Text.UTF8Encoding $false))
     Move-Item -Force "$statusFile.tmp" $statusFile

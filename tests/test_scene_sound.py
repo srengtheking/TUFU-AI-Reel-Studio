@@ -182,3 +182,39 @@ def test_mix_repairs_a_hole_and_removes_a_heard_word():
     assert any(a <= 6 and b >= 6.5 for a, b in out) and not any(a < 12.8 and b > 12.2 for a, b in out) and (2.0, 4.0) in out
     # Under a Khmer line, or where an actor speaks, the film's own sound never comes back.
     assert ss.repaired(own, {"quieter": [8.2, 12.2]}, stem, [(8.0, 9.0)], 20.0) == own
+
+
+def test_the_end_of_an_actors_word_is_no_missing_background():
+    room = noise(6, 80, 7800) * 0.4
+    word = np.zeros(6 * SR, np.float32)
+    word[2 * SR : int(3.1 * SR)] = voice(200, 1.1, 0.5)
+    film = room + word
+    dub = film.copy()
+    dub[2 * SR : int(3.1 * SR)] = 0.02 * room[2 * SR : int(3.1 * SR)]  # taken out until 3.1 s, the film's own sound follows
+    own = [(3.12, 6.0)]
+    assert ss.check(dub, film, word, [(1.0, 2.0)], own)["quieter"] == []
+    dub[int(4.5 * SR) : int(5.2 * SR)] = 0  # a real hole beside it is still found
+    assert ss.check(dub, film, word, [(1.0, 2.0)], own)["quieter"] == [4.5]
+
+
+def test_a_trace_of_an_actor_in_the_music_is_hushed_only_where_it_is():
+    own = [(2.0, 4.0)]
+    assert ss.traces(own, {"leaks": [3.0, 10.0, 10.25]}) == [(pytest.approx(9.95), pytest.approx(10.55))]
+    assert ss.traces(own, {}) == []
+
+
+def test_the_bed_is_quieter_at_a_trace_and_nowhere_else(tmp_path):
+    import subprocess
+    from types import SimpleNamespace
+
+    from app.assistant import anime
+
+    for name in ("bed", "film"):
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=440:r=48000:d=4", "-ac", "2", str(tmp_path / f"{name}.wav")], check=True)
+    ctx = SimpleNamespace(work=tmp_path, ffmpeg=lambda a: subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, a)], check=True))
+    out = anime.keep_film_sound(ctx, tmp_path / "bed.wav", tmp_path / "film.wav", 0, [(3.0, 4.0)], [(1.0, 1.5)])
+    ctx.ffmpeg(["-i", out, "-ac", 1, "-ar", SR, "-c:a", "pcm_s16le", tmp_path / "out.wav"])
+    x = ss.read(tmp_path / "out.wav")
+    level = lambda a, b: 20 * np.log10(np.sqrt((x[int(a * SR) : int(b * SR)] ** 2).mean()))  # noqa: E731
+    assert level(1.1, 1.4) - level(0.2, 0.8) == pytest.approx(-12, abs=0.6)
+    assert level(1.7, 2.8) == pytest.approx(level(0.2, 0.8), abs=0.2) and level(3.2, 3.8) == pytest.approx(level(0.2, 0.8), abs=0.2)

@@ -4,7 +4,7 @@
 2. Lines in which exactly one known mouth moves give each character a clean voice sample.
 3. Every line is compared with these voices; a moving mouth speaks for a person, a visible still mouth against. Nobody visible: the voice decides.
 
-The confidence is the lead over the second candidate, not a probability. Lines below ``SURE`` stay marked for a person."""
+The confidence is the lead over the second candidate, not a probability. Where nothing was measured or nobody could be compared, there is no lead. Lines below ``SURE`` stay marked for a person."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ ACTIVE, STILL = 0.4, 0.2  # mouth movement of faces.Track
 SURE = 0.12
 FACE_FOR, FACE_AGAINST, KEEP, VAGUE, AWAY = 0.15, 0.08, 0.08, 0.12, 0.12
 SAID = 0.10  # what the conversation says. More weight made it worse: a reader of the text alone is right in 86 % of the lines, the voice in 88 %
+STRANGER = 0.2  # a voice that is less like its best candidate may be somebody nobody has described
 MARGIN = 0.2  # seconds round a line in which a mouth counts; speech times are a little shorter than the movement
 ROUNDS = 4
 
@@ -177,8 +178,16 @@ def decide(lines: list[Spoken], named: dict[int, str], vague: frozenset[str] = f
             score -= [min(AWAY, 0.002 * max(0.0, seen[n](x) - 10)) if n in seen else 0.0 for n in names]
             score -= [VAGUE if n in vague else 0.0 for n in names]
             order = np.argsort(-score)
-            lead = float(score[order[0]] - score[order[1]]) if len(order) > 1 else 1.0
-            result[x.id] = (names[int(order[0])], round(lead, 3))
+            best = names[int(order[0])]
+            lead = float(score[order[0]] - score[order[1]]) if len(order) > 1 else 0.0
+            mouth = max((m for g, m in x.faces.items() if faces.get(g) == best), default=0.0)
+            if mouth <= STILL:  # nobody sees this person speak: the voice alone has to carry it
+                heard = float(bank[order[0]] @ _unit(x.vector)) if x.vector is not None else None
+                if heard is None or heard < STRANGER:
+                    lead = min(lead, SURE / 2)
+            elif len(order) == 1:
+                lead = FACE_FOR * min(1.0, mouth / ACTIVE)
+            result[x.id] = (best, round(lead, 3))
         now = {k: v[0] for k, v in result.items()}
         sure = {k: v[1] >= SURE * (1.5 if turn < 2 else 1) for k, v in result.items()}
     return result, faces

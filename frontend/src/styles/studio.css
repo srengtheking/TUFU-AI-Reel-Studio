@@ -1792,3 +1792,16 @@
   object-fit: cover;
   border-radius: 4px;
 }
+
+/* The script of one episode, next to the list of episodes */
+.se-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.se { position: sticky; top: 72px; display: grid; grid-template-rows: auto; gap: 12px; max-height: calc(100dvh - 88px); overflow-y: auto; }
+.se header { justify-content: space-between; }
+.se h2 { margin: 0; font-size: 1.1rem; }
+.se video { display: block; width: 100%; max-height: 260px; border-radius: 8px; background: var(--bg); }
+.se textarea { width: 100%; line-height: 1.7; }
+.se footer { position: sticky; bottom: 0; padding-block: 12px; border-top: 1px solid var(--line); background: var(--panel); }
+@media (max-width: 1100px) {
+  .se-split { grid-template-columns: minmax(0, 1fr); }
+  .se { position: static; order: -1; max-height: none; }
+}

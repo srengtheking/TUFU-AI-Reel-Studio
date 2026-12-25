@@ -50,6 +50,19 @@ def test_a_schedule_waits_at_the_border_and_production_needs_a_yes(client, run_j
     assert client.get(url).json()["episodes"][3]["stage"] == "done"
 
 
+def test_saving_a_project_never_turns_production_on(client, drama):
+    movie = client.get(drama.url).json()["movie"]
+    assert client.put(drama.url, json=movie | {"production": True}).status_code == 200
+    assert client.get(drama.url + "/mode").json()["production"] is False
+    copy = client.post("/api/assistant/dubbing-projects", json=movie | {"production": True}).json()["id"]
+    assert client.get(f"/api/assistant/dubbing-projects/{copy}/mode").json()["production"] is False
+    out = client.put(drama.url + "/mode", json={"production": True, "approved": True}).json()
+    movie = client.get(drama.url).json()["movie"]
+    assert out["production"] and movie["production"] and out["revision"] == movie["revision"]
+    assert client.put(drama.url, json=movie | {"title": "Drama 2"}).status_code == 200  # an approved film stays approved
+    assert client.get(drama.url + "/mode").json()["production"] is True
+
+
 def test_a_queued_render_is_stopped_as_well(client, settings, drama):
     ctx = SimpleNamespace(settings=settings, params={"project_id": drama.pid, "window": [90, 120], "asset_id": ""})
     from app import owner

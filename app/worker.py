@@ -24,7 +24,7 @@ from .videogen import QuotaPaused
 from .realvideo.production import NeedsOwner
 from .db import migrate
 from .media.ffmpeg import Cancelled
-from .providers import ProviderError, gemini
+from .providers import NoRoom, ProviderError, gemini
 from .repository import JobRepo
 from .schemas import AnalyzeRequest, LongRenderRequest, StoryRenderRequest
 
@@ -487,7 +487,7 @@ class Worker:
             )
             shutil.rmtree(ctx.work, ignore_errors=True)
             log.info("job %s held for the owner: %s", job["id"], e)
-        except (ProviderError, ValueError, ValidationError) as e:
+        except (ProviderError, NoRoom, ValueError, ValidationError) as e:
             self.repo.fail(job["id"], str(e))
         except Exception as e:  # noqa: BLE001 - report any failure on the job
             log.exception("job %s failed", job["id"])

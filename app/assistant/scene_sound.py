@@ -221,6 +221,34 @@ def rest(take: np.ndarray, actor: np.ndarray, spare: float) -> tuple[float, floa
     return (round(best[1], 2), round(best[2], 2)) if best else None
 
 
+def rests(take: np.ndarray, actor: np.ndarray, spare: float, commas: Sequence[float] = ()) -> list[tuple[float, float]]:
+    """Like ``rest`` for every pause of the actor, longest first, in the same order in both languages.
+
+    ``commas``: where the text has a comma, as a share of the line. A fast voice runs over them with a dip of a few hundredths;
+    only right there such a dip counts as a pause, because elsewhere it is the closed mouth of a consonant."""
+    if spare < SPARE:
+        return []
+    left, pairs = spare - 0.1, []
+    mine = holes(take, 0.08)
+    for at in (x * len(take) / 100 for x in commas):
+        near = [(c, d) for c, d in holes(take, 0.04) if abs((c + d) / 2 - at) <= 0.15]
+        if near and not any(abs((c + d) / 2 - at) <= 0.3 for c, d in mine):
+            mine.append(min(near, key=lambda x: abs((x[0] + x[1]) / 2 - at)))
+    for a, b in sorted(holes(actor, 0.3), key=lambda x: x[0] - x[1]):
+        best = None
+        for c, d in mine:
+            if any((c - y) * (a - x) <= 0 for x, y, _, _ in pairs):  # used already, or it would cross another pause
+                continue
+            apart = abs((a + b) / 2 / (len(actor) / 100) - (c + d) / 2 / (len(take) / 100))
+            longer = min(b - a - (d - c), left, LONGEST_REST)
+            if apart < 0.3 and longer >= 0.15 and (best is None or longer - apart > best[0]):
+                best = longer - apart, c, (c + d) / 2, longer
+        if best:
+            pairs.append((a, best[1], best[2], best[3]))
+            left -= best[3]
+    return sorted((round(at, 2), round(longer, 2)) for _, _, at, longer in pairs)
+
+
 def wait(x: np.ndarray, at: float, longer: float, sr: int) -> np.ndarray:
     """The take with silence added in its pause, faded for 5 ms on both sides."""
     cut, fade = int(at * sr), int(0.005 * sr)
@@ -278,6 +306,11 @@ def repaired(own: Sequence[tuple[float, float]], found: dict, stem: np.ndarray, 
     return out
 
 
+def traces(own: Sequence[tuple[float, float]], found: dict) -> list[tuple[float, float]]:
+    """Where an actor is still heard although the film does not play its own sound: the separation left a trace of the voice in the music."""
+    return join([(max(0.0, at - 0.05), at + 0.3) for at in found.get("leaks") or [] if not any(a < at + 0.25 and b > at for a, b in own)])
+
+
 def follows(d: np.ndarray, s: np.ndarray) -> tuple[float, float]:
     """How exactly and how loudly ``s`` is inside ``d``, a few milliseconds early or late."""
     size = 2 * len(s)
@@ -291,7 +324,7 @@ def check(dub: np.ndarray, film: np.ndarray, stem: np.ndarray, khmer: Sequence[t
           songs: Sequence[tuple[float, float]] = ()) -> dict:
     """The finished track against the film.
 
-    ``quieter``: sound of the film that is missing although nobody speaks. ``unspoken``: the original speech was taken out and no Khmer replaces it.
+    ``quieter``: sound of the film that is missing although nobody speaks. The last syllable of an actor is no sound that is missing. ``unspoken``: the original speech was taken out and no Khmer replaces it.
     ``leaks``: words of the actors that are still in the track. Every pause is searched too: a pause at the wrong place is exactly how they get in.
     ``left_db``: how much of the original dialogue is left in the usual case. ``songs``: stretches without lines, where the film keeps its own sound."""
     n, half = min(len(dub), len(film), len(stem)), SR // 2
@@ -311,5 +344,10 @@ def check(dub: np.ndarray, film: np.ndarray, stem: np.ndarray, khmer: Sequence[t
         if loud < -50 or any(a < t + 0.6 and b > t - 0.1 for a, b in khmer):
             continue
         if 10 * np.log10((d**2).mean() + 1e-9) - loud < -6:
+            inside = [(max(a + 0.06, t), min(b - 0.06, t + 0.5)) for a, b in own if b > t and a < t + 0.5]
+            if inside and any(y - x >= 0.2 for x, y in inside):  # judged where the film keeps its own sound, not where a voice was taken out beside it
+                x, y = (int((v - t) * SR) for v in max(inside, key=lambda p: p[1] - p[0]))
+                if 10 * np.log10((d[x:y] ** 2).mean() + 1e-9) - 10 * np.log10((f[x:y] ** 2).mean() + 1e-9) >= -6:
+                    continue
             (quieter if any(a <= t + 0.1 and b >= t + 0.4 for a, b in own) or float(s @ s) < half * 10**-4 else unspoken).append(round(t, 1))
     return {"quieter": quieter, "unspoken": unspoken, "leaks": leaks, "left_db": round(20 * float(np.log10(max(1e-3, np.median(left)))), 1) if left else None}

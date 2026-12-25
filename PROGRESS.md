@@ -1781,3 +1781,43 @@ Report with all figures, lists and open points: [V7_REPORT.md](V7_REPORT.md). Da
 - Tests: backend, all 79 files in two groups, 480 + 501 = 981 passed, 1 skipped. Frontend unit 43 passed, build ok, `ruff` clean on app, tests, services, scripts; Playwright 41 passed on the final code. The test for "Match the length to the lips" was claimed but missing in `0d2eee8`; it was added afterwards.
 - Stopped at the end: voice program, test containers `tufu-phase3`. The owner's studio (8090) and `oracle12c` were not touched. Nothing committed, pushed or published.
 - Next action: the owner listens (eight clips, then Episode 1) and decides the marked speakers. Then repair only the named lines.
+
+### Movie Dubbing V7.1, 2026-12-24 (uncommitted, Development Mode, Episodes 1 to 3 only)
+Report with all figures and timestamps: [V7_1_REPORT.md](V7_1_REPORT.md). Database backup before the work: `data-scratch/phase3/data/backup-before-v71.db`.
+- V7 (`0d2eee8`) and its correction (`231d78f`) are on GitHub. V7.1 is not committed.
+- Result V7 to V7.1: jumping voices 31 to 20, unclear lines 55 to 42, ends over 0.5 s off 31 to 22, faster lines 90 to 81, starts unchanged. Slightly worse: loudness following in Episode 1 (0.74 to 0.70). Speakers 83.0 % on 47 new lines (goal 95 % not reached). Trace at EP3 8:05.3 quieter, not gone.
+- **Memory**: the safetensors library reserved the whole 4.6 GB file; the loader now reads tensor by tensor. A first limit of 9 GB for loading again made one scene stand still for 36 minutes; it is 4.5 GB now, and a job without room stops after 10 minutes.
+- Seven review points had real faults: single candidate, unknown voice, missing sample, overlap across lines, old figures after a new voice, partly missing dialogue, Production Mode through saving. Each has a test.
+- Tests on the final code: backend, all 79 files in two groups, 489 + 512 = 1001 passed, 2 skipped; frontend unit 44 passed; Playwright 41 passed; build and `ruff` clean.
+- Stopped at the end: voice program, test containers `tufu-phase3`. The owner's studio (8090) and `oracle12c` were not touched. Nothing published.
+- **Owner's verdict: not accepted.** Voices not good in 7 of 7 judged clips (clip 05 has no answer), timing in 6, words in 4, background in 2; background better than V7 in 5. The voice and timing figures did not predict this.
+- Next action: learn what exactly sounds wrong and get one short clip accepted. No more episodes before that.
+
+### Voice engine test, 2026-12-24 (uncommitted, clip 01 only)
+- Findings, limits and figures: [docs/KHMER_VOICE_ENGINES.md](docs/KHMER_VOICE_ENGINES.md). Scripts in `data-scratch/phase3/v8/`. App code unchanged, so no tests were run again.
+- Gemini speech answered nine requests on the free tier key (Khmer text of the clip only); Microsoft voices are the benchmark. No download, no episode render.
+- The owner chose version A (VoxCPM2, new voices). It was carried into new lines (likeness 0.83 to 0.89, angry 0.76 to 0.83), and six voices were made for her. She has voice 4. Whole-turn speech is in the studio behind DUB_WHOLE_TURNS (off); one scene was made with it. Three phrases had the wrong speaker, about five more lines are doubtful (docs/KHMER_VOICE_ENGINES.md). The owner accepted the studio version. Tests: 1008 passed, 2 skipped. The voices are chosen and the eight clips are made. The owner found all eight better than V7.1.
+
+### Episode 1 with the chosen voices, 2026-12-25 (uncommitted)
+- 188 of 188 lines, none blocked, picture unchanged. Figures against V7.1, better and worse: [docs/KHMER_VOICE_ENGINES.md](docs/KHMER_VOICE_ENGINES.md). Worse: words understood 0.90 to 0.86, ends over 0.5 s off 8 to 21, loudness following 0.70 to 0.62.
+- Fixed: a line of a turn in the height of the other sex is spoken again (`dub_quality.keeps_turn`, test in `tests/test_turns.py`). The mother's three lines at 31:10 to 31:26 are hers again (judged from the words).
+- Next action: the owner listens to `data-scratch/phase3/review-episode-1/index.html`. No Episode 2 before that.
+- Tests on this code: backend, all 80 files in two groups, 498 + 512 = 1010 passed, 2 skipped, 0 failed; `ruff` clean. Frontend not changed, not run again. The voice program and the test containers are stopped.
+
+### Episode 2 with the chosen voices, 2026-12-25 (uncommitted)
+- 116 of 116 lines, none blocked, picture unchanged. Figures: [docs/KHMER_VOICE_ENGINES.md](docs/KHMER_VOICE_ENGINES.md). Fixed: a whole scene in a voice six semitones too high (`take_check.away`, `anime._spoken_in_turn`, tests in `tests/test_turns.py`). Worse than V7.1: words understood 0.88 to 0.84, ends over 0.5 s off 6 to 19.
+- Next action: the owner listens to `data-scratch/phase3/review-episode-1/` and `review-episode-2/index.html`. No Episode 3 before the owner says so.
+- Tests on this code: 498 + 512 = 1010 passed, 2 skipped, 0 failed; `ruff` clean.
+
+### Early endings, paused by the owner on 2026-12-25
+- Cause: 34 lines of Episodes 1 and 2 stop more than 0.5 s early; their Khmer lasts about half as long as the actor (median 0.56). The leads speak fast (7.0 and 8.4 syllables a second, the friend 6.2) and the actors pause inside the lines.
+- The owner prefers B but finds it too slow; the slower sample does less than thought, see [docs/KHMER_VOICE_ENGINES.md](docs/KHMER_VOICE_ENGINES.md). Speed C is built in (`timing._liven`). A drunk voice was tried in two rounds; the owner keeps her normal voice.
+
+### Episodes 1 and 2 with speed C, 2026-12-25
+- Episode 1: 188 of 188 lines, Episode 2: 116 of 116, none blocked, picture unchanged (15466 and 16031 pictures), both files decode without an error.
+- Three faults found by the checks and fixed: a line without a place, a whole turn beside its voice, and lines spoken twice ([docs/KHMER_VOICE_ENGINES.md](docs/KHMER_VOICE_ENGINES.md)).
+- Against V7.1, Episode 1: likeness 0.62 to 0.69, lines off their pitch 9 to 6. Worse: words understood 0.90 to 0.88, lines understood below 0.7 10 to 26, starts more than 0.3 s off 10 to 17, ends more than 0.5 s off 8 to 11, loudness following the actor 0.70 to 0.59, a trace of the original voice at 8:04.
+- Against V7.1, Episode 2: starts 10 to 7, likeness 0.60 to 0.64. Worse: words understood 0.88 to 0.87, below 0.7 13 to 21, ends 6 to 17, lines off their pitch 7 to 9, a trace of the original voice at 9:43.
+- Script editor beside the episodes: `frontend/src/components/ScriptEditor.jsx`.
+- Next action: the owner listens to `data-scratch/phase3/review-episode-1/index.html` and `review-episode-2/index.html`. No Episode 3 before the owner says so. Production Mode stays off.
+- Tests on this code: backend in three groups 506 + 307 + 205 = 1018 passed, 2 skipped (Windows file lock, no torch), 0 failed; `ruff` clean; frontend 47 unit tests and build. Browser: 41 of 42, then the failed one (a supplied recording was played faster, fixed in `timing.paced`) and `script.spec` passed; the other 40 were not run again after that fix.

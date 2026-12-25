@@ -43,6 +43,11 @@ def failed(url: str) -> None:
     _seen[url] = (time.monotonic() + 280, False)
 
 
+def lost(url: str) -> None:
+    """The Windows copy does not answer any more: look again at the next call."""
+    _seen.pop(url, None)
+
+
 def unload(urls: list[str]) -> bool:
     """Ask every copy to free its model; the one that is off simply does not answer."""
     done = False

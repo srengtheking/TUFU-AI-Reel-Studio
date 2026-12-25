@@ -4,6 +4,7 @@ The limits were set outside almost all takes of the 25 characters of one real fi
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 
@@ -16,6 +17,7 @@ FLAT_ST = 2.2  # semitones the pitch moves in a line of 1.5 s or more; less soun
 MAN_LINE, WOMAN_LINE = 190, 175  # Hz; a line of a deep voice above, or of a high voice below, sounds like another person
 AWAY_ST, AWAY_STRONG_ST = 5.5, 8.0  # a calm line, and one with a strong feeling, this far from the voice sounds like somebody else of the same sex
 OFF_ST = 3.0  # and it must have left its own voice by so many semitones
+TURN_AWAY_ST = 3.0  # the middle of three or more lines spoken together
 FAST = 10.0  # syllables a second, with the speed the film plays it
 
 
@@ -85,6 +87,25 @@ def drifts(facts: dict) -> bool:
     if voice < WOMAN_LINE:  # deeper is no fault of a deep voice, and the measurement is least certain there
         far = max(0.0, far)
     return abs(far) > (AWAY_STRONG_ST if facts.get("strong") else AWAY_ST)
+
+
+def turn_away(voice: float | None, lines: Sequence[float | None]) -> float:
+    """Semitones a whole turn stands beside its voice; otherwise 0. One line may rise with its feeling, all of them together are another person:
+    a woman was 4.5 semitones too high for eight lines, as high as the friend she talked to, and every line alone was within the limit."""
+    known = [x for x in lines if x]
+    if not voice or len(known) < 3:
+        return 0.0
+    far = 12 * float(np.log2(np.median(known) / voice))
+    if voice < WOMAN_LINE:
+        far = max(0.0, far)  # as in ``drifts``
+    return abs(far) if abs(far) > TURN_AWAY_ST else 0.0
+
+
+def away(voice: float | None, line: float | None, strong: bool = False) -> float:
+    """Semitones a line sounds like somebody else, of the other sex or of the same one; otherwise 0."""
+    if drifts({"voice_hz": voice, "hz": line, "strong": strong}):
+        return abs(12 * float(np.log2(line / voice)))
+    return strays(voice, line)
 
 
 def flags(facts: dict, seconds: float, syllables: int, tempo: float = 1.0) -> list[str]:

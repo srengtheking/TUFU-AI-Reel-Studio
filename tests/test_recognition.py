@@ -170,6 +170,38 @@ def test_conversation_decides_a_close_call_and_never_against_a_clear_voice():
     assert who(a, {"x": "B"}) == "A" and who(a, {"x": "nobody known"}) == "A"
 
 
+def spoken(cue, vector, who="A", **more):
+    return who_speaks.Spoken(cue, 20, 21.5, vector, who, **more)
+
+
+def test_one_candidate_is_not_a_certain_speaker():
+    lines = [who_speaks.Spoken(str(i), i, i + 0.9, axis(0), "A") for i in range(4)]
+    result, _ = who_speaks.decide(lines, {})
+    assert {x[0] for x in result.values()} == {"A"} and max(x[1] for x in result.values()) < who_speaks.SURE
+    lines[0].faces = {0: 2.0}  # only a mouth that moves says more
+    result, _ = who_speaks.decide(lines, {0: "A"})
+    assert result["0"][1] >= who_speaks.SURE > result["1"][1]
+
+
+def test_an_unknown_voice_or_none_at_all_stays_open():
+    known = [who_speaks.Spoken(f"{w}{i}", i, i + 0.9, v, w, True) for i in range(6) for w, v in (("A", axis(0)), ("B", axis(1)))]
+
+    def lead(line, said="A"):
+        return who_speaks.decide([*known, line], {0: "A"}, frozenset(), {"x": said})[0]["x"]
+
+    assert lead(spoken("x", axis(0)))[1] >= who_speaks.SURE
+    assert lead(spoken("x", axis(5)))[1] < who_speaks.SURE  # like nobody: a stranger, whatever the old name and the conversation say
+    assert lead(spoken("x", None))[1] < who_speaks.SURE  # no sample: the old name and the conversation alone prove nothing
+    assert lead(spoken("x", None, faces={0: 2.0}))[1] >= who_speaks.SURE  # but the person is seen speaking
+
+
+def test_overlaps_are_found_across_other_lines_and_in_any_order():
+    lines = [dict(start=a, end=b) for a, b in ((8, 9), (3, 4), (0, 5), (1, 2))]
+    turns = [{"start": x["start"], "end": x["end"], "label": 1, "confidence": 0.9} for x in sorted(lines, key=lambda x: x["start"])]
+    movie_speakers.annotate(lines, turns)
+    assert [x["overlap"] for x in lines] == [False, True, True, True] and [x["review"] for x in lines] == [False, True, True, True]
+
+
 def test_lines_are_heard_again_with_their_present_times(client, settings, media_dir, monkeypatch, tmp_path):
     from types import SimpleNamespace
 
@@ -204,3 +236,19 @@ def test_lines_are_heard_again_with_their_present_times(client, settings, media_
     saved.lines[1].end += 0.2
     movie_speakers.exact_vectors(ctx, saved, film, (0, 5))
     assert len(asked) == 2 and len(asked[1]) == 1  # only the line that moved
+
+
+def test_a_name_without_good_support_goes_to_the_review_list():
+    from types import SimpleNamespace
+
+    from app.assistant.recognition import verdicts
+
+    sure = who_speaks.SURE
+    cues = [SimpleNamespace(id=x, character="a") for x in ("fits", "thin", "other", "kept")]
+    seen = {"fits": {"measured": "a", "lead": sure + 0.1}, "thin": {"measured": "a", "lead": sure / 2}, "other": {"measured": "b", "lead": sure + 0.1},
+            "kept": {"measured": "b", "lead": sure, "confirmed": True}}
+    done = verdicts(cues, seen, {})
+    assert done["undecided"] == ["fits", "thin", "other"]
+    assert done["open"] == ["thin", "other"]  # what a person confirmed is never asked again
+    seen["thin"]["lead"] = seen["fits"]["lead"]
+    assert verdicts(cues[1:2], seen, {"thin": "a"})["open"] == []

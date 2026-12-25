@@ -211,7 +211,7 @@ def judge(ctx: JobContext, movie: Movie, cues: list, seen: dict[str, dict]) -> t
 def verdicts(cues: list, seen: dict[str, dict], said: dict[str, str]) -> dict:
     """Proposal in the form of the speaker task. ``sure``: measurement and conversation name the same person, and the
     measurement has a clear lead. 166 of 170 such lines were right on labelled film lines; without the lead 182 of 195 (docs/DUBBING_ACCEPTANCE.md)."""
-    out: dict = {"speakers": {}, "confirmed": [], "sure": [], "undecided": []}
+    out: dict = {"speakers": {}, "confirmed": [], "sure": [], "undecided": [], "open": []}
     for c in cues:
         e = seen[c.id]
         if e.get("confirmed"):
@@ -229,6 +229,8 @@ def verdicts(cues: list, seen: dict[str, dict], said: dict[str, str]) -> dict:
             out["speakers"][c.id] = {"from": c.character, "to": who}
             if e["sure"]:
                 out["sure"].append(c.id)
+        if c.id in out["undecided"] and (e["measured"] != c.character or e["lead"] < who_speaks.SURE):
+            out["open"].append(c.id)  # the name in the project has no good support: it goes to the Review Center
     return out
 
 

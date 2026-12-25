@@ -27,10 +27,12 @@ from pathlib import Path
 import httpx
 
 from ..config import Settings
-from . import ProviderError, native
+from . import NoRoom, ProviderError, native
 
 log = logging.getLogger(__name__)
 MODEL_ID = "openbmb/VoxCPM2"
+RESTART_WAIT_S = 300.0  # for the Windows voice program to be there again
+_worked: set[str] = set()  # Windows programs that have answered in this process
 LICENSE = "VoxCPM2 (OpenBMB) Apache-2.0 — AI-generated voice"
 
 # Emotion presets -> English control phrases (VoxCPM2 follows English descriptions best; used for any language)
@@ -118,6 +120,7 @@ def synth_sentence(
     cfg: float | None = None,
     steps: int | None = None,
     seed: int | None = None,
+    check: Callable[[], None] | None = None,
 ) -> tuple[Path, dict]:
     """One request to the service; returns (cached wav path, stats). Cached by every input."""
     cfg = settings.voxcpm_cfg if cfg is None else cfg
@@ -145,10 +148,14 @@ def synth_sentence(
         "prompt_wav_b64": _b64(ref) if ref and ref_text and not control else None,
         "prompt_text": (ref_text or None) if not control else None,
     }
+    _wait_for_program(settings, check)
     url = base_url(settings)
     gpu_error = ""
     try:
-        r = httpx.post(url + "/synthesize", json=body, timeout=settings.voxcpm_timeout)
+        r = _ask(settings, url, body, check)
+        if r is None:  # the program ended in the middle; it is there again, or the container takes over
+            url = base_url(settings)
+            r = httpx.post(url + "/synthesize", json=body, timeout=settings.voxcpm_timeout)
         if r.status_code == 500 and url != settings.voxcpm_url:  # e.g. another program took the card's memory
             log.warning("GPU voice service failed (%s); using the CPU one", r.text[:200])
             native.failed(url)
@@ -187,6 +194,53 @@ def synth_sentence(
     tmp.replace(out)
     meta.write_text(json.dumps(stats), encoding="utf-8")
     return out, {**stats, "cached": False}
+
+
+def _wait_for_program(settings: Settings, check: Callable[[], None] | None) -> None:
+    """The Windows voice program worked in this job and is gone: it is started again when the Windows helper runs, and the job waits for it.
+    A program nobody has used here is not started."""
+    from .. import heavy, hosthelper
+
+    gpu = gpu_url(settings)
+    if not gpu or gpu not in _worked or native.choose("", gpu, "model_present"):
+        return
+    log.warning("the Windows voice program does not answer any more")
+    try:
+        hosthelper.request(settings, "start", ["voxcpm"])
+    except (hosthelper.HelperError, ValueError, OSError) as e:
+        log.info("it is not started from here: %s", type(e).__name__)
+    if not heavy.wait_until(settings, "The Windows voice program", lambda: bool(native.choose("", gpu, "model_present", max_age=2.0)), check, RESTART_WAIT_S):
+        _worked.discard(gpu)  # from now on the container, when there is one
+
+
+def _ask(settings: Settings, url: str, body: dict, check: Callable[[], None] | None) -> httpx.Response | None:
+    """The answer of the service. While the PC is short of memory the other models leave and the job waits. None: the Windows program ended."""
+    from .. import heavy
+
+    found: list[httpx.Response] = []
+
+    def answered() -> bool:
+        r = httpx.post(url + "/synthesize", json=body, timeout=settings.voxcpm_timeout)
+        if r.status_code == 503 and "free memory" in r.text:
+            if not found:
+                heavy.free_others(settings, "voxcpm")
+            found[:] = [r]
+            return False
+        found[:] = [r]
+        return True
+
+    try:
+        if not heavy.wait_until(settings, "Free memory", answered, check) and heavy.waits():
+            raise NoRoom(f"{found[0].text[:200]} The job waited {heavy.ROOM_WAIT_S / 60:.0f} minutes. Start it again later: finished voices are kept.")
+    except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError):
+        if url != gpu_url(settings) or url not in _worked:
+            raise
+        native.lost(url)
+        _wait_for_program(settings, check)
+        return None
+    if url == gpu_url(settings) and found[0].status_code == 200:
+        _worked.add(url)
+    return found[0]
 
 
 def _duration(path: Path) -> float:
@@ -247,6 +301,7 @@ def synthesize(
                 cfg=cfg,
                 steps=steps,
                 seed=seed,
+                check=check,
             )
             pieces.append(p)
             stats.append(st)

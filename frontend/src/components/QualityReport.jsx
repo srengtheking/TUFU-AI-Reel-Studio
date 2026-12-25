@@ -76,6 +76,7 @@ export default function QualityReport({ report, url, jumpTo }) {
               <li key={x.start}>
                 {fmtTime(x.start)} - {fmtTime(x.end)}
                 {x.text && " · " + x.text}
+                {x.partly && " · " + t("aq_missing_part")}
               </li>
             ))}
           </ul>

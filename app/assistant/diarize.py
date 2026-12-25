@@ -127,6 +127,8 @@ def cluster(
         confidence[i] = round(
             0.75 * sure + 0.25 * max(0.0, min(1.0, top)) * (sure >= 1), 3
         )
+        if len({voice[k] for k in keep}) == 1:
+            confidence[i] = min(confidence[i], 0.6)  # with one voice nothing was compared
         if length[row] < 0.5:
             confidence[i] = min(confidence[i], 0.6)
     order_seen: list[int] = []

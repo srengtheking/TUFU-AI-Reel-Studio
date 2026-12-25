@@ -290,7 +290,9 @@ def annotate(lines: list[dict], turns: list[dict]) -> dict:
     labels, emotions = {}, {}
     first = 0
     latest = 0.0
-    for i, line in enumerate(lines):
+    order = sorted(range(len(lines)), key=lambda i: lines[i]["start"])
+    for at, i in enumerate(order):
+        line = lines[i]
         while first < len(turns) and turns[first]["end"] <= line["start"]:
             first += 1
         matches = []
@@ -300,7 +302,7 @@ def annotate(lines: list[dict], turns: list[dict]) -> dict:
                 break
             matches.append(t)
         overlap = latest > line["start"] or (
-            i + 1 < len(lines) and lines[i + 1]["start"] < line["end"]
+            at + 1 < len(order) and lines[order[at + 1]]["start"] < line["end"]
         )
         latest = max(latest, line["end"])
         length: dict = {}

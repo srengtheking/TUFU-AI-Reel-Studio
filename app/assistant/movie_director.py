@@ -45,7 +45,7 @@ from .movie_dubbing import (
     require_project,
     source_key,
 )
-from .timing import Place, arrange
+from .timing import Place, arrange, paced
 from .translate import wrong_letters
 
 router = APIRouter(prefix="/api/assistant/dubbing-projects")
@@ -134,7 +134,8 @@ def times(movie: Movie) -> dict[str, float]:
 def placement(movie: Movie, seconds: dict[str, float]) -> dict[str, Place | None]:
     """Where the finished takes go in the film. A line without a take keeps its own time."""
     ordered = sorted(movie.lines, key=lambda x: x.start)
-    return {c.id: place for c, place in zip(ordered, arrange([(c.start, c.end, seconds.get(c.id)) for c in ordered], speakers=[c.character for c in ordered]), strict=True)}
+    places = arrange([(c.start, c.end, seconds.get(c.id)) for c in ordered], speakers=[c.character for c in ordered], syllables=[paced(c) for c in ordered])
+    return {c.id: place for c, place in zip(ordered, places, strict=True)}
 
 
 def take_input(line: Line, glossary: dict[str, str]) -> str:
@@ -1327,6 +1328,16 @@ def run_voices(ctx: JobContext) -> tuple[list[str], dict]:
             continue
         lines[i] = as_line(cue, actors[cue.character])
         lines[i].room = allowed[cue.id] - (cue.end - cue.start)
+    if ctx.settings.dub_whole_turns:
+        # The neighbours come from the whole film, also when only one line is asked for. The render then finds the same recordings.
+        from .turns import GIVEN, give_turns
+
+        whole = {str(x.cue_id): x for c in movie.lines if c.character in actors and usable(c.text) and len(c.text) <= 500 for x in [as_line(c, actors[c.character])]}
+        give_turns(list(whole.values()))
+        for line in lines.values():
+            if found := whole.get(str(line.cue_id)):
+                for name in GIVEN:
+                    setattr(line, name, getattr(found, name))
     done = 0
     streaks = {True: 0, False: 0}  # online and local voices fail for different reasons
 

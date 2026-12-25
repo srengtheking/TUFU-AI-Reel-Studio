@@ -66,6 +66,7 @@ class Settings:
     voxcpm_url: str = ""
     voxcpm_gpu_url: str = "auto"  # the same service on Windows with the GPU; used while it runs (providers/native.py)
     voxcpm_timeout: int = 1200  # seconds per sentence request (CPU inference is slow)
+    dub_whole_turns: bool = False  # a film character speaks the neighbouring lines of a scene in one go (assistant/turns.py)
     voxcpm_cfg: float = 2.0
     voxcpm_steps: int = 10
     voxcpm_unload_ollama: bool = True  # free Ollama's RAM before VoxCPM loads
@@ -317,6 +318,7 @@ def get_settings() -> Settings:
         voxcpm_url=_loopback(os.getenv("VOXCPM_URL", "").strip().rstrip("/")),
         voxcpm_gpu_url=os.getenv("VOXCPM_GPU_URL", "auto").strip().rstrip("/") or "auto",
         voxcpm_timeout=int(os.getenv("VOXCPM_TIMEOUT", "1200") or 1200),
+        dub_whole_turns=_bool("DUB_WHOLE_TURNS", False),
         voxcpm_cfg=float(os.getenv("VOXCPM_CFG", "2.0") or 2.0),
         voxcpm_steps=int(os.getenv("VOXCPM_STEPS", "10") or 10),
         voxcpm_unload_ollama=os.getenv("VOXCPM_UNLOAD_OLLAMA", "true").strip().lower()

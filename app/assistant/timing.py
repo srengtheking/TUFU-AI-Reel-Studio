@@ -7,6 +7,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ..media import khmer_dict
+
 LEAD_S = 0.4  # a voice may start this much before the original. Subtitles read from the picture are no more exact than that
 LATE_S = 0.4
 CHAIN_S = 0.9  # a sentence cut into several subtitles is one breath of one person: its later parts may move this far
@@ -19,6 +21,8 @@ GAP_S = 0.06
 STEP_S = 0.05
 MAX_TEMPO = 1.15
 SLOWEST = 0.92
+LIVELY = 6.6  # syllables a second. A recording that came out slower than this is played a little faster: the owner chose it by ear
+LIVELIER = 1.08
 TEMPOS = (1.0, 1.05, 1.1, MAX_TEMPO)
 SKIPPED = 1000.0
 
@@ -45,9 +49,10 @@ def arrange(
     lines: Sequence[tuple[float, float, float | None]],
     until: float = float("inf"),
     speakers: Sequence[object] = (),
+    syllables: Sequence[int] = (),
 ) -> list[Place | None]:
     """``lines``: start, end and spoken seconds of each line, sorted by start. No take yet: the line keeps its own time.
-    ``speakers``: who says each line, when known.
+    ``speakers``: who says each line, when known. ``syllables``: of each line, when a slow recording may be played a little faster.
 
     The best placement of the whole film: as many lines as possible, then the least moving and speeding. ``None`` means that a line
     does not fit whatever its neighbours do, so its text must become shorter. Nothing is ever cut.
@@ -56,6 +61,7 @@ def arrange(
     froms: list[np.ndarray] = []
     before_cost, before_end = np.zeros(1), np.full(1, -np.inf)
     states = len(SHIFT) + 1  # the last one: not placed
+    latest = -np.inf  # the end of every line so far in the film: a long one may reach over a short one into the third
     for i, (start, end, seconds) in enumerate(lines):
         begin = start + SHIFT
         if seconds is None:
@@ -85,7 +91,8 @@ def arrange(
             )
             need = seconds / (end - start)
         # Two people who speak at once in the film may do so in the dub, no longer than there.
-        overlap = max(0.0, lines[i - 1][1] - start) if i else 0.0
+        overlap = max(0.0, latest - start) if i else 0.0
+        latest = max(latest, end)
         order = np.argsort(before_end, kind="stable")
         ends, sofar = before_end[order], before_cost[order]
         least = np.minimum.accumulate(sofar)
@@ -100,10 +107,8 @@ def arrange(
         came = order[which[np.maximum(found, 0)]]
         best = int(np.argmin(before_cost))
         before_cost = np.append(total, before_cost[best] + SKIPPED - min(need, 20.0))
-        # Room behind the line before still belongs to it.
-        before_end = np.append(
-            stop, -np.inf if before_end[best] == -np.inf else before_end[best]
-        )
+        # Room behind the lines before still belongs to them, also when this short one ends earlier.
+        before_end = np.append(np.maximum(stop, before_end[came]), before_end[best])
         froms.append(np.append(came, best))
         costs.append(before_cost)
     out: list[Place | None] = [None] * len(lines)
@@ -116,7 +121,22 @@ def arrange(
             )
         state = int(froms[i][state])
     _calm(lines, out)
+    if syllables:
+        _liven(lines, syllables, out)
     return out
+
+
+def paced(line) -> int:
+    """Syllables of a spoken line. 0 for a recording a person supplied: nobody asked to play that one faster."""
+    return 0 if line.recording else khmer_dict.syllables(line.text)
+
+
+def _liven(lines: Sequence[tuple[float, float, float | None]], syllables: Sequence[int], out: list[Place | None]) -> None:
+    """The voice model speaks the same words up to a fifth slower or faster by chance. Only shortens, so every line keeps its place."""
+    for i, (place, (_, _, seconds), size) in enumerate(zip(out, lines, syllables, strict=True)):
+        if place and seconds and size:
+            wanted = LIVELY * seconds / size
+            out[i] = Place(place.start, round(max(place.tempo, min(wanted, place.tempo * LIVELIER, MAX_TEMPO)), 3))
 
 
 def _calm(lines: Sequence[tuple[float, float, float | None]], out: list[Place | None]) -> None:

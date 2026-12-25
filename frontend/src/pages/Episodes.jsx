@@ -4,6 +4,7 @@ import {
   LuArrowLeft,
   LuCheck,
   LuDownload,
+  LuPencil,
   LuRefreshCw,
   LuScissors,
   LuSend,
@@ -21,6 +22,7 @@ import {
   Segmented,
   VideoPlayer,
 } from "../components/kit.jsx";
+import ScriptEditor from "../components/ScriptEditor.jsx";
 import DailyProduction from "../components/DailyProduction.jsx";
 import WorkMode from "../components/WorkMode.jsx";
 import {
@@ -257,7 +259,7 @@ function Texts({ part, save }) {
   );
 }
 
-function Episode({ part, last, busy, act, make, move, telegram }) {
+function Episode({ part, last, busy, act, make, move, telegram, script, editing }) {
   const { t } = useI18n();
   const [end, setEnd] = useState("");
   const [show, open] = useState(false);
@@ -319,6 +321,17 @@ function Episode({ part, last, busy, act, make, move, telegram }) {
           <p className="small">{t("ep_who_open", { n: part.who_open })}</p>
         )}
         <div className="row gap wrap">
+          {script && (
+            <Button
+              small
+              variant="secondary"
+              icon={LuPencil}
+              aria-expanded={editing}
+              onClick={script}
+            >
+              {t("ep_script")}
+            </Button>
+          )}
           {video && (
             <Button
               small
@@ -447,6 +460,9 @@ function Manager({ id, back }) {
   const [online, agree] = useState(false);
   const [source, choose] = useState("");
   const [division, divide] = useState(null);
+  const [script, setScript] = useState("");
+  const [unsaved, dirty] = useState(false);
+  const [list, filter] = useState("all");
   const kind = source || (plan?.project_id ? "project" : "original");
   useEffect(() => {
     divide(null);
@@ -473,14 +489,14 @@ function Manager({ id, back }) {
         json: { revision: plan.revision, minutes: plan.minutes, ...body },
       }),
     );
-  const make = (parts) =>
+  const make = (parts, from = kind) =>
     run(async () => {
       if (!rights) throw new Error(t("ep_need_rights"));
       await api(`${root}/${id}/make`, {
         method: "POST",
         json: {
-          source: kind,
-          film_job: kind === "film" ? plan.films[0] : null,
+          source: from,
+          film_job: from === "film" ? plan.films[0] : null,
           parts,
           authorized: rights,
           online_voice: online,
@@ -507,6 +523,22 @@ function Manager({ id, back }) {
     if (await ask(t("ep_delete_sure"), { danger: true }))
       if (await run(() => api(`${root}/${id}`, { method: "DELETE" }))) back();
   }
+  /** Open the script of an episode, or close it with "". Unsaved words are never lost without a question. */
+  async function openScript(part) {
+    if (unsaved && !(await ask(t("se_discard_sure"), { danger: true }))) return;
+    dirty(false);
+    setScript(part);
+  }
+  const LISTS = {
+    all: () => true,
+    ready: (x) => x.state === "done" && !x.review,
+    pending: (x) => x.state !== "done",
+    approved: (x) => x.review === "approved",
+  };
+  const chosen = plan?.parts.find((x) => x.id === script);
+  const film = Object.entries(chosen?.downloads || {}).find(([name]) =>
+    name.endsWith(".mp4"),
+  )?.[1];
   const done =
     plan?.parts.filter((x) => x.state === "done" && !x.held).length || 0;
   const open =
@@ -525,7 +557,9 @@ function Manager({ id, back }) {
             : ""
         }
       >
-        <Button variant="ghost" icon={LuArrowLeft} onClick={back}>
+        <Button variant="ghost" icon={LuArrowLeft} onClick={async () => {
+            if (!unsaved || (await ask(t("se_discard_sure"), { danger: true }))) back();
+          }}>
           {t("back")}
         </Button>
       </PageHead>
@@ -655,12 +689,28 @@ function Manager({ id, back }) {
                     </div>
                   </div>
                 </Card>
+                <div className={chosen ? "se-split" : undefined}>
                 <section className="stack" aria-label={t("n_episodes")}>
-                  {plan.parts.map((x, i) => (
+                  <Segmented
+                    label={t("rc_show")}
+                    value={list}
+                    onChange={filter}
+                    options={Object.keys(LISTS).map((k) => ({
+                      value: k,
+                      label: `${t(`ep_l_${k}`)} (${plan.parts.filter(LISTS[k]).length})`,
+                    }))}
+                  />
+                  {plan.parts.filter(LISTS[list]).map((x) => (
                     <Episode
                       key={x.id}
                       part={x}
-                      last={i === plan.parts.length - 1}
+                      last={x.id === plan.parts.at(-1).id}
+                      editing={script === x.id}
+                      script={
+                        plan.project_id
+                          ? () => openScript(script === x.id ? "" : x.id)
+                          : null
+                      }
                       busy={busy}
                       make={make}
                       move={move}
@@ -683,6 +733,21 @@ function Manager({ id, back }) {
                     />
                   ))}
                 </section>
+                {chosen && plan.project_id && (
+                  <ScriptEditor
+                    key={chosen.id}
+                    project={plan.project_id}
+                    part={chosen}
+                    video={film}
+                    rights={rights}
+                    online={online}
+                    busy={busy}
+                    make={(parts) => make(parts, "project")}
+                    close={() => openScript("")}
+                    dirty={dirty}
+                  />
+                )}
+                </div>
               </>
             )}
           </div>

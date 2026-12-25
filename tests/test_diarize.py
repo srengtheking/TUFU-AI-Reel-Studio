@@ -42,6 +42,12 @@ def test_short_or_doubtful_samples_are_left_to_a_person():
     assert cluster([None, []], [1.0, 1.0])["labels"] == [None, None]
 
 
+def test_a_single_voice_was_compared_with_nobody():
+    _, samples, _ = film(1, 12, 0.4)
+    found = cluster(samples, [2.0] * len(samples))
+    assert set(found["labels"]) == {1} and max(found["confidence"]) < 0.75  # below the line at which nobody looks any more
+
+
 def test_utterances_end_at_sentences_and_pauses():
     found = utterances([(0, 0.4, " Get"), (0.4, 0.8, " up."), (1.6, 2.0, " Emo"), (3.4, 3.9, " Run!")])
     assert [x["text"] for x in found] == ["Get up.", "Emo", "Run!"]

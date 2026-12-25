@@ -149,6 +149,16 @@ def test_khmer_episodes_are_made_one_by_one_from_one_project(client, run_jobs, f
         samples = [json.loads(x["payload"]) for x in db.execute("SELECT payload FROM dub_checkpoints WHERE project=? AND stage='sample'", (pid,))]
     assert [x["cue"] for x in samples] == [heard[0]["id"]] and (settings.data_dir / "dubbing" / pid / "takes" / samples[0]["file"]).is_file()
     assert review["decisions"] == {"accepted": 1, "rejected": 0} and review["scenes"][0]["accepted"] == 1
+    # The same words spoken again: the copy still holds the old take, so its marks and an acceptance no longer count for this line.
+    two = path + f"/review/{heard[1]['id']}"
+    client.post(two + "/again", json={"authorized": True, "online_voice": True})
+    run_jobs()
+    again = next(x for x in client.get(path + "/review").json()["lines"] if x["id"] == heard[1]["id"])
+    assert again["class"] == "open" and not again["playable"] and not again["flags"] and again["late"] is None
+    assert client.put(two, json={"verdict": "accepted"}).status_code == 200
+    with session(settings) as db:  # the old take is not kept in the name of the new one
+        assert db.execute("SELECT COUNT(*) FROM dub_checkpoints WHERE project=? AND stage='sample'", (pid,)).fetchone()[0] == 1
+    client.put(two, json={"verdict": ""})
     movie = client.get(path).json()["movie"]
     next(x for x in movie["lines"] if x["id"] == heard[0]["id"])["text"] = "អរគុណច្រើន។"
     assert client.put(path, json=movie).status_code == 200

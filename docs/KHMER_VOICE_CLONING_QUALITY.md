@@ -41,6 +41,14 @@ So only a deep voice gets the lead-in unasked. "Words understood" comes from spe
 
 No take was really whispered or shouted. The deep voice still jumped up by 5 to 8 semitones in two of the five lines, with and without a feeling: this comes from the start value and the line, not from the feeling. Better choice between takes is the only cure found.
 
+**What VoxCPM2 cannot do (V7.1, 2026-12-24, measured by machine only).**
+
+- **It does not hold a deep voice at its pitch.** Takes of the same sentence differ by up to 11 semitones, only from the start value. Five lines, two takes each: spoken as now, behind a lead-in, or continuing the reference recording were off by 2.6, 2.8 and 3.5 semitones in the middle. No way of asking is clearly better, and the plain way keeps the best likeness (0.76 against 0.66 and 0.72).
+- **Shifting the pitch afterwards makes another person.** The likeness fell from 0.62 to 0.32, and none of 31 lines got better. It is not used.
+- So the cure is choosing: a line far from its voice gets up to four more takes, and the best one is kept only if it is worse on no side. Most lines off their pitch still have a good likeness: the same voice with a higher melody.
+- **Takes shorter than one second** never had a likeness, so a good short take could not replace a bad long one. They are now played in a loop for the comparison: 95 % of short pieces are given to the right voice.
+- Feelings remain a wish. There is no parameter for whispering, shouting or crying.
+
 The owner found the first English-to-Khmer Sintel stock-voice review inadequate for naturalness, phrasing and emotion. A second stock-voice mix awaits review. Neither is a cloning benchmark. No explicit authorization to clone the Sintel performers was supplied. Translation accuracy, voice similarity, emotion fidelity and separation quality remain unscored.
 
 The isolated tests in `tests/test_episode_voices.py` exercise track selection, grouping, consent and reference quality with harmonic audio and simulated ECAPA. After a frontend build, `node tests/episode_browser.mjs` checks extraction, preset creation and line assignment in Chrome. It uses a separate temporary data directory and never synthesizes a voice.

@@ -246,6 +246,23 @@ Lines with a clear lead: 320 of 339 right (94 %). 95 % is close and **not reache
 - V7 places lines on the same exact times it is measured with. Whether they fit the mouth needs an eye.
 - Nobody who speaks Khmer has listened yet.
 
+## Episodes 1 to 3 with V7.1 (2026-12-24)
+519 lines, all VoxCPM2 with designed voices, none blocked, picture stream identical. Per episode, with all timestamps: [V7_1_REPORT.md](../V7_1_REPORT.md).
+
+| | V7 | V7.1 |
+|---|---|---|
+| Starts over 0.5 s off | 1 | 1 |
+| Ends over 0.5 s off | 31 | 22 |
+| Lines faster than 1.05 (limit 1.15) | 90 | 81 |
+| Over 4 semitones off the own voice | 31 | 20 |
+| Hard to understand (< 0.7) | 55 | 42 |
+| Low likeness (< 0.45), 436 lines measured in both | 25 | 22 |
+
+- Low likeness over all measured lines rises from 25 to 53, because V7.1 also measures 80 very short lines that V7 left out. Compare only what both versions measured.
+- Speakers on 47 newly labelled lines (labels by Claude): 83.0 % automatic. The known set (91.6 %) looks better than new material. 95 % is not reached.
+- The trace of the original at EP3 8:05.3 is quieter (14 to 24 dB below the film), not gone.
+- **The owner listened and did not accept it:** voices not good in 7 of 7 judged clips, timing in 6, words in 4, background in 2 (better than V7 in 5). Better figures did not mean a better result.
+
 ## Not verified
 
 - Real crying, whispering, fighting and people talking at the same time.

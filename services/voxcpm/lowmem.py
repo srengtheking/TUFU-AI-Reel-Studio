@@ -65,6 +65,9 @@ class BF16Embedding(nn.Module):
         return F.embedding(ids, self.weight, self.padding_idx).float()
 
 
+SHORT_LETTERS = 140  # 420 tokens; the reference voice takes up to 190, and the speech 6 a second
+
+
 class Int8Linear(nn.Module):
     """GPU: weights stored in int8 (one scale per output channel), turned back into bf16 for each calculation."""
 
@@ -137,6 +140,23 @@ def return_file_pages() -> None:
     kernel.SetProcessWorkingSetSize(kernel.GetCurrentProcess(), everything, everything)
 
 
+def fit_buffer(model, letters: int, longest: int) -> int:  # type: ignore[no-untyped-def]
+    """The buffer of the language models for this text. Khmer takes 3 tokens a letter. With 2048 for every line the model needed 4157 MB of a 4 GB
+    card and a line took 15 to 75 s; with 1024 it is 3600 MB and 5 to 14 s, and the sound is the same."""
+    from voxcpm.model.utils import get_dtype
+
+    tts = model.tts_model
+    size = min(longest, 1024 if letters <= SHORT_LETTERS else longest)
+    if getattr(tts, "tufu_buffer", None) != size:
+        for lm in (tts.base_lm, tts.residual_lm):
+            lm.kv_cache = None
+        torch.cuda.empty_cache()
+        for lm in (tts.base_lm, tts.residual_lm):
+            lm.setup_cache(1, size, tts.device, get_dtype(tts.config.dtype))
+        tts.tufu_buffer = size
+    return size
+
+
 def generate_lowmem(model, **kwargs):  # type: ignore[no-untyped-def]
     """Like ``VoxCPM.generate`` but decodes audio in streaming chunks (official generate_streaming),
     which avoids the large float32 AudioVAE decode of the whole sentence at once."""
@@ -185,10 +205,39 @@ def _wrap(model):  # type: ignore[no-untyped-def]
     return obj
 
 
+class Tensors:
+    """A safetensors file, one tensor at a time. The library maps the whole file, and Windows counts all 4.6 GB of it as memory in use."""
+
+    TYPES = {"BF16": torch.bfloat16, "F16": torch.float16, "F32": torch.float32, "I64": torch.int64, "I32": torch.int32, "BOOL": torch.bool}
+
+    def __init__(self, path: Path):
+        self.file = open(path, "rb")  # noqa: SIM115 - closed by __exit__
+        size = int.from_bytes(self.file.read(8), "little")
+        self.table = {k: v for k, v in json.loads(self.file.read(size)).items() if k != "__metadata__"}
+        self.begin = 8 + size
+
+    def __enter__(self) -> Tensors:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.file.close()
+
+    def keys(self) -> list[str]:
+        return list(self.table)
+
+    def get_tensor(self, name: str) -> torch.Tensor:
+        x = self.table[name]
+        a, b = x["data_offsets"]
+        self.file.seek(self.begin + a)
+        data = bytearray(b - a)
+        if self.file.readinto(data) != b - a:
+            raise OSError(f"The model file ends inside {name}")
+        return torch.frombuffer(data, dtype=self.TYPES[x["dtype"]]).reshape(x["shape"])
+
+
 def load_model_cuda(path: str, mode: str = "int8-lm", max_length: int = 2048, log=print):  # type: ignore[no-untyped-def]
     """VoxCPM2 on a 4 GB NVIDIA card: the two language models in int8, everything else in the checkpoint's own bf16, the
     audio decoder in float32. Tensors go to the card one at a time, so neither RAM nor VRAM ever holds a second copy."""
-    from safetensors import safe_open
     from voxcpm.model.voxcpm2 import VoxCPM2Model
 
     if mode not in ("int8-lm", "bf16"):
@@ -198,7 +247,7 @@ def load_model_cuda(path: str, mode: str = "int8-lm", max_length: int = 2048, lo
         model = VoxCPM2Model(cfg, tok, vae, None, device="cuda")
     n_q = n_b = 0
     read = 0
-    with safe_open(str(Path(path) / "model.safetensors"), "pt", device="cpu") as f:
+    with Tensors(Path(path) / "model.safetensors") as f:
         keys = set(f.keys())
         for name, mod in list(model.named_modules()):
             if name.startswith("audio_vae") or not isinstance(mod, (nn.Embedding, nn.Linear)) or not mod.weight.is_meta:

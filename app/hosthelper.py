@@ -62,6 +62,12 @@ def gpu(settings: Settings) -> dict | None:
     }
 
 
+def memory(settings: Settings) -> dict:
+    """Free memory of the Windows PC in GB: ``ram_free_gb`` and ``free_gb`` (with the page file). Empty without a running helper."""
+    m = _status(settings).get("memory")
+    return m if isinstance(m, dict) and isinstance(m.get("free_gb"), (int, float)) else {}
+
+
 def _pending(settings: Settings) -> dict | None:
     r = _read(settings, "request.json")
     return r if r and abs(time.time() - float(r.get("at") or 0)) < PICKUP_S else None

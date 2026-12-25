@@ -45,7 +45,7 @@ const SHOW = {
 
 /** What the automatic checks say next to what a person decided. Only the person can accept a line. */
 /** Both sounds on one time axis. The band is the time in which the original speech is. */
-function Wave({ url }) {
+export function Wave({ url }) {
   const { t } = useI18n();
   const [data, setData] = useState(null);
   const [error, fail] = useState(null);

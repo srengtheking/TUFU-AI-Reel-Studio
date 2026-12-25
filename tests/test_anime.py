@@ -149,6 +149,58 @@ def test_unclear_lines_are_spoken_again_and_exchanged_only_when_clearer(client, 
     assert (long["selected"], long["class"]) == ((2, "repaired") if clearer else (1, "review")) and short["class"] == "review"
 
 
+@pytest.mark.usefixtures("spoken_alone")
+@pytest.mark.parametrize(("good", "takes"), [(3, 3), (4, 4), (9, 5)])
+def test_a_line_off_its_own_pitch_gets_more_takes_until_one_is_near(client, settings, media_dir, run_jobs, monkeypatch, good, takes):
+    from app.assistant import anime
+    from app.assistant import dub_quality as qc
+
+    text = "យើងនឹងជួបគ្នានៅថ្ងៃស្អែក។"
+    preset = VoicePresetRepo(settings).add({"name": "test", "engine": "voxcpm", "lang": "km", "design": "warm"})
+    body = {"asset_id": upload(client, media_dir / "long.mp4")["id"], "authorized": True, "title": "test", "quality": True,
+            "lines": [{"speaker": "A", "preset": preset["id"], "emotion": "happy", "start": 1, "end": 4, "text": text}]}
+    spoken = []
+
+    def synth(s, words, lang, path, **kw):
+        if words != anime.ANCHOR:
+            spoken.append(kw["seed"])
+        return tts.TTSResult(media_dir / "music.wav", 3)
+
+    monkeypatch.setattr(voxcpm, "status", lambda s: {"model_present": True})
+    monkeypatch.setattr(qc.client, "status", lambda s: {})
+    monkeypatch.setattr(qc.take_check, "flags", lambda *a: [])
+    monkeypatch.setattr(qc.take_check, "sound", lambda x: {"clipped": 0, "moves": 5, "hz": 110 if len(spoken) in (0, good) else 141})
+    monkeypatch.setattr(qc, "_measure", lambda ctx, take, line, voice_hz=None: (setattr(take, "seconds", 3.0), setattr(take, "syllables", 9),
+                        setattr(take, "facts", {"hz": 110 if len(spoken) == good else 141, "voice_hz": 110})))
+    monkeypatch.setattr(voxcpm, "synthesize", synth)
+    monkeypatch.setattr(qc.transcribe, "status", lambda s: {"ready": True})
+    monkeypatch.setattr(qc.transcribe, "transcribe", lambda s, path, lang, **kw: {"segments": [{"text": text}], "model": "mock"})
+    jid = client.post("/api/assistant/anime", json=body).json()["id"]
+    run_jobs()
+    report = client.get("/api/jobs/" + jid).json()["result"]["quality"]
+    assert len(report["lines"][0]["attempts"]) == len(spoken) == takes and report["lines"][0]["selected"] == (good if good <= 5 else 1)
+
+
+def test_the_repeat_sign_and_the_repeated_word_are_the_same():
+    from app.assistant.dub_quality import said_twice, understood
+
+    assert understood("ស៊ុយស៊ុយ", "ស៊ុយ\u200bៗ") == understood("ទៅៗ", "ទៅ ទៅ") == 1  # a name and a word of the dictionary
+    assert said_twice("អត់ទេៗ អញ្ជើញ").count("ទេ") == 2 and understood("ទៅៗ", "មក") < 0.5 and said_twice("ៗ") == ""
+
+
+def test_a_very_short_take_is_played_on_before_the_voice_is_compared(tmp_path):
+    from types import SimpleNamespace
+
+    from app.assistant import dub_quality as qc
+
+    ctx = SimpleNamespace(ffmpeg=lambda a: subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, a)], check=True))
+    for name, seconds, after in (("short", 0.5, 1.6), ("long", 1.2, 1.2)):
+        file = tmp_path / f"{name}.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"sine=d={seconds}", str(file)], check=True)
+        qc._long_enough(ctx, file)
+        assert qc.media_info(file).duration == pytest.approx(after, abs=0.03)
+
+
 def test_quality_report_only(client, media_dir, run_jobs, monkeypatch):
     from app.assistant import dub_quality as qc
 

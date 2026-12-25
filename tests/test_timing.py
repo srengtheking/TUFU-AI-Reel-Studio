@@ -2,7 +2,9 @@
 import random
 import time
 
-from app.assistant.timing import GAP_S, LATE_S, LEAD_S, MAX_TEMPO, RUN_S, SLOWEST, arrange
+import pytest
+
+from app.assistant.timing import GAP_S, LATE_S, LEAD_S, LIVELIER, MAX_TEMPO, RUN_S, SLOWEST, arrange, paced
 
 
 def test_a_line_that_fits_is_left_alone():
@@ -42,6 +44,16 @@ def test_one_sentence_in_three_subtitles_is_one_breath():
 def test_people_who_speak_at_once_may_still_do_so():
     places = arrange([(0, 3, 3.0), (1, 2, 1.0)])
     assert all(places) and places[1].start == 1
+
+
+def test_a_long_line_reaches_over_a_short_one_into_the_third():
+    # The first voice runs on beyond its own end. The second is short and inside it, the third begins when the first has ended in the film.
+    lines = [(0, 4, 4.6), (1, 1.5, 0.5), (4.0, 6.0, 1.8)]
+    first, second, third = arrange(lines)
+    assert abs(second.start - 1) <= LATE_S and third.start + 1e-6 >= first.start + 4.6 / first.tempo
+    # And two people who really speak at once keep that, also with a third line between them.
+    places = arrange([(0, 4, 4.0), (1, 1.5, 0.5), (3, 5, 2.0)])
+    assert [p.start for p in places] == [0, 1, 3]
 
 
 def test_a_long_film_is_placed_in_order_within_the_limits():
@@ -110,3 +122,20 @@ def test_short_sentence_is_stretched_a_little_but_never_into_the_next_voice():
     assert alone.tempo == SLOWEST
     assert tight.start + 1.95 / tight.tempo <= 5.001
     assert last.tempo == 1.0
+
+
+def test_a_slow_recording_is_played_a_little_faster_and_a_quick_one_is_left_alone():
+    lines = [(0, 3, 2.9), (4, 7, 1.5)]
+    slow, quick = arrange(lines, syllables=[12, 14])
+    before = arrange(lines)
+    assert slow.tempo == pytest.approx(before[0].tempo * LIVELIER, abs=0.002)  # 4.1 syllables a second
+    assert quick == before[1] and [p.start for p in (slow, quick)] == [p.start for p in before]
+
+
+def test_a_recording_a_person_supplied_is_not_played_faster():
+    from types import SimpleNamespace
+
+    line = SimpleNamespace(text="រង់ចាំខ្ញុំ", recording=None)
+    assert paced(line) > 0
+    line.recording = "a" * 32
+    assert paced(line) == 0 and arrange([(1, 3, 1.0)], syllables=[paced(line)]) == arrange([(1, 3, 1.0)])

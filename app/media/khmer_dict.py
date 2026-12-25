@@ -69,6 +69,14 @@ def unknown(text: str, names: tuple[str, ...] = ()) -> tuple[float, list[str]]:
     return round(bad / total, 3) if total else 0.0, list(dict.fromkeys(found))
 
 
+def last_word(text: str) -> str:
+    """What the sign ៗ behind this text repeats: the last word of the dictionary, or everything since the last gap (a name)."""
+    text = re.split(r"[\s\u200b]", text)[-1]
+    runs = _RUN.findall(text)
+    word, known = _split(runs[-1])[-1] if runs else ("", False)
+    return word if known else text
+
+
 def syllables(text: str) -> int:
     """Written syllable clusters. Speech has a few less, so this is an upper estimate."""
     return sum(len(_CLUSTER.findall(run)) for run in _RUN.findall(_ZW.sub("", text)))
