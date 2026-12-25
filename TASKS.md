@@ -184,7 +184,7 @@ Report: docs/MORNING_DUBBING_REPORT.md. Codex is not installed on this PC, so Cl
 ## After Episodes 1 and 2 are ready (owner, 2026-12-25)
 - [x] Full tests, commit, push (cbdc4b0), rebuild; `/api/health` ok and the episode page opens on port 8090.
 - [x] Deleted three of the four (C: 10 GB, D: 4 GB more free). The list was: the four items the owner approved, nothing else: Docker build cache (`docker builder prune` only); ~~`data-scratch/models`~~ (**never delete: it is a junction to the real `data/models`**, found before the clean-up; it holds no second copy); the two `film.wav` in `data-scratch/phase3/data/gpu/work` and `data-scratch/phase3/data/voiceclean/tmpovunqg6m`; the test-run folders in `.pytest_cache` (keep the loose km-*/review pictures and videos there).
-- [ ] (User) The Drama project exists only in the test studio (`data-scratch/phase3`), the real studio has no dubbing project; decide about copying it and `DUB_WHOLE_TURNS=true` there.
+- [x] The Drama project is in the real studio too (2026-12-25): 27 voices, 9 finished episodes, all recordings as hard links (no extra space), Episodes 1 and 2 with speed C, `DUB_WHOLE_TURNS=true` in `.env`. Database before: `backups/before-drama-20261225`. Two separate projects from now on: work in the real studio.
 - Not approved, keep: `backups/phase3-20261222`, the uv cache, `.venv-oldpc`, `.venv312`.
 
 ## Script editor next to the episodes (owner's design, 2026-12-25)
