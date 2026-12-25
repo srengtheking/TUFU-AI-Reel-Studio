@@ -1861,3 +1861,5 @@ Report with all figures and timestamps: [V7_1_REPORT.md](V7_1_REPORT.md). Databa
 - Second render: his lines 5 to 7 at 140 to 147 Hz, hers 246 to 296 Hz, 0 failed, no trace of the original voice reported, picture identical. Still too deep: his last "Okay" (68 Hz, really that deep; six repeats with the same seed gave the same take).
 - Not solved in general: guessed moods still split the turns of any new film.
 - Tests: `test_turns`, `test_anime`, `test_scene_sound`, `test_voice_cast`, `ruff`; the whole suite was not run.
+- **Owner's verdict on version 2 of the scene (2026-12-25): "All good now".** This covers this one scene (render of plan `7900d251a31a44089f753a1b8bfcd59f`), not a whole episode of the new drama.
+- Next action, on the owner's yes: stop guessed moods from splitting the recordings of a new film. No full episode and no Production Mode without a clear yes.
