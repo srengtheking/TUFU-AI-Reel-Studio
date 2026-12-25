@@ -159,6 +159,15 @@ def join_short(lines: list[dict]) -> list[dict]:
     return out
 
 
+def steady(lines: list[dict]) -> None:
+    """A guessed mood stays a suggestion in ``turns``; it does not become the mood of the line.
+
+    Lines of another mood are recorded apart (turns.py), and 15 lines of one woman came from 10 recordings: the owner heard the voice change.
+    Not empty: the render would guess a mood again for a line without one."""
+    for line in lines:
+        line["emotion"] = "neutral"
+
+
 def _dialogue_voice(ctx: JobContext, src: Path, duration: float, track: int) -> Path | None:
     """The film's dialogue without music, when the local separation model is installed. The final mix reuses this work."""
     if not ctx.settings.voice_cleaner_enabled:
@@ -277,7 +286,9 @@ def run(ctx: JobContext) -> tuple[list[str], dict]:
             line["speaker"] = f"?{i}"
     uncertain = [i for i, x in enumerate(lines, 1) if x["speaker"].startswith("?") or x.get("review")]
     if req.translate:
-        _translate(ctx, lines)
+        _translate(ctx, lines)  # the guessed mood is a hint for the words
+    if req.continuous and req.project_id:
+        steady(lines)
     return [], {"lines": lines, "source": source, "method": result["method"], "uncertain": uncertain,
                 "missing": sum(not x["text"] for x in lines), "title": Path(asset["original_name"]).stem[:120],
                 "known_characters": sorted({x["name"] for x in result.get("known", {}).values()}), "requires_review": True, "unheard": unheard[:200], "separated": bool(voice), "voices": result.get("voices"), "speaker_error": result.get("error", "")}

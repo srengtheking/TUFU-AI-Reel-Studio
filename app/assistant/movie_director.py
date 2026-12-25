@@ -1223,6 +1223,8 @@ def _missing(said: object) -> str:
 def tone(cue: Cue) -> str:
     """The delivery in words, so the dialogue fits the performance."""
     if cue.delivery is None:
+        if cue.emotion in ("", "neutral") and (heard := [t for t in cue.turns if t.emotion]):
+            return max(heard, key=lambda t: t.end - t.start).emotion  # only guessed: good enough for the words, not for the voice
         return cue.emotion
     return voice_director.control(cue.delivery, "voxcpm", cue.emotion).emotion
 

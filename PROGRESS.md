@@ -1859,7 +1859,14 @@ Report with all figures and timestamps: [V7_1_REPORT.md](V7_1_REPORT.md). Databa
 - Causes: (1) lines are spoken together only when their mood is equal, and the guessed moods split 15 of her lines into 10 recordings; (2) `take_check.turn_away` never counted a man who gets deeper.
 - Fix: a whole turn of a man more than 3 semitones too deep is now recorded again (a drop of 9 or more counts as a wrong measurement). The scene got one mood, so her lines come from 4 recordings. Recordings of accepted episodes are not measured again.
 - Second render: his lines 5 to 7 at 140 to 147 Hz, hers 246 to 296 Hz, 0 failed, no trace of the original voice reported, picture identical. Still too deep: his last "Okay" (68 Hz, really that deep; six repeats with the same seed gave the same take).
-- Not solved in general: guessed moods still split the turns of any new film.
+- Not solved in general by this step; see the next section.
 - Tests: `test_turns`, `test_anime`, `test_scene_sound`, `test_voice_cast`, `ruff`; the whole suite was not run.
 - **Owner's verdict on version 2 of the scene (2026-12-25): "All good now".** This covers this one scene (render of plan `7900d251a31a44089f753a1b8bfcd59f`), not a whole episode of the new drama.
 - Next action, on the owner's yes: stop guessed moods from splitting the recordings of a new film. No full episode and no Production Mode without a clear yes.
+
+### Guessed moods no longer split a person's turn, 2026-12-25
+- Owner's yes. `anime_auto.steady`: a film detected inside a saved project gets the mood `neutral` on every line; the guesses stay in `turns` and only hint at the words (`movie_director.tone`). A mood chosen by a person still counts. Projects detected earlier are unchanged.
+- Live check on the accepted scene, nothing saved: 9 recordings instead of 14 for 21 lines. No new listening test yet.
+- Tests: whole suite in two halves 499 + 521 passed, 2 skipped, 0 failed; `test_turns`, `test_anime`, `test_anime_auto`, `test_movie_director`, `test_picture_text` and `ruff` passed.
+- Friend's guide: `data-scratch/friend-guide/Khmer-Movie-Guide.pdf` (13 pages, not in git). Its settings were checked with `docker compose config` on a fresh clone and the Whisper command in the worker; the whole install was not tried on a second PC.
+- Pushed with the owner's yes. Next action: the owner listens to a new film made with this fix.

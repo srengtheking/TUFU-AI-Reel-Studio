@@ -79,7 +79,7 @@ def test_own_subtitles_replace_listening(client, film, run_jobs, monkeypatch):
 def test_pieces_of_one_sentence_are_joined_for_the_voice(client, film, run_jobs, monkeypatch):
     from app.assistant import movie_speakers
 
-    monkeypatch.setattr(movie_speakers, "scan", lambda *a, **k: {"method": "ecapa", "labels": {"0": 1, "1": 1, "2": 2}})
+    monkeypatch.setattr(movie_speakers, "scan", lambda *a, **k: {"method": "ecapa", "labels": {"0": 1, "1": 1, "2": 2}, "emotions": {0: "happy", 1: "happy", 2: "angry"}})
     actor = {"id": "a" * 32, "name": "Dara", "voice": "Piseth"}
     doc = {"title": "Film", "asset_id": film, "characters": [actor], "lines": [], "scenes": []}
     pid = client.post("/api/assistant/dubbing-projects", json=doc).json()["id"]
@@ -89,3 +89,4 @@ def test_pieces_of_one_sentence_are_joined_for_the_voice(client, film, run_jobs,
     done = client.get(f"/api/jobs/{job}").json()
     assert done["status"] == "done", done["error"]
     assert [x["source"] for x in done["result"]["lines"]] == ["Then join us. Sit down.", "No."]
+    assert [x["emotion"] for x in done["result"]["lines"]] == ["neutral", "neutral"]  # a guess never becomes the mood of a line

@@ -220,3 +220,25 @@ def test_the_calmer_sample_is_longer_and_only_made_of_a_designed_voice(settings,
     assert calm != folder / "a.wav" and media_info(calm).duration == pytest.approx(2.0 / anime.SLOW_SAMPLE, abs=0.08)
     person = voices.VoiceSpec("voxcpm", ref_path=tmp_path / "person.wav")
     assert anime.slower(settings, person) == person  # no further copy of a recording of a real person
+
+
+def test_guessed_moods_do_not_split_a_person_and_a_chosen_one_does():
+    from app.assistant.anime_auto import steady
+    from app.assistant.movie_director import tone
+    from app.assistant.movie_dubbing import Cue
+
+    moods = ["happy", "neutral", "angry"]
+    guessed = [{"emotion": m} for m in moods]
+    before = [line(n, 3 * n, WORDS[n], emotion=m) for n, m in enumerate(moods)]
+    turns.give_turns(before)
+    assert not any(x.turn for x in before)
+    steady(guessed)
+    rows = [line(n, 3 * n, WORDS[n], emotion=x["emotion"]) for n, x in enumerate(guessed)]
+    turns.give_turns(rows)
+    assert all(len(x.turn) == 3 for x in rows)
+    rows[1].emotion = "crying"  # the owner's own choice
+    turns.give_turns(rows)
+    assert len(rows[0].turn) == 2 and not rows[1].turn
+    turn = {"start": 0, "end": 1, "confidence": 1, "level_db": -20, "emotion": "angry"}
+    cue = Cue(id=A, character=B, start=0, end=1, emotion="neutral", turns=[turn])
+    assert tone(cue) == "angry" and tone(cue.model_copy(update={"emotion": "sad"})) == "sad"  # the words still get the hint
