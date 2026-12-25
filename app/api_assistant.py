@@ -701,20 +701,6 @@ def translate_render(b: TranslateRenderIn) -> dict:
 REGION = r"^[A-Z]{2}$"
 
 
-@router.get("/api/anime/channels")
-def anime_channels() -> dict:
-    return trends.ANIME_CHANNELS
-
-
-@router.get("/api/anime/search")
-def anime_search(channel: str = Query(max_length=32), q: str = Query(default="", max_length=100),
-                 page: str = Query(default="", max_length=512)) -> dict:
-    try:
-        return trends.anime_search(get_settings(), channel, q, page)
-    except ProviderError as exc:
-        raise _err(exc) from exc
-
-
 @router.get("/api/trends/status")
 def trends_status() -> dict:
     return trends.status(get_settings())

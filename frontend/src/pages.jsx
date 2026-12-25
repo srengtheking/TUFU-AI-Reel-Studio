@@ -30,7 +30,6 @@ const Translator = page(() => import("./pages/Translator.jsx"));
 const Anime = page(() => import("./pages/Anime.jsx"));
 const Episodes = page(() => import("./pages/Episodes.jsx"));
 const VoiceManager = page(() => import("./pages/VoiceManager.jsx"));
-const Watch = page(() => import("./pages/Watch.jsx"));
 const Language = page(() => import("./pages/Language.jsx"));
 const ScriptWriter = page(() => import("./pages/ScriptWriter.jsx"));
 const Research = page(() => import("./pages/Research.jsx"));
@@ -93,7 +92,6 @@ export const PAGES = {
   anime: () => <Anime />,
   episodes: () => <Episodes />,
   voicecast: ({ sub }) => <VoiceManager key={sub || "list"} id={sub} />,
-  watch: () => <Watch />,
   language: ({ sub }) => <Language tab={sub} key={sub || "review"} />,
   script: () => <ScriptWriter />,
   research: () => <Research />,

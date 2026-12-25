@@ -1,4 +1,6 @@
-# AI Anime Khmer Dubbing
+# AI Movie Khmer Dubbing
+
+Called "AI Anime Khmer Dubbing" before 2026-12-25. Below, "Anime" means this page; its address stays `#/anime`.
 
 This is a review workflow inside TUFU AI Reel Studio. It operates on library assets and produces new files. It never starts a model download or posts a video. Use recordings to work locally without an API key.
 
@@ -32,7 +34,7 @@ Listen for pronunciation, natural phrasing, emotion and similarity to the author
 
 ## Check an episode automatically
 
-After assigning speakers and reviewing the translation and authorized voices, turn on **Khmer dubbing quality** near the bottom of the Anime page. This applies to the next render. Check the background selection as usual. Dialogue-only output omits music. Choose a supplied music and effects track or installed Demucs for background audio.
+After assigning speakers and reviewing the translation and authorized voices, turn on **Khmer dubbing quality** near the bottom of the dubbing page. This applies to the next render. Check the background selection as usual. Dialogue-only output omits music. Choose a supplied music and effects track or installed Demucs for background audio.
 
 * For non-overlapping 1–30 second preset lines, Studio can suggest the source emotion for this render when the emotion field is blank. A manually entered direction wins. A cloned voice needs its own consent-bearing preset. Likeness is measured against that voice reference, not against the actor in the film. The original track can contain music and other speakers.
 * Generated takes get one additional attempt for a synthesis or decoding failure, near silence, a required speed over 1.15× or an ECAPA cosine below 0.25. This threshold is a retry heuristic. It has not been validated for cross-language identity. Among usable takes, the renderer prefers higher measured similarity. Recordings are never regenerated. Edge can receive another request only when online speech was enabled.

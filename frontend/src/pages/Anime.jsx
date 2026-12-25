@@ -245,9 +245,7 @@ export default function Anime() {
     }
   }
   return <div className="page wide">
-    <PageHead title={t("n_anime")} text={t("an_intro")}>
-      <a className="button ghost" href="#/watch">{t("n_watch")}</a>
-    </PageHead>
+    <PageHead title={t("n_anime")} text={t("an_intro")} />
     <MovieProject draft={d} anime change={set} reveal={jumpTo} restore={patch=>{
       update({...initial,...patch}); setPage(0); confirm(false); consent(false); enableQuality(false);
       setPreview(null); setOriginal(null); suggest(null);

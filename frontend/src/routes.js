@@ -73,7 +73,6 @@ export const SECTIONS = {
       ["anime", "n_anime"],
       ["episodes", "n_episodes"],
       ["voicecast", "n_voicecast"],
-      ["watch", "n_watch"],
       ["language", "nav_language"],
     ],
   },

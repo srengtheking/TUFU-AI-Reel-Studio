@@ -1376,6 +1376,10 @@ confirmation, scheduler and Organic Boost already exist and are reused, not rebu
 - Not verified: Title edit live, 22:00 report, live restart with an open request.
   Docs: TELEGRAM_BOT_SETUP.md, TELEGRAM_BOT_TEST_REPORT.md, README, USER_GUIDE section 12, .env.example.
 
+## Page renamed, Watch Anime removed (2026-12-25)
+- "AI Anime Khmer Dubbing" is now "AI Movie Khmer Dubbing" in English and Khmer. The address `#/anime`, API paths and saved projects are unchanged.
+- At the owner's request the page Watch Anime is gone, with its two API routes, channel search, texts and styles. A watchlist saved in the browser is not touched.
+
 ## Caption cover, Khmer captions and logo for episodes (2026-12-25)
 - Movie to Episodes has a card that makes an extra copy of a finished episode (`episode_look`, `app/assistant/episode_look.py`): box or blur over
   the original caption, Khmer captions from `khmer.srt`, transparent logo. All off by default. The episode file and the film are only read.
