@@ -13,10 +13,11 @@ test("lines from a subtitle file become the dialogue", async ({ page, request, b
   await page.addInitScript((id) => localStorage.setItem("tufu.draft.anime", JSON.stringify({ title: "Film", asset_id: id, volume: 0.65, container: "mp4", characterNotes: {},
     lines: [{ start: 0, end: 3, speaker: "", source: "", text: "", voice: "Sreymom", rate: 0 }] })), asset);
   await page.goto("/#/anime");
+  await page.getByText("More options", { exact: true }).click();
   await page.getByText("Subtitles for the analysis", { exact: true }).click();
   const read = page.getByRole("button", { name: "Read from the picture" });
   await expect(read).toBeDisabled(); // permission first
-  await page.getByText(/permission/i).locator("visible=true").first().click();
+  await page.locator('#step-video').getByText(/I have permission to process this video/).click();
   await read.click();
   await expect(page.getByText(/Windows helper is not running/)).toBeVisible();
   await page.getByLabel("Subtitle file (SRT or VTT)").setInputFiles({ name: "film.srt", mimeType: "text/plain", buffer: Buffer.from("1\n00:00:01,000 --> 00:00:03,000\nHels here\n") });

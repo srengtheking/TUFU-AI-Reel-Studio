@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LuShieldCheck } from "react-icons/lu";
 import { useI18n } from "../i18n.jsx";
 import { ask } from "../lib/confirm.jsx";
@@ -13,11 +13,11 @@ const day = (seconds) => new Date(seconds * 1000).toLocaleDateString();
 export function PermissionSwitches({ project, items }) {
   const { t } = useI18n();
   const toast = useToast();
-  const [busy, wait] = useState(false);
+  const busy = useRef(new Set()); // per switch: a second tick during saving must not get lost
   const [error, fail] = useState(null);
   async function change(kind, on) {
-    if (busy || (!on && !(await ask(t("perm_revoke_sure"), { danger: true })))) return;
-    wait(true);
+    if (busy.current.has(kind) || (!on && !(await ask(t("perm_revoke_sure"), { danger: true })))) return;
+    busy.current.add(kind);
     fail(null);
     try {
       const out = await setPermission(project, kind, on);
@@ -25,7 +25,7 @@ export function PermissionSwitches({ project, items }) {
     } catch (e) {
       fail(e);
     } finally {
-      wait(false);
+      busy.current.delete(kind);
     }
   }
   return (
@@ -53,9 +53,13 @@ export default function ProjectPermissions({ project }) {
   const { t } = useI18n();
   const { items, media } = usePermissions(project);
   const [open, show] = useState(false);
+  // Stays open after the first answer, so the other two can be answered as well.
+  useEffect(() => {
+    if (items && !media) show(true);
+  }, [!!items, media]);
   if (!items) return null;
   return (
-    <section className="stack" aria-label={t("perm_title")}>
+    <section id="step-permission" className="stack" aria-label={t("perm_title")}>
       <div className="row gap wrap">
         <LuShieldCheck aria-hidden="true" />
         <strong>{t("perm_title")}</strong>
@@ -64,7 +68,7 @@ export default function ProjectPermissions({ project }) {
         ))}
         {media && (
           <Button small variant="ghost" aria-expanded={open} onClick={() => show(!open)}>
-            {t(open ? "close" : "perm_change")}
+            {t(open ? "perm_done" : "perm_change")}
           </Button>
         )}
       </div>

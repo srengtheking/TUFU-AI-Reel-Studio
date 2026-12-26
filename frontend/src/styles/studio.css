@@ -1775,3 +1775,11 @@
   .se-split { grid-template-columns: minmax(0, 1fr); }
   .se { position: static; order: -1; max-height: none; }
 }
+
+/* The next step of a film */
+.next-step { border-color: var(--accent); }
+.step-row { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; color: var(--muted); font-size: 0.85rem; }
+.step-row li { display: inline-flex; align-items: center; gap: 4px; }
+.step-row .done, .step-row .now { color: var(--text); }
+.step-row .now { font-weight: 700; }
+.more-options > summary { padding: 6px 0; }

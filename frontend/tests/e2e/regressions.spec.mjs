@@ -412,6 +412,7 @@ test("movie project: scene voices, delivery and casting work on a saved film", a
   });
   await page.route(`**/api/jobs/${jid}*`, (route) => route.fulfill({json:{id:jid,kind:"dub_director",status:"done",progress:100,result:{
     task:"review",checked:3,failed:[],issues:{[line.id]:{text:"ទៅ",kind:"unnatural",severity:"minor",why:"Too short for an order",better:"តោះទៅ"}}}}}));
+  await page.getByText(/^More tools/).click();
   await page.getByRole("button",{name:"Review the Khmer"}).click();
   await page.getByRole("dialog").getByRole("button").last().click();
   await expect(page.getByText("3 lines reviewed, 1 remarks open")).toBeVisible();
@@ -448,6 +449,7 @@ test("matching the length to the lips asks first: cancel sends nothing, accept s
   await page.goto("/#/anime");
   await page.getByRole("button",{name:"Save project",exact:true}).click();
   await page.getByText("Scenes, dialogue and voices",{exact:true}).click();
+  await page.getByText(/^More tools/).click();
   const button = page.getByRole("button",{name:"Match the length to the lips"});
   await expect(button).toBeDisabled();
   await page.getByText("I have permission to work on this movie").click();

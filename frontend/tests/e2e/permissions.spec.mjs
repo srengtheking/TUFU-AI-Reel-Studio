@@ -25,6 +25,7 @@ test("project permissions: asked once, shared by the pages, taken back in the se
   await expect(box.getByText("Movie: not allowed")).toBeVisible();
   await box.getByText("I have permission to work on this movie").click();
   await expect(box.getByText("Movie: allowed")).toBeVisible();
+  await box.getByRole("button", { name: "Done" }).click();
   await expect(box.getByRole("switch").or(box.getByRole("checkbox"))).toHaveCount(0); // one line is left
 
   await page.goto("/#/anime");

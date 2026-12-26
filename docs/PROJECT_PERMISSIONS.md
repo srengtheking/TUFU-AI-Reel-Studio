@@ -12,6 +12,7 @@ The studio asks once for each saved movie project. The answer is stored in the d
 
 ## Use
 - The panel **Project permissions** is on Translator, AI Movie Khmer Dubbing, Episodes and Character voices. After the answer only one line stays. **Look or change** opens it again.
+- The box stays open after the first answer until **Done**, so the other two can be answered as well.
 - **Settings → Project permissions** lists all movies. A permission can be taken back there.
 - A video that is not saved as a movie project still asks each time. Save the project to be asked once.
 - Projects made before this feature have no record. They are asked once; nothing is approved for the owner.

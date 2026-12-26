@@ -18,10 +18,10 @@ const CONTROLS = { voxcpm: ["emotion", "intensity", "styles", "pace"], edge: ["p
 const PAGE = 20;
 
 /** Load the content only while the section is open: a long film is not polled in the background. */
-export function Section({ title, children }) {
+export function Section({ title, id, children }) {
   const [open, setOpen] = useState(false);
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details id={id} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{title}</summary>
       {open && children}
     </details>
@@ -134,15 +134,20 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
       </>}
       <div className="row gap wrap">
         <Button variant="secondary" disabled={working || !rights.authorized || !total} onClick={() => start("director", { task: "story" })}>{t("mv_story_draft")}</Button>
-        <Button variant="secondary" disabled={working || !rights.authorized || !scenes.some((x) => x.review)} onClick={() => start("director", { task: "speakers" })}>{t("mv_who")}</Button>
         <Button variant="secondary" disabled={working || !rights.authorized || !count("untranslated")} onClick={() => start("director", { task: "translate" })}>{t("mv_draft_all")}</Button>
-        <Button variant="secondary" disabled={working || !rights.authorized || !total || count("untranslated") === total} onClick={() => start("director", { task: "review" })}>{t("mv_check")}</Button>
-        <Button variant="secondary" disabled={working || !rights.authorized || !total || count("untranslated") === total} onClick={() => start("director", { task: "act" })}>{t("mv_act")}</Button>
         <Button disabled={working || !rights.authorized || !total} onClick={() => start("voices", {})}>{t("mv_speak_all")}</Button>
-        <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("voices", { failed_only: true })}>{t("mv_speak_failed")}</Button>
-        <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("director", { task: "fit" })}>{t("mv_fit")}</Button>
-        <Button variant="secondary" disabled={working || !rights.authorized || !count("ready")} onClick={() => start("director", { task: "fit", ends: true })}>{t("mv_ends")}</Button>
+        {count("failed") > 0 && <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("voices", { failed_only: true })}>{t("mv_speak_failed")}</Button>}
+        {count("failed") > 0 && <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("director", { task: "fit" })}>{t("mv_fit")}</Button>}
       </div>
+      <details className="more-options">
+        <summary>{t("mst_more_board")}</summary>
+        <div className="row gap wrap">
+          <Button variant="secondary" disabled={working || !rights.authorized || !scenes.some((x) => x.review)} onClick={() => start("director", { task: "speakers" })}>{t("mv_who")}</Button>
+          <Button variant="secondary" disabled={working || !rights.authorized || !total || count("untranslated") === total} onClick={() => start("director", { task: "review" })}>{t("mv_check")}</Button>
+          <Button variant="secondary" disabled={working || !rights.authorized || !total || count("untranslated") === total} onClick={() => start("director", { task: "act" })}>{t("mv_act")}</Button>
+          <Button variant="secondary" disabled={working || !rights.authorized || !count("ready")} onClick={() => start("director", { task: "fit", ends: true })}>{t("mv_ends")}</Button>
+        </div>
+      </details>
       <JobLine {...direction} />
       {result?.task === "speakers" && <p>{t("mv_who_done", { move: Object.keys(result.speakers).length, same: result.confirmed.length, sure: Object.keys(result.speakers).filter((x) => result.sure?.includes(x)).length, open: result.undecided.length })}</p>}
       {result && pending.count > 0 && <div className="row gap wrap" role="status">

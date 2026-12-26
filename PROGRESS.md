@@ -1879,3 +1879,11 @@ Report with all figures and timestamps: [V7_1_REPORT.md](V7_1_REPORT.md). Databa
 - Installed: backup `data/backups/before-permissions-1798253035.sqlite`, upgrade tried on a copy first. Afterwards the counts of projects, takes, translations, assets, jobs, voices and plans are equal and the project documents identical. A voice request without permission answers 403 in the live studio.
 - Not tested: a real dubbing job after a permission in the live studio, because only the owner may give it.
 - Next action: the owner confirms the permissions of the movie in use.
+
+### Easier movie page and new friend's guide, 2026-12-26
+- Owner: "a feature on my tool is difficult to use" (which one was not said). Started with AI Movie Khmer Dubbing: a card at the top names the next of nine steps from the saved project and goes there (`lib/movieSteps.js`, `components/MovieSteps.jsx`). Rarely used buttons are under **More options** and **More tools**; the two repair buttons show only when a line failed. Nothing was removed.
+- A tick means the film is past that step, not that a person checked it.
+- Permission box: stays open after the first answer. Bug fixed: a second tick while the first was being saved was lost.
+- Tests: 49 unit tests, build, all browser tests passed (57 pages in 6 sizes; new `steps.spec.mjs`). Four older specs were adapted to the moved buttons. No backend change, so the backend suite was not run again.
+- Installed in the local studio. Guide `data-scratch/friend-guide/Khmer-Movie-Guide.pdf` (not in git) has the one-time permission and new pictures; pictures come from `pictures.spec.mjs` in the same folder. Not pushed.
+- Next action: the owner tries the page and names the next difficult one.

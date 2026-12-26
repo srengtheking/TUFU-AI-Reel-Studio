@@ -50,7 +50,6 @@ test("daily production is set up, started, paused and stopped", async ({ page, r
   const permissions = page.getByRole("region", { name: "Project permissions" });
   await permissions.getByText("I have permission to work on this movie").click();
   await expect(card.getByRole("button", { name: "Start" })).toBeDisabled(); // Gemini is a permission of its own
-  await permissions.getByRole("button", { name: "Look or change" }).click();
   await permissions.getByText("The dialogue may be sent to Google Gemini").click();
   await expect(permissions.getByText("Gemini: allowed")).toBeVisible();
   await expect(fact("Completed today")).toHaveText("0 of 2");

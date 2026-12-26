@@ -1,3 +1,4 @@
+import MovieSteps from "../components/MovieSteps.jsx";
 import { usePermissions } from "../lib/permissions.js";
 import { useEffect, useState } from "react";
 import { api, isActive, loadLocal, saveLocal } from "../api.js";
@@ -253,6 +254,7 @@ export default function Anime() {
   }
   return <div className="page wide">
     <PageHead title={t("n_anime")} text={t("an_intro")} />
+    {!detecting && <MovieSteps video={d.asset_id} film={film} allowed={authorized} lines={d.lines.filter(x => x.source?.trim() || x.text?.trim()).length} />}
     <MovieProject draft={d} anime change={set} reveal={jumpTo} restore={patch=>{
       update({...initial,...patch}); setPage(0); confirm(false); consent(false); enableQuality(false);
       setPreview(null); setOriginal(null); suggest(null);
@@ -263,8 +265,9 @@ export default function Anime() {
       <Button variant="secondary" onClick={() => api(`/api/jobs/${d.autoJob}/cancel`, { method: "POST" }).catch(fail)}>{t("cancel")}</Button>
     </Card>}
     <fieldset disabled={busy || detecting} className="stack">
-      <Card title={t("an_title")}>
-        <Field label={t("an_title")}><input value={d.title} onChange={e => set({ title: e.target.value })} /></Field>
+      <div id="step-video">
+      <Card title={t("mst_card_video")}>
+        {!film && <Field label={t("an_title")}><input value={d.title} onChange={e => set({ title: e.target.value })} /></Field>}
         <div className="row gap wrap">
           <LocalVideo onUse={chooseVideo} />
           <Button variant="secondary" onClick={() => pick("asset_id")}>{t("nav_media")}</Button>
@@ -281,12 +284,18 @@ export default function Anime() {
         </>}
         {film && !authorized && <p className="warn small">{t("perm_first")}</p>}
         <p>{t("ad_help")}</p>
-        <div className="row gap wrap">
+        <div id="step-detect" className="row gap wrap">
           <Button disabled={!d.asset_id || !authorized} onClick={() => detectDialogue(true)}>{t("ad_title")}</Button>
           <Button variant="secondary" disabled={!d.asset_id || !authorized} onClick={() => detectDialogue(false)}>{t("ad_local")}</Button>
         </div>
+        <details className="more-options">
+        <summary>{t("mst_more")}</summary>
+        <div className="stack">
         {d.asset_id && <PictureText key={d.asset_id} asset={d.asset_id} project={film} authorized={authorized} value={subtitles} change={setSubtitles} />}
         <Toggle checked={speechOnly} onChange={preferAudio} label={t("ad_speech")} />
+        <div><Button variant="secondary" disabled={!d.asset_id || !authorized} onClick={() => render(true)}>{t("an_tracks")}</Button></div>
+        </div>
+        </details>
         <ErrorBox error={detectError || (detection?.status === "failed" && detection.error) || error} />
         {detection?.status === "cancelled" && <p>{t("cancelled")}</p>}
         {detected && <div role="status">
@@ -295,7 +304,6 @@ export default function Anime() {
           <p>{t("ad_review")}</p>
           {d.lines.some(x => !x.text?.trim() && x.source?.trim()) && <p>{t("ad_retry")}</p>}
         </div>}
-        <Button disabled={!d.asset_id || !authorized} onClick={() => render(true)}>{t("an_tracks")}</Button>
         {d.inspection && <JobPanel key={d.inspection} id={d.inspection} />}
         {tracks.length > 0 && <Field label={t("an_audio")}>
           <select value={d.audio_index || 0} onChange={e => set({ audio_index: +e.target.value })}>
@@ -306,6 +314,7 @@ export default function Anime() {
           {t("import_srt")} · {x.file} {x.language} {x.title} ({x.count})
         </Button>)}
       </Card>
+      </div>
       {d.asset_id && <EpisodeVoices key={d.asset_id + "-" + (d.audio_index || 0)}
         draft={d} authorized={authorized} update={set} busy={busy} wait={wait}
         addPreset={p => setPresets(old => [...old, p])} />}
@@ -335,6 +344,7 @@ export default function Anime() {
         <p aria-live="polite">{t("an_fix")} {invalid.length} / {d.lines.length} · {t("an_warn")} {warnings.length}</p>
         <ErrorBox error={error?.message} />
       </Card>
+      <span id="step-people" />
       {navigation}
       {d.lines.slice(offset, offset + pageSize).map((line, index) => {
         const i = offset + index;

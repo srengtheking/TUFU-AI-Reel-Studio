@@ -211,6 +211,7 @@ export default function MovieProject({
   const canSave =
     !!draft.title?.trim() && !!(anime ? draft.asset_id : draft.asset);
   return (
+    <div id="step-save">
     <Card title={t("mv_title")}>
       <div className="row gap wrap">
         <Field label={t("mv_saved")}>
@@ -259,7 +260,7 @@ export default function MovieProject({
           <History key={id} id={id} />
           <ProjectPermissions key={"permissions" + id} project={id} />
           {(anime || draft.target === "km") && (
-            <Section key={"board" + id} title={t("mv_board")}>
+            <Section id="step-board" key={"board" + id} title={t("mv_board")}>
               <SceneBoard
                 root={root + "/" + id}
                 jobs={live.data?.jobs}
@@ -639,5 +640,6 @@ export default function MovieProject({
         </>
       )}
     </Card>
+    </div>
   );
 }
