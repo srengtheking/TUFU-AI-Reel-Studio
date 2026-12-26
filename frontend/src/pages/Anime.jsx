@@ -1,3 +1,4 @@
+import { usePermissions } from "../lib/permissions.js";
 import { useEffect, useState } from "react";
 import { api, isActive, loadLocal, saveLocal } from "../api.js";
 import { Button, Card, PageHead } from "../components/kit.jsx";
@@ -41,8 +42,13 @@ export default function Anime() {
   const [presets, setPresets] = useState([]);
   const [error, fail] = useState(null);
   const [busy, wait] = useState(false);
-  const [authorized, confirm] = useState(false);
-  const [online, consent] = useState(false);
+  // A saved movie project keeps its permissions; only an unsaved draft confirms them here.
+  const film = d.movie?.id;
+  const saved = usePermissions(film);
+  const [confirmed, confirm] = useState(false);
+  const [allowed, consent] = useState(false);
+  const authorized = film ? saved.media : confirmed;
+  const online = film ? saved.speech : allowed;
   const [quality, enableQuality] = useState(false);
   const [shorten, allowShortening] = useState(false);
   const [speechOnly, preferAudio] = useState(false);
@@ -85,7 +91,7 @@ export default function Anime() {
     wait(true);
     fail(null);
     try {
-      const json = { asset_id: d.asset_id, audio_index: d.audio_index || 0, start: line.start, end: line.end, authorized, analyze };
+      const json = { asset_id: d.asset_id, audio_index: d.audio_index || 0, start: line.start, end: line.end, authorized, analyze, permission_project: film || null };
       const res = await api("/api/assistant/anime/original", { method: "POST", json });
       setOriginal({ key: cueKey(line, i), blob: await res.blob(), analyze, delivery: res.headers.get("X-Delivery") });
     } catch (e) {
@@ -166,11 +172,11 @@ export default function Anime() {
     if (!authorized || !d.asset_id || detecting) return;
     if ((d.lines.length > 1 || d.lines.some(x => x.source || x.text || x.speaker || x.preset || x.recording || x.emotion))
         && !(await ask(t("an_replace")))) return;
-    if (translate && !(await ask(t("ad_share")))) return;
-    if (translate && d.movie?.id && !(await ask(t("mv_share")))) return;
+    if (translate && !film && !(await ask(t("ad_share")))) return;
     wait(true);
     fail(null);
     try {
+      if (translate && film && !(await saved.need("cloud"))) return;
       const json = { continuous:!!d.movie?.id, share_memory:translate && !!d.movie?.id, project_id:d.movie?.id, asset_id: d.asset_id, audio_index: d.audio_index || 0, authorized, translate, speech_only: speechOnly && !subtitles.trim(), subtitles };
       const job = await api("/api/assistant/anime/auto", { method: "POST", json });
       update(current => ({ ...current, autoJob: job.id, awaitDraft: true }));
@@ -183,12 +189,12 @@ export default function Anime() {
   const pending = d.lines.map((line, i) => i).filter(i => d.lines[i].source?.trim() && !d.lines[i].text?.trim()).slice(0, 12);
   async function translateDialogue(shorten = null) {
     const indices = shorten === null ? pending : [shorten];
-    if (!indices.length || !(await ask(t(shorten === null ? "an_share" : "an_share_short")))) return;
-    if (d.movie?.id && !(await ask(t("mv_share")))) return;
+    if (!indices.length || (!film && !(await ask(t(shorten === null ? "an_share" : "an_share_short"))))) return;
     wait(true);
     suggest(null);
     fail(null);
     try {
+      if (film && !(await saved.need("cloud"))) return;
       const lines = indices.map(i => {
         const x = d.lines[i];
         return { source: x.source?.trim() || x.text, who: x.speaker || "", emotion: x.emotion || "", seconds: x.end - x.start,
@@ -228,12 +234,13 @@ export default function Anime() {
     }
   }
   async function render(inspect = false) {
-    if (!inspect && quality && shorten && !(await ask(t("aq_share")))) return;
+    if (!inspect && quality && shorten && !film && !(await ask(t("aq_share")))) return;
     wait(true);
     fail(null);
     try {
+      if (!inspect && quality && shorten && film && !(await saved.need("cloud"))) return;
       const character_notes = quality && shorten ? Object.fromEntries(characters.map(name => [name, notes(name).slice(0,240)])) : {};
-      const json = inspect ? { asset_id: d.asset_id, authorized } : {
+      const json = inspect ? { asset_id: d.asset_id, authorized, permission_project: film || null } : {
         ...d, project_id:d.movie?.id, authorized, online_voice: online, quality, allow_shortening: quality && shorten, character_notes,
       };
       const result = await api("/api/assistant/anime" + (inspect ? "/tracks" : ""), { method: "POST", json });
@@ -268,13 +275,17 @@ export default function Anime() {
         </div>
         {d.asset_id && <video controls className="tl-video" src={`/api/assets/${d.asset_id}/content`}
           onLoadedMetadata={e => setVideo({ id: d.asset_id, duration: e.currentTarget.duration })} />}
-        <Toggle checked={authorized} onChange={confirm} label={t("an_rights")} />
+        {!film && <>
+          <Toggle checked={authorized} onChange={confirm} label={t("an_rights")} />
+          <p className="muted small">{t("perm_save_hint")}</p>
+        </>}
+        {film && !authorized && <p className="warn small">{t("perm_first")}</p>}
         <p>{t("ad_help")}</p>
         <div className="row gap wrap">
           <Button disabled={!d.asset_id || !authorized} onClick={() => detectDialogue(true)}>{t("ad_title")}</Button>
           <Button variant="secondary" disabled={!d.asset_id || !authorized} onClick={() => detectDialogue(false)}>{t("ad_local")}</Button>
         </div>
-        {d.asset_id && <PictureText key={d.asset_id} asset={d.asset_id} authorized={authorized} value={subtitles} change={setSubtitles} />}
+        {d.asset_id && <PictureText key={d.asset_id} asset={d.asset_id} project={film} authorized={authorized} value={subtitles} change={setSubtitles} />}
         <Toggle checked={speechOnly} onChange={preferAudio} label={t("ad_speech")} />
         <ErrorBox error={detectError || (detection?.status === "failed" && detection.error) || error} />
         {detection?.status === "cancelled" && <p>{t("cancelled")}</p>}
@@ -312,7 +323,7 @@ export default function Anime() {
       </Card>}
       <Button disabled={!pending.length} onClick={() => translateDialogue()}>{t("an_translate")} ({pending.length})</Button>
       <Card title={t("an_checks")}>
-        <Toggle checked={online} onChange={consent} label={t("an_online")} />
+        {!film && <Toggle checked={online} onChange={consent} label={t("an_online")} />}
         <p>{t("an_check_help")}</p>
         {limit && <ErrorBox error={t("an_limit")} />}
         <div className="row gap wrap">
@@ -418,7 +429,7 @@ export default function Anime() {
         <Toggle checked={!!d.demucs} onChange={demucs => set({ demucs, bed: null })} label={t("an_demucs")} />
         {(d.bed || d.demucs) && <Field label={t("an_volume")}><input type="range" min="0" max="1" step=".01" value={d.volume} onChange={e => set({ volume: +e.target.value })} /></Field>}
         <Field label={t("an_export")}><select value={d.container} onChange={e => set({ container: e.target.value })}><option>mp4</option><option>mkv</option></select></Field>
-        <Toggle checked={authorized} onChange={confirm} label={t("an_rights")} />
+        {!film && <Toggle checked={authorized} onChange={confirm} label={t("an_rights")} />}
         <ErrorBox error={error?.message} />
         <Button busy={busy} disabled={!authorized || !d.asset_id || !d.title?.trim() || !d.lines.length || limit || !!invalid.length}
           onClick={() => render()}>{t("an_export")}</Button>

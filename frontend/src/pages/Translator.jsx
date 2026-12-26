@@ -1,3 +1,4 @@
+import { usePermissions } from "../lib/permissions.js";
 import { LuArrowRight, LuCaptions, LuClipboardPaste, LuFileUp, LuFilm, LuLanguages, LuUpload, LuVolume2, LuPlay, LuTimer, LuSettings2, LuRotateCcw } from "react-icons/lu";
 import { useEffect, useRef, useState } from "react";
 import { api, fmtTime, isActive, loadLocal, saveLocal } from "../api.js";
@@ -70,9 +71,15 @@ export default function Translator() {
       setBusy(false);
     }
   };
+  const film = d.movie?.id;
+  const saved = usePermissions(film);
+  const allow = async (...kinds) => {
+    if (film) for (const kind of kinds) if (!(await saved.need(kind))) return false;
+    return true;
+  };
   const startDraft = (body) =>
     run(async () => {
-      const j = await api("/api/assistant/translate/draft", { method: "POST", json: { target_lang: d.target, translation_model: d.translationModel || "", voice_gender:d.gender, rate:Number(d.rate), preset_id:d.preset || "", ...body } });
+      const j = await api("/api/assistant/translate/draft", { method: "POST", json: { permission_project: film || null, target_lang: d.target, translation_model: d.translationModel || "", voice_gender:d.gender, rate:Number(d.rate), preset_id:d.preset || "", ...body } });
       set({ draft: j.id, segments: [], edited: false, job: null });
     });
 
@@ -93,6 +100,7 @@ export default function Translator() {
   const quota = draft?.status === "failed" && /429|quota exceeded/i.test([draft.error,draft.message].join(" "));
   const begin = async () => {
     if (await keepEdits()) return undefined;
+    if (!(await run(() => allow("media", "cloud")))) return undefined;
     if (retryDraft) return startDraft({analyze_job_id:analysis.id});
     if (d.cues.length) return startDraft({ cues: d.cues });
     if (d.from === "reel") {
@@ -101,7 +109,7 @@ export default function Translator() {
       return startDraft(video);
     }
     return run(async () => {
-      const json = { video_asset_id: d.asset, subtitle_timing: true, transcription_model: d.transcriptionModel, target_seconds: 30, transcribe: true, use_llm: false, lang: d.spoken };
+      const json = { video_asset_id: d.asset, permission_project: film || null, subtitle_timing: true, transcription_model: d.transcriptionModel, target_seconds: 30, transcribe: true, use_llm: false, lang: d.spoken };
       const j = await api("/api/analyze", { method: "POST", json });
       asked.current = null;
       set({ analyze: j.id, draft: null, segments: [], edited: false, job: null });
@@ -131,7 +139,10 @@ export default function Translator() {
       const only = index !== null;
       const lines = only ? [d.segments[index]] : d.segments.filter(s => s.text.trim());
       const recordings = !backgroundOnly && d.audio !== "subtitles" && lines.some(s=>s.recording);
-      if (recordings && !(await ask(t("an_rights")))) return;
+      if (recordings && !film && !(await ask(t("an_rights")))) return;
+      const spoken = !backgroundOnly && ["dub", "replace"].includes(d.audio);
+      const stock = spoken && lines.some(s => !s.recording && (s.cast || d.preset || "").length !== 32);
+      if (!(await allow("media", ...(spoken && d.target === "km" && !measure ? ["cloud"] : []), ...(stock ? ["speech"] : [])))) return;
       const j = await api("/api/assistant/translate/render", {
         method: "POST",
         json: {

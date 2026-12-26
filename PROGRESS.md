@@ -1870,3 +1870,12 @@ Report with all figures and timestamps: [V7_1_REPORT.md](V7_1_REPORT.md). Databa
 - Tests: whole suite in two halves 499 + 521 passed, 2 skipped, 0 failed; `test_turns`, `test_anime`, `test_anime_auto`, `test_movie_director`, `test_picture_text` and `ruff` passed.
 - Friend's guide: `data-scratch/friend-guide/Khmer-Movie-Guide.pdf` (13 pages, not in git). Its settings were checked with `docker compose config` on a fresh clone and the Whisper command in the worker; the whole install was not tried on a second PC.
 - Pushed with the owner's yes. Next action: the owner listens to a new film made with this fix.
+
+### Project permissions, 2026-12-26
+- Asked by the owner: confirm once per movie project instead of a box at every step. New table `dub_permissions` (database version 37), `app/assistant/permissions.py`, page **Settings → Project permissions**, panel on the four movie pages, English and Khmer. See [docs/PROJECT_PERMISSIONS.md](docs/PROJECT_PERMISSIONS.md).
+- Three separate answers: movie, Gemini, online voices. Voice copying, publishing rights and Telegram approval are unchanged. The four existing projects have no permission until the owner gives it.
+- The owner called this "the existing V8 implementation"; nothing in the repository is named V8 and no test or job was running.
+- Tests: whole backend suite in four parts, 1028 passed, 2 skipped, 1 failed. The failure was `test_consent_and_settings_are_checked`, which tested the old boxes; its replacement `test_permission_and_settings_are_checked` passes. New `tests/test_permissions.py`: 9 passed. `ruff` clean. Frontend: 47 unit tests, build, all browser tests (57 pages in 6 sizes) passed; `review.spec.mjs` was corrected because it rendered without a permission.
+- Installed: backup `data/backups/before-permissions-1798253035.sqlite`, upgrade tried on a copy first. Afterwards the counts of projects, takes, translations, assets, jobs, voices and plans are equal and the project documents identical. A voice request without permission answers 403 in the live studio.
+- Not tested: a real dubbing job after a permission in the live studio, because only the owner may give it.
+- Next action: the owner confirms the permissions of the movie in use.

@@ -294,11 +294,22 @@ def test_finished_episodes_and_the_owners_words_are_left_alone(studio, cloud, cl
     assert [x["text"] for x in studio.lines()[:4]] == ["អរគុណច្រើន។"] * 4 and len(cloud.asked) == 2
 
 
-def test_consent_and_settings_are_checked(studio, client):
-    studio.setup(consent=False)
+@pytest.mark.real_permissions
+def test_permission_and_settings_are_checked(studio, client, settings):
+    studio.setup()  # the old answers inside the settings no longer count
     studio.act("start", 403)
-    studio.setup(authorized=False)
+    root = f"{studio.project}/permissions"
+    assert client.put(f"{root}/media", json={"confirmed": True}).status_code == 200
     studio.act("start", 403)
+    assert client.put(f"{root}/cloud", json={"confirmed": True}).status_code == 200
+    studio.act("start")
+    assert client.delete(f"{root}/cloud").status_code == 200
+    production.tick(settings)
+    view = studio.view()
+    assert (view["status"], view["paused_by"]) == ("paused", "permission") and "Gemini" in view["error"]
+    with session(settings) as db:
+        assert db.execute("SELECT COUNT(*) FROM jobs WHERE kind='dub_director'").fetchone()[0] == 0
+    studio.act("resume", 403)
     for bad in ({"per_day": 0}, {"start": "25:00"}, {"max_requests": 1}, {"publish": True}):
         assert client.put(studio.url, json=bad).status_code == 422
     assert client.get(f"{URL}/{uuid4().hex}/schedule").status_code == 404

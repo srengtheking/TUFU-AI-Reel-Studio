@@ -51,6 +51,10 @@ Nothing is published before you approve it.
 
 You can do the same from Telegram when the bot is set up.
 
+## Movie permissions
+
+Save your movie as a project, then answer **Project permissions** once. All movie pages use the same answer. You can look at it or take it back under **Settings → Project permissions**. Copying a person's voice and publishing are always asked separately.
+
 ## Models and your computer
 
 **AI Model Manager** shows which models are installed, how large they are and whether they fit your computer. Nothing is downloaded until you confirm the size. **System monitor** shows the load of your computer.

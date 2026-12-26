@@ -187,6 +187,7 @@ export const SECTIONS = {
     icon: "settings",
     pages: [
       ["settings", "nav_settings"],
+      ["permissions", "perm_title"],
       ["backup", "nav_backup"],
     ],
   },

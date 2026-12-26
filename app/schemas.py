@@ -271,6 +271,7 @@ class AnalyzeRequest(BaseModel):
     max_candidates: int = Field(default=8, ge=1, le=20)
     transcribe: bool = True
     use_llm: bool = False
+    permission_project: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")  # a film project of the Translator
 
 
 class StoryboardRequest(BaseModel):

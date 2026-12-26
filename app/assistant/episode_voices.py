@@ -27,6 +27,7 @@ class SourceVoices(BaseModel):
     asset_id: Asset
     audio_index: int = Field(default=0, ge=0, le=63)
     authorized: StrictBool
+    permission_project: Asset | None = None
     turns: list[Turn] = Field(min_length=1, max_length=MAX_EPISODE_LINES)
     character: str = Field(default="", max_length=80)
     consent: StrictBool = False

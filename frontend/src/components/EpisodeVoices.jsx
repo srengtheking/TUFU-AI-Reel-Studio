@@ -28,7 +28,7 @@ export default function EpisodeVoices({ draft, authorized, update, addPreset, bu
     fail("");
     wait(true);
     try {
-      const json = { asset_id: draft.asset_id, audio_index: draft.audio_index || 0, authorized, turns };
+      const json = { asset_id: draft.asset_id, audio_index: draft.audio_index || 0, authorized, turns, permission_project: draft.movie?.id || null };
       if (reference) Object.assign(json, { character, consent, statement, isolate });
       const created = await api("/api/assistant/anime/voices", { method: "POST", json });
       update({ voiceJob: created.id });

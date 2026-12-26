@@ -86,10 +86,10 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
   }, [takes.job?.status, direction.job?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function start(action, body) {
-    if (action === "director" && !(await ask(t({ story: "mv_story_share", translate: "mv_draft_share", review: "mv_check_share", fit: body.ends ? "mv_ends_share" : "mv_fit_share", speakers: "mv_who_share", act: "mv_act_share" }[body.task])))) return;
     wait(true);
     fail(null);
     try {
+      if (action === "director" && !(await rights.need("cloud"))) return;
       await save();
       const json = action === "director" ? { ...body, consent: true, authorized: rights.authorized, online_voice: rights.online } : { ...body, authorized: rights.authorized, online_voice: rights.online };
       const job = await api(root + "/" + action, { method: "POST", json });
@@ -117,7 +117,7 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
     </> },
     { key: "act", label: t("mv_actions"), render: (x) => (
       <div className="row gap-s wrap">
-        <Button small variant="secondary" disabled={working || !x.counts.untranslated} onClick={() => start("director", { task: "translate", scenes: [x.id] })}>{t("mv_draft")}</Button>
+        <Button small variant="secondary" disabled={working || !rights.authorized || !x.counts.untranslated} onClick={() => start("director", { task: "translate", scenes: [x.id] })}>{t("mv_draft")}</Button>
         <Button small variant="secondary" disabled={working || !rights.authorized || x.state === "ready" || x.state === "empty"} onClick={() => start("voices", { scenes: [x.id] })}>{t("mv_speak")}</Button>
       </div>
     ) },
@@ -133,11 +133,11 @@ export function SceneBoard({ root, jobs, draft, anime, save, apply, jumpTo, righ
         <p aria-live="polite">{t("mv_s_ready")} {count("ready")} / {total} · {t("mv_s_untranslated")} {count("untranslated")} · {t("mv_s_failed")} {count("failed")} · {t("mv_s_outdated")} {count("outdated")}</p>
       </>}
       <div className="row gap wrap">
-        <Button variant="secondary" disabled={working || !total} onClick={() => start("director", { task: "story" })}>{t("mv_story_draft")}</Button>
-        <Button variant="secondary" disabled={working || !scenes.some((x) => x.review)} onClick={() => start("director", { task: "speakers" })}>{t("mv_who")}</Button>
-        <Button variant="secondary" disabled={working || !count("untranslated")} onClick={() => start("director", { task: "translate" })}>{t("mv_draft_all")}</Button>
-        <Button variant="secondary" disabled={working || !total || count("untranslated") === total} onClick={() => start("director", { task: "review" })}>{t("mv_check")}</Button>
-        <Button variant="secondary" disabled={working || !total || count("untranslated") === total} onClick={() => start("director", { task: "act" })}>{t("mv_act")}</Button>
+        <Button variant="secondary" disabled={working || !rights.authorized || !total} onClick={() => start("director", { task: "story" })}>{t("mv_story_draft")}</Button>
+        <Button variant="secondary" disabled={working || !rights.authorized || !scenes.some((x) => x.review)} onClick={() => start("director", { task: "speakers" })}>{t("mv_who")}</Button>
+        <Button variant="secondary" disabled={working || !rights.authorized || !count("untranslated")} onClick={() => start("director", { task: "translate" })}>{t("mv_draft_all")}</Button>
+        <Button variant="secondary" disabled={working || !rights.authorized || !total || count("untranslated") === total} onClick={() => start("director", { task: "review" })}>{t("mv_check")}</Button>
+        <Button variant="secondary" disabled={working || !rights.authorized || !total || count("untranslated") === total} onClick={() => start("director", { task: "act" })}>{t("mv_act")}</Button>
         <Button disabled={working || !rights.authorized || !total} onClick={() => start("voices", {})}>{t("mv_speak_all")}</Button>
         <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("voices", { failed_only: true })}>{t("mv_speak_failed")}</Button>
         <Button variant="secondary" disabled={working || !rights.authorized || !count("failed")} onClick={() => start("director", { task: "fit" })}>{t("mv_fit")}</Button>

@@ -139,4 +139,5 @@ Read [docs/DEVELOPMENT_MODE.md](docs/DEVELOPMENT_MODE.md) and [docs/PRODUCTION_M
 - Test single scenes, then one episode, then episodes 1 to 3. Never work on episode 4 or later, and never turn on Production Mode, without the owner's clear yes.
 - A new job that translates, speaks or renders dialogue asks `devmode.allowed` or `devmode.check_render` itself.
 - Test a render from the middle of a film too: everything cut from the film must start with the episode.
+- Permissions are saved per movie project, see [docs/PROJECT_PERMISSIONS.md](docs/PROJECT_PERMISSIONS.md). A new movie job kind goes into `permissions.JOBS`. Never write a permission without the owner's click.
 - A check must not skip the places a step changed on purpose. Look at the finished file with a second, independent measurement.

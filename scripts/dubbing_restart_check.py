@@ -49,6 +49,8 @@ def seed() -> None:
     reply = api.post(URL, json={"title": "Restart check", "asset_id": asset, "characters": cast, "lines": lines, "scenes": scenes})
     assert reply.status_code == 200, reply.text
     pid = reply.json()["id"]
+    for kind in ("media", "speech"):
+        assert api.put(f"{URL}/{pid}/permissions/{kind}", json={"confirmed": True}).status_code == 200
     voices = api.post(f"{URL}/{pid}/voices", json={"authorized": True, "online_voice": True})
     rows = [{"cue_id": x["id"], "character_id": x["character"], "speaker": f"Actor {i % 3}", "source": x["source"], "text": x["text"], "start": x["start"],
              "end": x["end"], "voice": "Piseth"} for i, x in enumerate(lines)]

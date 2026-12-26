@@ -66,7 +66,7 @@ Open http://localhost:8090/#/anime under AI Video Translator. Use the existing a
 
 ## Make a review copy
 
-1. Name the episode, select the video and confirm processing rights. Inspect its tracks. Pick an audio track and import an embedded text subtitle track if available. Bitmap subtitles require external OCR. The worker extracts up to eight text tracks, at most 2 MB each.
+1. Name the episode, select the video and confirm processing rights. For a saved movie project this is asked once, see [Project permissions](PROJECT_PERMISSIONS.md). Inspect its tracks. Pick an audio track and import an embedded text subtitle track if available. Bitmap subtitles require external OCR. The worker extracts up to eight text tracks, at most 2 MB each.
 2. Enter Khmer and a character name for each line. Alternatively, load the current Khmer draft for an uploaded video from Video Translator. Check its sentence boundaries against the original speakers. Importing replaces the editor contents. Only the current draft persists in the browser.
 3. Choose a Khmer recording per line, a local VoxCPM2 preset or an Edge voice. See [voice checks](KHMER_VOICE_CLONING_QUALITY.md). Edge is unofficial and sends dialogue text online only with the checkbox enabled. The episode endpoint makes no Gemini requests. Translation in Video Translator is a separate action subject to its provider settings. Check API project access and billing before using it.
 4. Choose an authorized, full-length music and effects mix aligned to zero, or select installed Demucs. Without either, the Khmer track is dialogue only. Demucs estimates one combined background in 30-second sections. Listen for seams, lost effects, singing and residual speech. No automatic residual dialogue score is available.
@@ -197,7 +197,7 @@ Routes: `/api/assistant/episodes`. Database: migration 34 (episode plans) and 35
 A long film has more dialogue than Gemini's free daily limit allows. **Daily production** in an episode plan of a movie project makes some episodes a day by itself (default three).
 
 1. The project needs its dialogue, speakers and a voice for each character. Plan the episodes from that project.
-2. Choose episodes per day, start time, most Gemini requests per day, and give both permissions. **Save settings**, then **Start**. Without a start time the day begins just after Google's reset (15:05 in Cambodia in winter, 14:05 in summer).
+2. Choose episodes per day, start time, and most Gemini requests per day. Allow **Movie** and **Gemini** once under [Project permissions](PROJECT_PERMISSIONS.md). **Save settings**, then **Start**. Without a start time the day begins just after Google's reset (15:05 in Cambodia in winter, 14:05 in summer).
 3. For each episode the worker writes the missing Khmer lines, lets a second model compare them with the original, prepares the voices, shortens lines that do not fit, renders, and checks the file: every picture, length, both sound tracks, no lost line. The result waits for your review. It is never published.
 
 How it works:
@@ -240,7 +240,7 @@ This is **timing with the picture unchanged** (mode A): Khmer begins and ends wi
 ## Character voices
 **AI Video Translator > Character voices** gives each character of a film project one lasting voice. It belongs to the project, so every episode of every day uses the same one.
 
-1. Choose the film and confirm your permission. **Design voices** makes three versions for everyone who has a stock voice or none. **Design three new voices** does it for one character.
+1. Choose the film and confirm its [project permissions](PROJECT_PERMISSIONS.md) once. **Design voices** makes three versions for everyone who has a stock voice or none. **Design three new voices** does it for one character.
 2. Listen to the original line, the voice and the Khmer line. **Use this voice** takes a version over. You can also describe a voice yourself, take a saved voice, or take a voice cloned with a recorded permission. A stock voice (Edge, online) speaks only when somebody chose it here or in the editor.
 3. **Lock voice** protects it: casting, saving an old page or another choice is refused until it is unlocked.
 4. **Speak only this character again** repeats only the missing or changed lines of that character.

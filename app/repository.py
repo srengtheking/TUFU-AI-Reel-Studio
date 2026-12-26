@@ -42,6 +42,9 @@ class JobRepo:
         scheduled_for: str = "",
         notes: str = "",
     ) -> dict:
+        from .assistant import permissions
+
+        permissions.check_job(self.s, kind, params)
         now = time.time()
         jid = uuid.uuid4().hex
         with session(self.s) as c, immediate(c):

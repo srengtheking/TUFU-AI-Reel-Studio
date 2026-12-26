@@ -17,6 +17,7 @@ from .. import hosthelper
 from ..config import Settings, get_settings
 from ..media import captions
 from ..repository import AssetRepo
+from . import movie_dubbing, permissions
 
 STEP = 0.4  # seconds between two pictures
 Id = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
@@ -109,6 +110,7 @@ class Area(BaseModel):
     top: int = Field(default=60, ge=0, le=95)
     bottom: int = Field(default=90, ge=5, le=100)
     authorized: StrictBool
+    project_id: Id | None = None
 
 
 def _video(s: Settings, asset: str) -> dict:
@@ -162,6 +164,8 @@ def start(asset: Id, b: Area) -> dict:
         raise HTTPException(403, "Confirm permission to process this film")
     s = get_settings()
     _video(s, asset)
+    movie_dubbing.require_project(s, b.project_id, asset)
+    permissions.require(s, b.project_id, "media")
     try:
         hosthelper.read_text(s, asset, b.top, b.bottom)
     except ValueError as exc:

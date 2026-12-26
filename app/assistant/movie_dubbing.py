@@ -166,6 +166,11 @@ def require_project(
         raise HTTPException(409, "Save this video and track as a separate project")
 
 
+def require_open(s: Settings, project: str | None) -> None:
+    if project:
+        load_memory(s, project)
+
+
 @router.get("")
 def projects() -> list[dict]:
     with session(get_settings()) as db:

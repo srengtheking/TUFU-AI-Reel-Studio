@@ -1,3 +1,5 @@
+import { usePermissions } from "../lib/permissions.js";
+import ProjectPermissions from "../components/ProjectPermissions.jsx";
 import { useState } from "react";
 import { LuLock, LuLockOpen, LuMic, LuRefreshCw, LuWand } from "react-icons/lu";
 import { api, fmtDate, fmtTime, isActive } from "../api.js";
@@ -105,7 +107,7 @@ function References({ root }) {
   );
 }
 
-function Actor({ id, x, d, rights, busy, act }) {
+function Actor({ id, x, d, rights, need, busy, act }) {
   const { t } = useI18n();
   const [own, describe] = useState("");
   const root = `${projects}/${id}`;
@@ -180,7 +182,11 @@ function Actor({ id, x, d, rights, busy, act }) {
         <div>
           <Button small variant="secondary" icon={LuRefreshCw} disabled={working || !rights || x.ready === x.lines}
             onClick={async () => (await ask(t("vm_speak_sure", { name: x.name }))) &&
-              act(() => api(`${root}/voices`, { method: "POST", json: { character: x.id, authorized: rights, online_voice: x.kind === "stock" } }), t("vm_speak"))}>
+              act(async () => {
+                const stock = x.kind === "stock";
+                if (stock && !(await need("speech"))) throw new Error(t("perm_first"));
+                await api(`${root}/voices`, { method: "POST", json: { character: x.id, authorized: rights, online_voice: stock } });
+              }, t("vm_speak"))}>
             {t("vm_speak")}
           </Button>
         </div>
@@ -231,7 +237,7 @@ function Film({ id }) {
   const { t } = useI18n();
   const toast = useToast();
   const live = useLive(`${projects}/${id}/cast`, (d) => (isActive(d?.job) ? 4000 : 20000));
-  const [rights, setRights] = useState(false);
+  const { media: rights, need } = usePermissions(id);
   const [busy, wait] = useState(false);
   const [error, fail] = useState(null);
   const [report, show] = useState(false);
@@ -265,7 +271,7 @@ function Film({ id }) {
             <Card>
               <div className="stack">
                 <dl className="dp-facts">{facts.map(([k, v]) => <div key={k}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl>
-                <Toggle checked={rights} onChange={setRights} label={t("vm_rights")} />
+                <ProjectPermissions project={id} />
                 {!d.voxcpm && <p className="warn small">{t("vm_off")}</p>}
                 {open > 0 && (
                   <div className="stack">
@@ -290,7 +296,7 @@ function Film({ id }) {
               <p className="muted small">{t("vm_alike_help", { n: d.compared, limit: d.threshold })}</p>
             </Card>
             <div className="vc-grid">
-              {d.characters.map((x) => <Actor key={x.id} id={id} x={x} d={d} rights={rights} busy={busy} act={act} />)}
+              {d.characters.map((x) => <Actor key={x.id} id={id} x={x} d={d} rights={rights} need={need} busy={busy} act={act} />)}
             </div>
             <Card title={t("vm_report")}>
               <details onToggle={(e) => show(e.currentTarget.open)}>

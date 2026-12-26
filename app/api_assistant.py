@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import AfterValidator, BaseModel, Field, StrictBool, model_validator
 
 from .api import _asset_file, job_out
-from .assistant import devmode, dub_review, episodes, line_review, movie_director, movie_dubbing, picture_text, production, recognition, references, speech_times, voice_cast
+from .assistant import devmode, dub_review, episodes, line_review, movie_director, movie_dubbing, permissions, picture_text, production, recognition, references, speech_times, voice_cast
 from .assistant.anime import Episode, Extract, LinePreview, anchored, line_voice, tidy
 from .assistant.anime_auto import AutoDialogue
 from .assistant.episode_voices import SourceVoices
@@ -36,6 +36,7 @@ router.include_router(recognition.router)
 router.include_router(picture_text.router)
 router.include_router(dub_review.router)
 router.include_router(devmode.router)
+router.include_router(permissions.router)
 router.include_router(movie_dubbing.router)
 JOB = r"^[0-9a-f]{32}$"
 
@@ -66,6 +67,7 @@ def anime_dialogue(b: DialogueRequest) -> dict:
     if not b.consent:
         raise HTTPException(403, "Confirm sharing dialogue with Gemini")
     settings = replace(get_settings(), khmer_local_fallback=False)
+    permissions.require(settings, b.project_id, "media", "cloud")
     if not khmer_quality.can_judge(settings):
         raise HTTPException(503, "Configure Gemini for Khmer dialogue")
     try:
@@ -106,6 +108,7 @@ def episode_voices(b: SourceVoices) -> dict:
     asset = AssetRepo(s).get(b.asset_id)
     if not asset or asset["kind"] != "video" or not asset["has_audio"]:
         raise HTTPException(400, "Choose a video with audio")
+    movie_dubbing.require_project(s, b.permission_project, b.asset_id, b.audio_index)
     if b.character and not s.voice_auto_clone_enabled:
         raise HTTPException(409, "Automatic voice cloning is disabled")
     title = f"Character reference · {b.character}" if b.character else "Episode speakers"
@@ -116,6 +119,7 @@ def episode_voices(b: SourceVoices) -> dict:
 def anime_tracks(b: Extract) -> dict:
     if not b.authorized:
         raise HTTPException(400, "Confirm processing rights")
+    movie_dubbing.require_project(get_settings(), b.permission_project, b.asset_id)
     return job_out(JobRepo(get_settings()).create("anime_tracks", b.model_dump(), title="Episode tracks"))
 
 
@@ -127,6 +131,8 @@ def anime_original(b: line_review.OriginalCue) -> Response:
     if not b.authorized:
         raise HTTPException(403, "Confirm permission for this source")
     settings = get_settings()
+    movie_dubbing.require_project(settings, b.permission_project, b.asset_id, b.audio_index)
+    permissions.require(settings, b.permission_project, "media")
     if (AssetRepo(settings).get(b.asset_id) or {}).get("kind") != "video":
         raise HTTPException(400, "Choose a video")
     try:
@@ -148,6 +154,7 @@ def anime_preview(b: LinePreview) -> FileResponse:
     if line.end <= line.start or wrong_letters(line.text, "km") or not re.search("[ក-អ]", line.text):
         raise HTTPException(422, "Check Khmer dialogue and timing")
     settings = get_settings()
+    permissions.require(settings, b.project_id, "media", *(() if line.preset else ("speech",)))
     try:
         spec = line_voice(settings, line, b.online_voice)
         text = line.text
@@ -539,6 +546,7 @@ class TranslateDraftIn(BaseModel):
     file: str = Field(default="", pattern=r"^([\w.-]{1,120}\.mp4)?$")
     analyze_job_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
     cues: list[CueIn] = Field(default_factory=list, max_length=5000)
+    permission_project: movie_dubbing.Id | None = None
     source_lang: str = Field(default="", max_length=8)
 
 
@@ -546,6 +554,9 @@ class TranslateDraftIn(BaseModel):
 def translate_draft(b: TranslateDraftIn) -> dict:
     s = get_settings()
     params: dict = {"target_lang": b.target_lang, "source_lang": b.source_lang, "translation_model": b.translation_model}
+    movie_dubbing.require_open(s, b.permission_project)
+    if b.permission_project:
+        params["permission_project"] = b.permission_project
     params.update(voice_gender=b.voice_gender, preset_id=b.preset_id, rate=b.rate)
     title = "Pasted subtitles"
     if b.job_id and b.file:

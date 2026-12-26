@@ -1,3 +1,5 @@
+import { usePermissions } from "../lib/permissions.js";
+import ProjectPermissions from "../components/ProjectPermissions.jsx";
 import { useEffect, useState } from "react";
 import {
   LuArchive,
@@ -461,8 +463,12 @@ function Manager({ id, back }) {
   const plan = live.data;
   const [error, fail] = useState(null);
   const [busy, wait] = useState(false);
-  const [rights, allow] = useState(false);
-  const [online, agree] = useState(false);
+  // Episodes of a movie project use its saved permissions; a video without a project confirms here.
+  const project = plan?.project_id;
+  const saved = usePermissions(project);
+  const [confirmed, allow] = useState(false);
+  const rights = project ? saved.media : confirmed;
+  const online = saved.speech;
   const [source, choose] = useState("");
   const [division, divide] = useState(null);
   const [script, setScript] = useState("");
@@ -519,7 +525,9 @@ function Manager({ id, back }) {
     redivide({ mode: "manual", cuts });
   }
   async function write() {
-    if (await ask(t("ep_share")))
+    const written = plan.parts.some((x) => x.title || x.description || x.summary);
+    if (written && !(await ask(t("perm_replace_texts")))) return;
+    if (await saved.need("cloud"))
       run(() =>
         api(`${root}/${id}/texts`, { method: "POST", json: { consent: true } }),
       );
@@ -619,6 +627,7 @@ function Manager({ id, back }) {
                   </div>
                 </Card>
                 {plan.project_id && <WorkMode project={plan.project_id} />}
+                {plan.project_id && <ProjectPermissions project={plan.project_id} />}
                 <DailyProduction id={id} project={plan.project_id} />
                 <Card title={t("ep_making")}>
                   <div className="stack">
@@ -641,17 +650,15 @@ function Manager({ id, back }) {
                       ]}
                     />
                     <p className="muted small">{t(`ep_fh_${kind}`)}</p>
-                    <Toggle
-                      checked={rights}
-                      onChange={allow}
-                      label={t("ep_rights")}
-                    />
-                    {kind === "project" && (
+                    {!project && (
                       <Toggle
-                        checked={online}
-                        onChange={agree}
-                        label={t("ep_online")}
+                        checked={rights}
+                        onChange={allow}
+                        label={t("ep_rights")}
                       />
+                    )}
+                    {project && !rights && (
+                      <p className="warn small">{t("perm_first")}</p>
                     )}
                     <p aria-live="polite">
                       {t("ep_done_of", { n: done, all: plan.parts.length })}
@@ -667,7 +674,7 @@ function Manager({ id, back }) {
                       <Button
                         variant="secondary"
                         disabled={
-                          busy || !plan.project_id || isActive(plan.work)
+                          busy || !plan.project_id || !rights || isActive(plan.work)
                         }
                         onClick={write}
                       >

@@ -10,6 +10,7 @@ const aivideo = () => import("./pages/AIVideo.jsx");
 const growth = () => import("./pages/Growth.jsx");
 
 const Dashboard = page(() => import("./pages/Dashboard.jsx"));
+const Permissions = page(() => import("./pages/Permissions.jsx"));
 const Projects = page(() => import("./pages/Projects.jsx"), "Projects");
 const MediaLibrary = page(manage, "MediaLibrary");
 const BrandKit = page(manage, "BrandKit");
@@ -136,5 +137,6 @@ export const PAGES = {
   hardware: () => <Hardware />,
   system: () => <SystemStatus />,
   settings: () => <Settings />,
+  permissions: () => <Permissions />,
   backup: () => <Backups />,
 };

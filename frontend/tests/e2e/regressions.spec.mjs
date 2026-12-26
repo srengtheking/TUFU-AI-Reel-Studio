@@ -347,7 +347,7 @@ test("movie project reopens in both editors with its story and stable casting", 
   const saved = page.waitForResponse(r=>r.url().includes("dubbing-projects/") && r.request().method()==="PUT");
   await page.getByRole("button",{name:"Save project",exact:true}).click();
   expect((await saved).ok()).toBeTruthy();
-  await page.getByText(/I have permission to process this video/).first().click();
+  await page.getByText("I have permission to work on this movie").click();
   const original = page.waitForResponse(r=>r.url().endsWith("/anime/original"));
   await page.getByRole("button",{name:"Listen to original"}).click();
   expect((await original).ok()).toBeTruthy();
@@ -380,7 +380,7 @@ test("movie project: scene voices, delivery and casting work on a saved film", a
   await page.getByRole("button",{name:"Save project",exact:true}).click();
   await page.getByText("Scenes, dialogue and voices",{exact:true}).click();
   await expect(page.getByRole("button",{name:"Create missing voices"})).toBeDisabled();
-  await page.getByText("I have permission to use the voices and performances in this project").click();
+  await page.getByText("I have permission to work on this movie").click();
   await page.getByRole("button",{name:"Create missing voices"}).click();
   const board = page.getByRole("region",{name:"Scenes, dialogue and voices"});
   await expect(board.getByText("Too long for its time")).toBeVisible({timeout:60_000});
@@ -450,7 +450,7 @@ test("matching the length to the lips asks first: cancel sends nothing, accept s
   await page.getByText("Scenes, dialogue and voices",{exact:true}).click();
   const button = page.getByRole("button",{name:"Match the length to the lips"});
   await expect(button).toBeDisabled();
-  await page.getByText("I have permission to use the voices and performances in this project").click();
+  await page.getByText("I have permission to work on this movie").click();
   await page.getByRole("button",{name:"Create missing voices"}).click();
   await expect(page.getByText("Voices ready 1 / 1")).toBeVisible({timeout:60_000});
   await expect(button).toBeEnabled();
@@ -459,7 +459,7 @@ test("matching the length to the lips asks first: cancel sends nothing, accept s
   for (const cancel of [() => dialog.getByRole("button",{name:"Cancel"}).click(), () => page.keyboard.press("Escape")]) {
     changes = [];
     await button.click();
-    await expect(dialog.getByText(/to Gemini for fuller or shorter versions/)).toBeVisible();
+    await expect(dialog.getByText(/to be sent to Google Gemini/)).toBeVisible();
     expect(asked).toEqual([]);
     await cancel();
     await expect(dialog).toHaveCount(0);
@@ -474,6 +474,12 @@ test("matching the length to the lips asks first: cancel sends nothing, accept s
   await expect(button).toBeEnabled();
   await page.waitForTimeout(1000);
   expect(asked).toEqual([{task:"fit",ends:true,consent:true,authorized:true,online_voice:false}]);
+  await button.click(); // answered once: no second question
+  await expect.poll(() => asked.length).toBe(2);
+  await expect(dialog).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  asked.pop();
+  changes.splice(changes.findLastIndex((x) => x.startsWith("POST")), 1);
   expect(changes.filter((x) => x.startsWith("POST"))).toEqual([expect.stringMatching(/^POST \/api\/assistant\/dubbing-projects\/\w+\/director$/)]);
   const jobs = await (await request.get("/api/jobs?limit=50")).json();
   expect((jobs.jobs || jobs.items || jobs).filter((x) => x.kind === "dub_director")).toEqual([]);

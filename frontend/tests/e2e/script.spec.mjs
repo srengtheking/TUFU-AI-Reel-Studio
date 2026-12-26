@@ -73,7 +73,7 @@ test("the words and the speaker of an episode are corrected next to the video", 
   // One button saves, speaks what is missing and makes the episode. Permission comes first.
   const make = editor.getByRole("button", { name: "Save and make episode again" });
   await expect(make).toBeDisabled();
-  await page.getByText("I have permission to process this film", { exact: true }).click();
+  await page.getByText("I have permission to work on this movie").click();
   await make.click();
   await expect(editor.locator("video")).toBeVisible({ timeout: 120_000 });
   expect((await film()).lines[0].text).toBe("ចាំខ្ញុំសិន");

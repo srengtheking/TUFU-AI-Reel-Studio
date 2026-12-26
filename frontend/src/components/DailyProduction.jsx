@@ -1,3 +1,4 @@
+import { usePermissions } from "../lib/permissions.js";
 import { useState } from "react";
 import {
   LuPause,
@@ -23,7 +24,7 @@ const STAGE = {
   render: "warn",
 };
 
-function Setup({ value, start, busy, save }) {
+function Setup({ value, start, busy, save, fresh }) {
   const { t } = useI18n();
   const [draft, edit] = useState(null);
   const now = draft || value;
@@ -81,9 +82,6 @@ function Setup({ value, start, busy, save }) {
         ["auto_next", "dp_auto_next"],
         ["quota_aware", "dp_aware"],
         ["auto_resume", "dp_auto_resume"],
-        ["consent", "dp_consent"],
-        ["authorized", "dp_rights"],
-        ["online_voice", "dp_online"],
       ].map(([key, label]) => (
         <Toggle
           key={key}
@@ -95,7 +93,7 @@ function Setup({ value, start, busy, save }) {
       <div>
         <Button
           variant="secondary"
-          disabled={busy || !draft}
+          disabled={busy || (!draft && !fresh)}
           onClick={async () => (await save(now)) && edit(null)}
         >
           {t("dp_save")}
@@ -151,6 +149,7 @@ export default function DailyProduction({ id, project }) {
   const toast = useToast();
   const root = `/api/assistant/episodes/${id}/schedule`;
   const live = useLive(root, (d) => (d?.current.length ? 5000 : 15000));
+  const allowed = usePermissions(project);
   const [error, fail] = useState(null);
   const [busy, wait] = useState(false);
   async function run(fn) {
@@ -180,7 +179,7 @@ export default function DailyProduction({ id, project }) {
       <Loaded live={live}>
         {(d) => {
           const old = d.episodes.filter((x) => x.voices_changed && !x.redo);
-          const ready = d.settings.consent && d.settings.authorized;
+          const ready = allowed.media && allowed.cloud;
           const [note, vars] = quotaText(d.quota, d.settings.auto_resume);
           const facts = [
             ["dp_duration", d.duration ? fmtTime(d.duration) : "-"],
@@ -302,8 +301,11 @@ export default function DailyProduction({ id, project }) {
                     {t("dp_stop")}
                   </Button>
                 )}
-                {(d.status === "new" || !ready) && (
+                {d.status === "new" && (
                   <span className="muted small">{t("dp_unsaved")}</span>
+                )}
+                {!ready && (
+                  <span className="warn small">{t("perm_need_daily")}</span>
                 )}
               </div>
               {d.status === "running" && old.length > 0 && (
@@ -334,7 +336,7 @@ export default function DailyProduction({ id, project }) {
                 <summary>{t("dp_settings")}</summary>
                 <Setup
                   value={d.settings}
-                  start={d.start}
+                  start={d.start} fresh={d.status === "new"}
                   busy={busy}
                   save={(json) =>
                     run(async () => {

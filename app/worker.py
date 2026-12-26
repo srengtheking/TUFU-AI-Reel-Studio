@@ -15,6 +15,7 @@ import time
 import traceback
 import uuid
 
+from fastapi import HTTPException
 from pydantic import ValidationError
 
 from .config import Settings, get_settings
@@ -29,6 +30,16 @@ from .repository import JobRepo
 from .schemas import AnalyzeRequest, LongRenderRequest, StoryRenderRequest
 
 log = logging.getLogger("tufu.worker")
+
+
+def permitted(settings: Settings, job: dict) -> None:
+    """A film job without its project permission waits for the owner instead of failing. Resume looks again."""
+    from .assistant import permissions
+
+    try:
+        permissions.check_job(settings, job["kind"], job.get("params") or {})
+    except HTTPException as e:
+        raise NeedsOwner(str(e.detail)) from e
 
 
 def handle(ctx: JobContext) -> tuple[list[str], dict]:
@@ -442,6 +453,7 @@ class Worker:
                 storage.guard(
                     self.s, job["kind"]
                 )  # low disk: pause and resume later instead of failing midway
+            permitted(self.s, job)
             with heavy.patient(ctx.waiting):
                 spent: dict = {}
                 counting = gemini.usage.set(spent)

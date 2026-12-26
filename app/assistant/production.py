@@ -30,7 +30,7 @@ from ..db import immediate, session
 from ..media.ffmpeg import media_info
 from ..providers import ProviderError, gemini, voxcpm
 from ..repository import JobRepo
-from . import devmode, episodes
+from . import devmode, episodes, permissions
 from .movie_director import cue_states, voice_of
 from .movie_dubbing import Cue, Id, Movie, load_memory, owner, save_project
 
@@ -51,9 +51,10 @@ class Setup(episodes.Strict):
     max_requests: int = Field(default=800, ge=10, le=20000)
     quota_aware: StrictBool = True  # start an episode only when the rest of today's requests is likely to be enough
     auto_resume: StrictBool = True
-    consent: StrictBool = False  # dialogue goes to Gemini
-    authorized: StrictBool = False  # permission to process the film
-    online_voice: StrictBool = False  # Edge TTS for the characters that use it
+    # No longer read: the permissions of the film are saved once per project (permissions.py). Older settings still hold them.
+    consent: StrictBool = False
+    authorized: StrictBool = False
+    online_voice: StrictBool = False
     volume: float = Field(default=1.0, ge=0, le=1)
 
     @field_validator("start")
@@ -172,6 +173,7 @@ class Step:
             raise ProviderError("Daily production needs a movie project")
         self.pid = self.plan.project_id
         self.movie: Movie = load_memory(s, self.pid)
+        self.online = permissions.granted(s, self.pid, "speech")
         self.today = production_day(s, self.setup, now)
         self.until = devmode.until(s, self.pid)  # Development Mode ends after the third episode
         self.quota = quota(s, self.setup, self.state, now)
@@ -450,7 +452,7 @@ class Step:
             if self.wait(rec, "make"):
                 return False
             rec["stage"] = "render"
-            episodes.make(self.eid, episodes.Make(source="project", parts=[part.id], authorized=True, online_voice=self.setup.online_voice, volume=self.setup.volume))
+            episodes.make(self.eid, episodes.Make(source="project", parts=[part.id], authorized=True, online_voice=self.online, volume=self.setup.volume))
             return True
         if uncast := sorted({c.character for c in cues if open_.get(c.id, {}).get("state") == "uncast"}):
             # A new character gets an own designed voice, for the rest of the film. Never a stock voice.
@@ -485,9 +487,9 @@ class Step:
                 return False
             rec["error"] = ""
             rec.setdefault("tries", {})["spoken"] = rec.get("tries", {}).get("spoken", 0) + 1
-            self.launch(rec, "voices", "dub_voices", {"authorized": True, "online_voice": self.setup.online_voice, "cues": rest, "scenes": []}, f"EP{number:02d} voices · {self.plan.title}")
+            self.launch(rec, "voices", "dub_voices", {"authorized": True, "online_voice": self.online, "cues": rest, "scenes": []}, f"EP{number:02d} voices · {self.plan.title}")
             return True
-        self.launch(rec, "fit", "dub_director", {"task": "fit", "consent": True, "authorized": True, "online_voice": self.setup.online_voice, "cues": long, "scenes": []},
+        self.launch(rec, "fit", "dub_director", {"task": "fit", "consent": True, "authorized": True, "online_voice": self.online, "cues": long, "scenes": []},
                     f"EP{number:02d} lines that are too long · {self.plan.title}")
         return True
 
@@ -578,6 +580,11 @@ def step(s: Settings, eid: str, now: float | None = None) -> None:
         try:
             state["waiting"] = ""
             one = Step(s, box, now)
+            try:
+                permissions.require(s, one.pid, "media", "cloud")
+            except HTTPException as exc:
+                box["status"], state["paused_by"], state["error"] = "paused", "permission", str(exc.detail)
+                return
             one.choose()
             one.texts()
             one.make()
@@ -700,8 +707,6 @@ def save_schedule(eid: Id, b: Setup) -> dict:
     with held(s, eid, 15) as box:
         old: Setup = box["setup"]
         box["setup"] = b
-        if box["status"] == "running" and not (b.consent and b.authorized):
-            raise HTTPException(409, "Stop the production before you take back a permission")
         if box["state"].get("first_at", 0) > time.time() and old.start != b.start:
             box["state"]["first_at"] = next_start(s, b, time.time())
     return dashboard(s, eid)
@@ -717,10 +722,7 @@ def control(eid: Id, action: Literal["start", "pause", "resume", "stop", "next",
     with held(s, eid, 15) as box:
         setup, state, status = box["setup"], box["state"], box["status"]
         if action in ("start", "resume", "next"):
-            if not setup.consent:
-                raise HTTPException(403, "Confirm sharing the dialogue with Gemini")
-            if not setup.authorized:
-                raise HTTPException(403, "Confirm permission to process this film")
+            permissions.require(s, plan.project_id, "media", "cloud")
             if not plan.parts or not load_memory(s, plan.project_id or "").lines:
                 raise HTTPException(409, "The movie project has no dialogue yet. Detect the dialogue and the speakers first.")
         if action == "start":

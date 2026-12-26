@@ -539,6 +539,9 @@ def analyze(req: AnalyzeRequest) -> dict:
     a = AssetRepo(S()).get(req.video_asset_id)
     if not a or a["kind"] != "video":
         raise HTTPException(400, "Choose an uploaded video")
+    from .assistant import movie_dubbing
+
+    movie_dubbing.require_project(S(), req.permission_project, req.video_asset_id)
     return job_out(
         JobRepo(S()).create(
             "analyze", req.model_dump(), title=f"Analyze: {a['original_name']}"

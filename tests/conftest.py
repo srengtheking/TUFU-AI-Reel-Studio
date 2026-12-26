@@ -42,6 +42,16 @@ def media_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return d
 
 
+@pytest.fixture(autouse=True)
+def confirmed_projects(request, monkeypatch):
+    """Most tests are about work the owner has allowed. ``real_permissions`` turns this off (tests/test_permissions.py)."""
+    if request.node.get_closest_marker("real_permissions"):
+        return
+    from app.assistant import permissions
+
+    monkeypatch.setattr(permissions, "states", lambda s, pid: {k: {"state": "granted", "granted": 1.0, "revoked": None} for k in permissions.KINDS})
+
+
 @pytest.fixture()
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("STUDIO_BIND", raising=False)

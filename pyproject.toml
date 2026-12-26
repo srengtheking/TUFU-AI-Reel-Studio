@@ -24,5 +24,6 @@ markers = [
     "slow: real FFmpeg rendering tests",
     "online: needs internet (Edge TTS)",
     "ollama: needs a running Ollama with the configured model",
+    "real_permissions: uses the saved project permissions instead of a project that is always confirmed",
 ]
 addopts = "-ra"

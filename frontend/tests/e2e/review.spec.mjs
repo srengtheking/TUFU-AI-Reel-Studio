@@ -25,6 +25,7 @@ test("lines of a finished copy are heard and judged by a person", async ({ page,
   const saved = await request.post("/api/assistant/dubbing-projects", { headers, data: { title: "Review film", asset_id: video, bed, characters: [actor, { id: id(), name: "Sokha", voice: "" }], lines, scenes: [{ id: id(), start: 0, summary: "" }] } });
   expect(saved.ok(), await saved.text()).toBe(true);
   const project = (await saved.json()).id;
+  expect((await request.put(`/api/assistant/dubbing-projects/${project}/permissions/media`, { headers, data: { confirmed: true } })).ok()).toBe(true);
   const made = await request.post("/api/assistant/anime", { headers, data: { project_id: project, title: "Review film", authorized: true, asset_id: video, bed, quality: true,
     lines: lines.map((x) => ({ cue_id: x.id, character_id: actor.id, speaker: "Dara", start: x.start, end: x.end, text: x.text, source: x.source, recording: voice })) } });
   expect(made.ok(), await made.text()).toBe(true);
@@ -63,7 +64,6 @@ test("lines of a finished copy are heard and judged by a person", async ({ page,
   expect(kept.lines.map((x) => kept.characters.find((c) => c.id === x.character).name)).toEqual(["Dara", "Sokha"]);
   // Without the face models the studio says so and starts nothing.
   await page.getByText("Who is who", { exact: true }).click();
-  await page.getByText('I have permission to use the voices and ').click();
   await page.getByRole("button", { name: "Recognise characters" }).click();
   await expect(page.getByText(/face models are not installed/)).toBeVisible();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, "review.png"), fullPage: true });

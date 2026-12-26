@@ -288,11 +288,12 @@ class Again(BaseModel):
 @router.post("/{pid}/review/{cue}/again", status_code=201)
 def again(pid: Id, cue: Id, b: Again) -> dict:
     """Speak one line anew. Every other line keeps its take."""
-    from . import movie_director
+    from . import movie_director, permissions
 
     if not b.authorized:
         raise HTTPException(403, "Confirm permission for the film")
     movie = load_memory(get_settings(), pid)
+    permissions.require(get_settings(), pid, "media", *(("speech",) if b.online_voice else ()))  # before the line is changed
     line = next((x for x in movie.lines if x.id == cue), None)
     if not line or not line.text.strip():
         raise HTTPException(404, "Line unavailable")

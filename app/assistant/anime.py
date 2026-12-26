@@ -44,6 +44,7 @@ MAX_EPISODE_LINES = 5000
 class Extract(BaseModel):
     asset_id: Asset
     authorized: StrictBool
+    permission_project: Asset | None = None  # the film project whose saved permission is used
 
 
 def extract(ctx: JobContext) -> tuple[list[str], dict]:

@@ -46,9 +46,13 @@ test("daily production is set up, started, paused and stopped", async ({ page, r
   await expect(card.getByRole("button", { name: "Start" })).toBeDisabled(); // permission first
   await card.getByRole("button", { name: "Episodes per day: 2" }).click();
   await card.getByLabel("Daily start time").fill("00:00");
-  await card.getByText("The dialogue may be sent to Gemini").click();
-  await card.getByText("I have permission to process this film and").click();
   await card.getByRole("button", { name: "Save settings" }).click();
+  const permissions = page.getByRole("region", { name: "Project permissions" });
+  await permissions.getByText("I have permission to work on this movie").click();
+  await expect(card.getByRole("button", { name: "Start" })).toBeDisabled(); // Gemini is a permission of its own
+  await permissions.getByRole("button", { name: "Look or change" }).click();
+  await permissions.getByText("The dialogue may be sent to Google Gemini").click();
+  await expect(permissions.getByText("Gemini: allowed")).toBeVisible();
   await expect(fact("Completed today")).toHaveText("0 of 2");
 
   await card.getByRole("button", { name: "Start" }).click();

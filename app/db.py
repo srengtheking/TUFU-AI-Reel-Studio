@@ -994,6 +994,15 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX dub_voice_log_project ON dub_voice_log(project, at)
     """,
+    # Project permissions (assistant/permissions.py). Existing projects get no record: the owner confirms them once.
+    """
+    CREATE TABLE dub_permissions (
+        id INTEGER PRIMARY KEY, project TEXT NOT NULL REFERENCES dub_projects(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK(kind IN ('media','cloud','speech')), asset TEXT NOT NULL, source TEXT NOT NULL, owner INTEGER NOT NULL,
+        granted REAL NOT NULL, revoked REAL
+    );
+    CREATE UNIQUE INDEX dub_permission_active ON dub_permissions(project, kind) WHERE revoked IS NULL
+    """,
 ]
 
 

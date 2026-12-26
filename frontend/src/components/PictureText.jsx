@@ -10,7 +10,7 @@ const root = "/api/assistant/picture-text";
 const working = (d) => ["waiting", "running"].includes(d?.state);
 
 /** Subtitles for the analysis: from a file, or read from the picture by Windows. The owner corrects them here. */
-export default function PictureText({ asset, authorized, value, change }) {
+export default function PictureText({ asset, project, authorized, value, change }) {
   const { t } = useI18n();
   const live = useLive(`${root}/${asset}`, (d) => (working(d) ? 3000 : 8000));
   const [area, setArea] = useState({ top: 60, bottom: 90 });
@@ -21,7 +21,7 @@ export default function PictureText({ asset, authorized, value, change }) {
     try {
       await api(`${root}/${asset}`, {
         method: "POST",
-        json: { ...area, authorized },
+        json: { ...area, authorized, project_id: project || null },
       });
       live.refresh();
     } catch (e) {

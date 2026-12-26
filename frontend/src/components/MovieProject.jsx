@@ -1,3 +1,5 @@
+import { usePermissions } from "../lib/permissions.js";
+import ProjectPermissions from "./ProjectPermissions.jsx";
 import { useState } from "react";
 import { api } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -103,11 +105,10 @@ export default function MovieProject({
   const [newName, name] = useState("");
   const [term, word] = useState("");
   const [reading, pronounce] = useState("");
-  const [authorized, confirm] = useState(false);
-  const [online, consent] = useState(false);
-  const rights = { authorized, online };
   const project = draft.movie;
   const id = project?.id;
+  const { media: authorized, speech: online, need } = usePermissions(id);
+  const rights = { authorized, online, need };
   const actor =
     project?.characters?.find((c) => c.id === actorId) ||
     project?.characters?.[0];
@@ -256,16 +257,7 @@ export default function MovieProject({
           <WorkMode key={"mode" + id} project={id} changed={(x) => meta({ production: x.production, ...(draft.movie.revision === x.revision - 1 && { revision: x.revision }) })} />
           <FilmStatus key={"status" + id} root={root + "/" + id} />
           <History key={id} id={id} />
-          <Toggle
-            checked={authorized}
-            onChange={confirm}
-            label={t("mv_rights")}
-          />
-          <Toggle
-            checked={online}
-            onChange={consent}
-            label={t("mv_online")}
-          />
+          <ProjectPermissions key={"permissions" + id} project={id} />
           {(anime || draft.target === "km") && (
             <Section key={"board" + id} title={t("mv_board")}>
               <SceneBoard
@@ -288,6 +280,7 @@ export default function MovieProject({
               root={root + "/" + id}
               jobs={live.data?.jobs}
               authorized={authorized}
+              need={need}
               draft={draft}
               anime={anime}
               apply={(doc) => apply(doc)}

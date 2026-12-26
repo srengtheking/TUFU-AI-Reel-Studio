@@ -70,7 +70,7 @@ function SpeechTimes({ root, authorized, resync, jobs }) {
 }
 
 /** Faces, moving mouths, voices and the conversation name the speaker of each line. A person's word always wins. */
-export default function Recognition({ root, jobs, authorized, draft, anime, apply, resync }) {
+export default function Recognition({ root, jobs, authorized, need, draft, anime, apply, resync }) {
   const { t } = useI18n();
   const live = useLive(root + "/recognition", 20000);
   const [cloud, allow] = useState(false);
@@ -91,7 +91,7 @@ export default function Recognition({ root, jobs, authorized, draft, anime, appl
   };
   const start = () =>
     run(async () => {
-      if (cloud && !(await ask(t("rg_share")))) return;
+      if (cloud && !(await need("cloud"))) return;
       await resync(async () => setStarted((await api(root + "/recognition", { method: "POST", json: { authorized, cloud } })).id));
     });
   const name = (person, value) =>
